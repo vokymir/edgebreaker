@@ -2,6 +2,7 @@ package cmd
 
 import ct "../../pkg/corner_table"
 import eb "../../pkg/edgebreaker"
+import runner "../../pkg/runner"
 import "core:flags"
 import "core:fmt"
 import "core:log"
@@ -20,6 +21,7 @@ Error :: enum u8 {
 	CANNOT_LOAD_FILE                   = 5,
 	COMPRESSION_FAILED                 = 6,
 	FAILED_WRITE                       = 7,
+	DECOMPRESSION_FAILED               = 8,
 }
 
 /********************************** CLI OPTIONS *******************************/
@@ -35,6 +37,7 @@ Options :: struct {
 	formats:      bool `args:"name=formats" usage:"List supported file formats."`,
 	codecs:       bool `args:"name=codecs" usage:"List available vertex codecs."`,
 	decoders:     bool `args:"name=decoders" usage:"List available decoders."`,
+	trace:        string `args:"name=trace" usage:"Optional path for a step-by-step event trace log."`,
 }
 
 /******************************** PROCS ***************************************/
@@ -61,12 +64,16 @@ main :: proc() {
 	f, _ := format_from_filename(opt.input) // opt.input validated before
 	switch f {
 	case .OBJ:
-		handle_encode(opt)
+		err = handle_encode(opt)
 	case .EBK:
 		fallthrough
 	// fallthrough // use here after is implemented
 	case .SIMPLE_EBK:
-		handle_decode(opt)
+		err = handle_decode(opt)
+	}
+
+	if err != .OK {
+		os.exit(int(err))
 	}
 }
 
@@ -168,23 +175,20 @@ print_decoders :: proc() {
 /********************************* ACTUAL HANDLERS ****************************/
 
 handle_encode :: proc(opt: Options) -> Error {
+	return to_error(runner.compress_file(opt.input, opt.output, opt.vertex_codec, opt.trace), opt)
+}
+
+handle_decode :: proc(opt: Options) -> Error {
 	table: ct.Corner_Table
 	ct.init(&table)
 	defer ct.destroy(&table)
 
-	if !ct.load(&table, opt.input) {
-		log.fatal("cannot load file", opt.input)
-		return .CANNOT_LOAD_FILE
+	if step_err := runner.decode_file(opt.input, &table, opt.decoder, opt.trace);
+	   step_err != .NONE {
+		return to_error(step_err, opt)
 	}
 
-	em, ok := eb.compress(table, opt.vertex_codec)
-	if !ok {
-		log.fatal("compression failed")
-		return .COMPRESSION_FAILED
-	}
-	defer eb.destroy_em(em)
-
-	if !eb.write(em^, opt.output) {
+	if !ct.save(table, opt.output) {
 		log.fatal("failed write to file", opt.output)
 		return .FAILED_WRITE
 	}
@@ -192,24 +196,26 @@ handle_encode :: proc(opt: Options) -> Error {
 	return .OK
 }
 
-handle_decode :: proc(opt: Options) -> Error {
-	em, ok := eb.read(opt.input)
-	if !ok {
+// the runner never logs, reporting is the CLI's job
+to_error :: proc(e: runner.Step_Error, opt: Options) -> Error {
+	switch e {
+	case .NONE:
+		return .OK
+	case .CANNOT_LOAD:
 		log.fatal("cannot load file", opt.input)
 		return .CANNOT_LOAD_FILE
-	}
-
-	table: ct.Corner_Table
-	ct.init(&table)
-	defer ct.destroy(&table)
-
-	eb.decompress(em^, &table, opt.decoder)
-
-	ok = ct.save(table, opt.output)
-	if !ok {
+	case .CANNOT_OPEN_TRACE:
+		log.fatal("cannot open trace file", opt.trace)
+		return .FAILED_WRITE
+	case .COMPRESSION_FAILED:
+		log.fatal("compression failed")
+		return .COMPRESSION_FAILED
+	case .DECOMPRESSION_FAILED:
+		log.fatal("decompression failed")
+		return .DECOMPRESSION_FAILED
+	case .FAILED_WRITE:
 		log.fatal("failed write to file", opt.output)
 		return .FAILED_WRITE
 	}
-
 	return .OK
 }

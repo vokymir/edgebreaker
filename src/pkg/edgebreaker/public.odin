@@ -1,6 +1,7 @@
 package edgebreaker
 
 import ct "../corner_table"
+import et "../trace"
 import "core:path/filepath"
 
 /*******************************************************************************
@@ -14,8 +15,8 @@ Vector3 :: ct.Vec3
 *******************************************************************************/
 
 Edgebreaker_Error :: enum {
-	None,
-	Ugly_Mesh,
+	NONE,
+	UGLY_MESH,
 }
 
 /*
@@ -167,14 +168,15 @@ decompress :: proc(
 	em: Encoded_Mesh,
 	t: ^ct.Corner_Table,
 	kind := Decoder_Kind.WRAP_AND_ZIP,
+	listener := et.Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {
 	switch kind {
 	case .WRAP_AND_ZIP:
-		decode_wrap_and_zip(em, t, allocator, loc)
+		decode_wrap_and_zip(em, t, listener, allocator, loc)
 	case .SPIRALE_REVERSI:
-		decode_spirale_reversi(em, t, allocator, loc)
+		decode_spirale_reversi(em, t, listener, allocator, loc)
 	}
 }
 

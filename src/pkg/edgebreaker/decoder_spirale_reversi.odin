@@ -2,6 +2,8 @@
 package edgebreaker
 
 import ct "../corner_table"
+import et "../trace"
+import "core:fmt"
 import "core:log"
 
 /************************************ Structs *********************************/
@@ -26,6 +28,7 @@ init_sr :: proc(
 	sr: ^Spirale_Reversi_State,
 	em: Encoded_Mesh,
 	t: ^ct.Corner_Table,
+	listener := et.Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {
@@ -34,7 +37,7 @@ init_sr :: proc(
 
 	prepare_corner_table(t, n_vertices, n_triangles, loc)
 
-	init_dcs(&sr.dcs, em, t, allocator)
+	init_dcs(&sr.dcs, em, t, listener, allocator)
 	init_dgs(&sr.geo, n_vertices, n_triangles, em.vertex_codec, allocator, loc)
 
 	sr.handle_s = make(map[int]int, allocator, loc)
@@ -51,8 +54,9 @@ glue_topology :: proc(sr: ^Spirale_Reversi_State, topology: []Topology_Entry) {
 	for top in topology {
 		s_left, arrival := corners_from_topology(top)
 
-		glue_corners(sr.t, s_left, arrival)
+		glue_corners(sr.t, s_left, arrival, sr.dcs.listener, .CONNECTIVITY)
 		sr.handle_s[top.s_step] = top.hole_len
+		emit_set_table(sr.dcs.listener, TABLE_HANDLE_S, top.s_step, top.hole_len)
 	}
 }
 
@@ -69,11 +73,24 @@ destroy_sr :: proc(sr: ^Spirale_Reversi_State, loc := #caller_location) {
 decode_spirale_reversi :: proc(
 	em: Encoded_Mesh,
 	t: ^ct.Corner_Table,
+	listener := et.Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {
+	emit_mode(listener, .DECOMPRESS)
+	emit_decoder(listener, .SPIRALE_REVERSI)
+	emit_counts(listener, len(em.symbols), len(em.components))
+	emit_def_table(listener, TABLE_SYMBOLS, len(em.symbols))
+	emit_def_table(listener, TABLE_VERTICES, len(em.vertices))
+	emit_def_table(listener, TABLE_COMPONENTS, len(em.components))
+	emit_def_dyn_table(listener, TABLE_HANDLE_S)
+	emit_def_dyn_table(listener, TABLE_STACK)
+	emit_def_table(listener, TABLE_VERTEX_DONE, len(em.vertices))
+	emit_def_table(listener, TABLE_TRI_DONE, len(em.symbols))
+	emit_def_dyn_table(listener, TABLE_GEOM_STACK)
+
 	sr: Spirale_Reversi_State
-	init_sr(&sr, em, t, allocator, loc)
+	init_sr(&sr, em, t, listener, allocator, loc)
 	defer destroy_sr(&sr, loc)
 
 	starts := find_component_starts(sr, len(em.components), allocator, loc)
@@ -81,9 +98,12 @@ decode_spirale_reversi :: proc(
 	assert(len(starts) == len(em.components), "clers string and component list disagree")
 
 	// pass 1 (REVERSE): connectivity
+	emit_phase(listener, .CONNECTIVITY)
 	for comp, i in em.components {
 		first, end := component_triangles(starts[:], i, len(em.symbols))
 		log.debug("component", i, "triangles", first, "..<", end)
+		emit_component_event(listener, i, comp.outer_boundary)
+		emit_note(listener, fmt.tprintf("component triangles %d ..< %d", first, end))
 
 		connect_component(&sr, first, end, comp)
 		assert_component_border_edges(sr, first, end, comp)
@@ -95,7 +115,9 @@ decode_spirale_reversi :: proc(
 	assert_corner_table_consistent(t^)
 
 	// pass 2 (FORWARD): geometry
+	emit_phase(listener, .GEOMETRY)
 	decode_geometry(&sr.dcs, &sr.geo, starts[:], em.components[:])
+	emit_done(listener)
 }
 
 /**************************** Component detection *****************************/
@@ -165,6 +187,8 @@ connect_component :: proc(sr: ^Spirale_Reversi_State, first, end: int, comp: Com
 
 	for step := end - 1; step >= first; step -= 1 {
 		tip := ct.Corner(3 * step)
+		emit_tri(sr.dcs.listener, step, int(tip))
+		emit_t(sr.dcs.listener, step, sr.symbols[step], .CONNECTIVITY)
 
 		switch sr.symbols[step] {
 		case .C:
@@ -216,7 +240,8 @@ reverse_S :: proc(sr: ^Spirale_Reversi_State, tip, successor: ct.Corner, step: i
 	glue_successor(sr, successor, right_edge(tip))
 
 	if step in sr.handle_s {return}
-	glue_corners(sr.t, left_edge(tip), pop_gate(sr))
+	gate := pop_gate(sr)
+	glue_corners(sr.t, left_edge(tip), gate, sr.dcs.listener, .CONNECTIVITY)
 }
 
 /*
@@ -226,7 +251,10 @@ triangle after it starts the left branch of some S, push it on stack
 (no successor = end of component.)
 */
 reverse_E :: proc(sr: ^Spirale_Reversi_State, successor: ct.Corner) {
-	if successor != ct.INVALID_CORNER {push_gate(&sr.gate_stack, successor)}
+	if successor != ct.INVALID_CORNER {
+		emit_push(sr.dcs.listener, TABLE_STACK, int(successor))
+		push_gate(&sr.gate_stack, successor)
+	}
 }
 
 /*
@@ -234,7 +262,7 @@ the gate of the successor is the given edge of the current triangle
 */
 glue_successor :: proc(sr: ^Spirale_Reversi_State, successor, edge: ct.Corner) {
 	assert(successor != ct.INVALID_CORNER, "triangle has no successor (corrupted clers?)")
-	glue_corners(sr.t, successor, edge)
+	glue_corners(sr.t, successor, edge, sr.dcs.listener, .CONNECTIVITY)
 }
 
 /*
@@ -242,7 +270,9 @@ pass 1: S needs exactly one waiting left branch.
 */
 pop_gate :: #force_inline proc(sr: ^Spirale_Reversi_State) -> ct.Corner {
 	assert(len(sr.gate_stack) > 0, "S without matching E (corrupted clers?)")
-	return ct.Corner(pop(&sr.gate_stack))
+	gate := ct.Corner(pop(&sr.gate_stack))
+	emit_pop(sr.dcs.listener, TABLE_STACK, int(gate))
+	return gate
 }
 
 /********************************* STARS **************************************/
@@ -253,7 +283,7 @@ except this triangle. Glue those two edges together
 */
 close_star :: proc(sr: ^Spirale_Reversi_State, tip: ct.Corner) {
 	pair := open_end_of_fan(sr.t^, tip)
-	glue_corners(sr.t, left_edge(tip), pair)
+	glue_corners(sr.t, left_edge(tip), pair, sr.dcs.listener, .CONNECTIVITY)
 }
 
 /*
@@ -268,7 +298,7 @@ close_first_triangle :: proc(sr: ^Spirale_Reversi_State, first_step: int) {
 
 	tip := ct.Corner(3 * first_step)
 	pair := open_end_of_fan(sr.t^, gate_start(tip))
-	glue_corners(sr.t, tip, pair)
+	glue_corners(sr.t, tip, pair, sr.dcs.listener, .CONNECTIVITY)
 }
 
 /*
@@ -304,8 +334,12 @@ label_component_vertices :: proc(
 		last_id := first_id + ct.Vertex(comp.outer_boundary - 1)
 		assert(t.c2v[gate_end(first_tip)] == last_id, "ge must be the last outer boundary vertex")
 	} else {
-		set_ring(t, gate_start(first_tip), new_vertex_id(sr))
-		set_ring(t, gate_end(first_tip), new_vertex_id(sr))
+		gs := new_vertex_id(sr)
+		ge := new_vertex_id(sr)
+		set_ring(t, gate_start(first_tip), gs)
+		set_ring(t, gate_end(first_tip), ge)
+		emit_vid(sr.dcs.listener, gate_start(first_tip), gs)
+		emit_vid(sr.dcs.listener, gate_end(first_tip), ge)
 	}
 
 	for step in first ..< end {
@@ -313,7 +347,9 @@ label_component_vertices :: proc(
 
 		switch sr.symbols[step] {
 		case .C:
-			set_ring(t, tip, new_vertex_id(sr))
+			v := new_vertex_id(sr)
+			set_ring(t, tip, v)
+			emit_vid(sr.dcs.listener, tip, v)
 		case .S:
 			hole_len := sr.handle_s[step] or_else 0
 			if hole_len > 0 {label_border(sr, tip, hole_len)}
@@ -330,6 +366,7 @@ Returns:
 */
 label_border :: proc(sr: ^Spirale_Reversi_State, c: ct.Corner, count: int) -> ct.Vertex {
 	first_id := reserve_vertex_ids(sr, count)
+	emit_hole(sr.dcs.listener, c, count)
 	set_border(sr.t, c, first_id, count)
 	return first_id
 }

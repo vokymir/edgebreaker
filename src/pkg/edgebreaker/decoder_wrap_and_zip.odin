@@ -2,6 +2,7 @@
 package edgebreaker
 
 import ct "../corner_table"
+import et "../trace"
 import "base:runtime"
 import "core:log"
 
@@ -46,6 +47,7 @@ init_wz :: proc(
 	wz: ^Wrap_a_Zip_State,
 	em: Encoded_Mesh,
 	t: ^ct.Corner_Table,
+	listener := et.Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {
@@ -65,7 +67,7 @@ init_wz :: proc(
 		pending_holes = make([dynamic]Pending_Hole, allocator, loc),
 	}
 
-	init_dcs(&wz.common, em, t, allocator)
+	init_dcs(&wz.common, em, t, listener, allocator)
 	init_dgs(&wz.geometry, n_vertices, n_triangles, em.vertex_codec, allocator, loc)
 
 	prepare_topology_lookups(wz, em.topology[:])
@@ -79,10 +81,12 @@ prepare_topology_lookups :: proc(wz: ^Wrap_a_Zip_State, topology: []Topology_Ent
 		s, arrival := corners_from_topology(top)
 
 		wz.glues[arrival] = s
+		emit_set_table(wz.common.listener, TABLE_GLUES, int(arrival), int(s))
 
 		if top.hole_len > 0 {
 			s_tip := side_corner(s, .RIGHT)
 			wz.holes[s_tip] = top.hole_len
+			emit_set_table(wz.common.listener, TABLE_HOLES, int(s_tip), top.hole_len)
 		}
 	}
 }
@@ -102,11 +106,26 @@ destroy_wz :: proc(wz: ^Wrap_a_Zip_State, loc := #caller_location) {
 decode_wrap_and_zip :: proc(
 	em: Encoded_Mesh,
 	t: ^ct.Corner_Table,
+	listener := et.Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {
+	emit_mode(listener, .DECOMPRESS)
+	emit_decoder(listener, .WRAP_AND_ZIP)
+	emit_counts(listener, len(em.symbols), len(em.components))
+	emit_def_table(listener, TABLE_SYMBOLS, len(em.symbols))
+	emit_def_table(listener, TABLE_VERTICES, len(em.vertices))
+	emit_def_table(listener, TABLE_COMPONENTS, len(em.components))
+	emit_def_dyn_table(listener, TABLE_GLUES)
+	emit_def_dyn_table(listener, TABLE_HOLES)
+	emit_def_dyn_table(listener, TABLE_PENDING_HOLES)
+	emit_def_dyn_table(listener, TABLE_STACK)
+	emit_def_table(listener, TABLE_VERTEX_DONE, len(em.vertices))
+	emit_def_table(listener, TABLE_TRI_DONE, len(em.symbols))
+	emit_def_dyn_table(listener, TABLE_GEOM_STACK)
+
 	wz: Wrap_a_Zip_State
-	init_wz(&wz, em, t, allocator, loc)
+	init_wz(&wz, em, t, listener, allocator, loc)
 	defer destroy_wz(&wz, loc)
 
 	// store component starts
@@ -114,7 +133,9 @@ decode_wrap_and_zip :: proc(
 	defer delete(starts, loc)
 
 	// pass 1: connectivity
-	for comp in em.components {
+	emit_phase(listener, .CONNECTIVITY)
+	for comp, i in em.components {
+		emit_component_event(listener, i, comp.outer_boundary)
 		append(&starts, decode_component_connectivity(&wz, comp))
 	}
 	assert(wz.sym_pos == len(wz.symbols), "unused symbols")
@@ -124,7 +145,9 @@ decode_wrap_and_zip :: proc(
 	assert_corner_table_consistent(t^)
 
 	// pass 2: geometry
+	emit_phase(listener, .GEOMETRY)
 	decode_geometry(&wz.common, &wz.geometry, starts[:], em.components[:])
+	emit_done(listener)
 }
 
 /******************************* PASS 1: CONNECTIVITY *************************/
@@ -231,6 +254,7 @@ attach_triangle :: proc(wz: ^Wrap_a_Zip_State, edge: ct.Corner) -> (tip: ct.Corn
 
 	t.op[edge] = tip
 	t.op[tip] = edge
+	emit_glue(wz.common.listener, edge, tip, .CONNECTIVITY)
 
 	t.c2v[gate_start(tip)] = t.c2v[prev(edge)]
 	t.c2v[gate_end(tip)] = t.c2v[next(edge)]
@@ -289,6 +313,8 @@ apply_S :: proc(wz: ^Wrap_a_Zip_State, tip: ct.Corner) -> ct.Corner {
 	push_gate(wz, left_edge(tip))
 	return right_edge(tip)
 }
+
+
 // end: close sides, zip, pop gate_stack
 apply_E :: proc(wz: ^Wrap_a_Zip_State, tip: ct.Corner) -> ct.Corner {
 	l := left_edge(tip)
@@ -330,6 +356,7 @@ reserve_hole_vertices :: proc(wz: ^Wrap_a_Zip_State, tip: ct.Corner) {
 	first := reserve_vertex_ids(wz, n)
 	wz.t.c2v[tip] = first
 	append(&wz.pending_holes, Pending_Hole{tip = tip, first = first, len = n})
+	emit_hole(wz.common.listener, tip, n)
 }
 
 /*
@@ -341,10 +368,10 @@ glue_side :: proc(wz: ^Wrap_a_Zip_State, corner: ct.Corner) {
 	s_left, is_arrival := wz.glues[corner]
 	if !is_arrival {return}
 
-	glue_corners(wz.t, s_left, corner)
+	glue_corners(wz.t, s_left, corner, wz.common.listener, .CONNECTIVITY)
 
-	unify_vertices(t, next(corner), prev(s_left))
-	unify_vertices(t, prev(corner), next(s_left))
+	unify_vertices(t, next(corner), prev(s_left), wz.common.listener)
+	unify_vertices(t, prev(corner), next(s_left), wz.common.listener)
 
 	zippi := zip_next(t^, ct.INVALID_CORNER, corner)
 	zip_if_free_right(wz, zippi)
@@ -354,7 +381,7 @@ glue_side :: proc(wz: ^Wrap_a_Zip_State, corner: ct.Corner) {
 Corners (at least one) were just assigned the same vertex. Give it to the whole
 ring.
 */
-unify_vertices :: proc(t: ^ct.Corner_Table, a, b: ct.Corner) {
+unify_vertices :: proc(t: ^ct.Corner_Table, a, b: ct.Corner, listener := et.Listener{}) {
 	va, vb := t.c2v[a], t.c2v[b]
 	if va == ct.INVALID_VERTEX && vb == ct.INVALID_VERTEX {return}
 
@@ -363,6 +390,7 @@ unify_vertices :: proc(t: ^ct.Corner_Table, a, b: ct.Corner) {
 
 	known := va if va != ct.INVALID_VERTEX else vb
 	set_ring(t, a, known)
+	emit_vid(listener, a, known)
 }
 
 finish_component :: proc(
@@ -377,6 +405,7 @@ finish_component :: proc(
 	clear(&wz.pending_holes)
 
 	if comp.outer_boundary > 0 {
+		emit_hole(wz.common.listener, gate_start(start), comp.outer_boundary)
 		set_border(wz.t, gate_start(start), first_vertex, comp.outer_boundary)
 	}
 }
@@ -402,9 +431,11 @@ zip :: proc(wz: ^Wrap_a_Zip_State, c: ct.Corner) {
 		if t.op[b] != FREE_LEFT {return}
 
 		t.op[c], t.op[b] = b, c
+		next_corner := zip_next(t^, b, c)
+		emit_zip(wz.common.listener, c, b, next_corner)
 		relabel_fan(t, b, c)
 
-		c = zip_next(t^, b, c)
+		c = next_corner
 	}
 }
 
@@ -474,6 +505,7 @@ exist :: #force_inline proc(c: ct.Corner) -> bool {return c >= 0}
 read_symbol :: proc(wz: ^Wrap_a_Zip_State) -> Operation {
 	assert(wz.sym_pos < len(wz.symbols), "ran out of symbols")
 	s := wz.symbols[wz.sym_pos]
+	emit_t(wz.common.listener, wz.sym_pos, s, .CONNECTIVITY)
 	wz.sym_pos += 1
 	return s
 }
@@ -499,6 +531,7 @@ peek_next_tip :: proc(wz: Wrap_a_Zip_State) -> ct.Corner {
 new_triangle :: proc(wz: ^Wrap_a_Zip_State) -> ct.Corner {
 	tip := peek_next_tip(wz^)
 	wz.last_tri += 1
+	emit_tri(wz.common.listener, int(wz.last_tri), int(tip))
 	return tip
 }
 
@@ -506,6 +539,7 @@ new_triangle :: proc(wz: ^Wrap_a_Zip_State) -> ct.Corner {
 Pushes gate to wz.gate_stack.
 */
 push_gate :: #force_inline proc(wz: ^Wrap_a_Zip_State, gate: ct.Corner) {
+	emit_push(wz.common.listener, TABLE_STACK, int(gate))
 	append(&wz.gate_stack, Gate(gate))
 }
 
@@ -515,6 +549,7 @@ Pop gate stack until not linked gate is found.
 pop_unlinked_gate :: #force_inline proc(wz: ^Wrap_a_Zip_State) -> ct.Corner {
 	for len(wz.gate_stack) > 0 {
 		candidate := ct.Corner(pop(&wz.gate_stack))
+		emit_pop(wz.common.listener, TABLE_STACK, int(candidate))
 
 		if !exist(wz.t.op[candidate]) {return candidate}
 	}

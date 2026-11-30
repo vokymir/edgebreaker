@@ -54,16 +54,16 @@ err_convert :: proc {
 err_convert_mesh_diagnose :: #force_inline proc(e: diag.Mesh_Error) -> Edgebreaker_Error {
 	switch e {
 	case .None:
-		return .None
+		return .NONE
 	case .Non_Manifold_Edges:
-		return .Ugly_Mesh
+		return .UGLY_MESH
 	case .Non_Manifold_Vertices:
-		return .Ugly_Mesh
+		return .UGLY_MESH
 	case .Non_Orientable:
-		return .Ugly_Mesh
+		return .UGLY_MESH
 	case .Unreferenced_Vertices:
-		return .Ugly_Mesh
+		return .UGLY_MESH
 	}
 
-	return .None
+	return .NONE
 }
