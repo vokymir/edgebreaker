@@ -13,6 +13,11 @@ Vector3 :: ct.Vec3
 *                                Enums                                         *
 *******************************************************************************/
 
+Edgebreaker_Error :: enum {
+	None,
+	Ugly_Mesh,
+}
+
 /*
 What is the operation done (= symbol emitted) on triangle?
 */

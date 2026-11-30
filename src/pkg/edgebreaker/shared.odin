@@ -2,6 +2,7 @@
 package edgebreaker
 
 import ct "../corner_table"
+import diag "../mesh_diagnose"
 
 /*
 Common logic for encoder and decoders.
@@ -41,4 +42,28 @@ Return the corner of triangle given by its tip corner and desired edge side.
 */
 side_corner :: #force_inline proc(tip: ct.Corner, side: Side) -> ct.Corner {
 	if side == .RIGHT {return ct.next(tip)} else {return ct.prev(tip)}
+}
+
+/*********************************** RETURN VALUES ****************************/
+
+err_convert :: proc {
+	err_convert_mesh_diagnose,
+}
+
+@(private = "file")
+err_convert_mesh_diagnose :: #force_inline proc(e: diag.Mesh_Error) -> Edgebreaker_Error {
+	switch e {
+	case .None:
+		return .None
+	case .Non_Manifold_Edges:
+		return .Ugly_Mesh
+	case .Non_Manifold_Vertices:
+		return .Ugly_Mesh
+	case .Non_Orientable:
+		return .Ugly_Mesh
+	case .Unreferenced_Vertices:
+		return .Ugly_Mesh
+	}
+
+	return .None
 }

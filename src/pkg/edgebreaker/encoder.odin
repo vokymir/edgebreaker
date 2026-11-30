@@ -2,6 +2,7 @@
 package edgebreaker
 
 import ct "../corner_table"
+import diag "../mesh_diagnose"
 import "base:runtime"
 import "core:log"
 import "core:slice"
@@ -95,9 +96,10 @@ compress_internal :: proc(
 	loc := #caller_location,
 ) -> (
 	em: ^Encoded_Mesh,
-	ok := false,
+	err := Edgebreaker_Error.None,
 ) {
-	assert_nice_mesh(t, allocator, loc)
+	e := diag.check_mesh(t, true, allocator, loc)
+	if e != .None {return nil, err_convert(e)}
 
 	es: Encoder_State
 	init_es(&es, t, vertex_codec, allocator, loc)
@@ -134,7 +136,7 @@ compress_internal :: proc(
 	}
 
 	assert(len(em.symbols) == len(t.c2v) / 3, "not one symbol per triangle")
-	return em, true
+	return em, .None
 }
 
 /*
