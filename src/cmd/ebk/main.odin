@@ -2,6 +2,7 @@ package cmd
 
 import ct "../../pkg/corner_table"
 import eb "../../pkg/edgebreaker"
+import tr "../../pkg/trace"
 import "core:flags"
 import "core:fmt"
 import "core:log"
@@ -35,6 +36,7 @@ Options :: struct {
 	formats:      bool `args:"name=formats" usage:"List supported file formats."`,
 	codecs:       bool `args:"name=codecs" usage:"List available vertex codecs."`,
 	decoders:     bool `args:"name=decoders" usage:"List available decoders."`,
+	trace:        string `args:"name=trace" usage:"Optional path for a step-by-step event trace log."`,
 }
 
 /******************************** PROCS ***************************************/
@@ -177,7 +179,15 @@ handle_encode :: proc(opt: Options) -> Error {
 		return .CANNOT_LOAD_FILE
 	}
 
-	em, ok := eb.compress(table, opt.vertex_codec)
+	w: tr.Writer
+	listener, trace_ok := open_trace(opt.trace, opt.input, &w)
+	if !trace_ok {
+		log.fatal("cannot open trace file", opt.trace)
+		return .FAILED_WRITE
+	}
+	defer tr.close_writer(&w)
+
+	em, ok := eb.compress(table, opt.vertex_codec, listener)
 	if !ok {
 		log.fatal("compression failed")
 		return .COMPRESSION_FAILED
@@ -198,12 +208,21 @@ handle_decode :: proc(opt: Options) -> Error {
 		log.fatal("cannot load file", opt.input)
 		return .CANNOT_LOAD_FILE
 	}
+	defer eb.destroy_em(em)
+
+	w: tr.Writer
+	listener, trace_ok := open_trace(opt.trace, opt.input, &w)
+	if !trace_ok {
+		log.fatal("cannot open trace file", opt.trace)
+		return .FAILED_WRITE
+	}
+	defer tr.close_writer(&w)
 
 	table: ct.Corner_Table
 	ct.init(&table)
 	defer ct.destroy(&table)
 
-	eb.decompress(em^, &table, opt.decoder)
+	eb.decompress(em^, &table, opt.decoder, listener)
 
 	ok = ct.save(table, opt.output)
 	if !ok {
@@ -212,4 +231,23 @@ handle_decode :: proc(opt: Options) -> Error {
 	}
 
 	return .OK
+}
+
+/*
+Returns a no-op listener when no trace path was requested. The Writer must be
+owned by the caller: the listener stores a pointer to it and would otherwise
+refer to a dead stack slot.
+*/
+open_trace :: proc(path, source: string, w: ^tr.Writer) -> (listener: tr.Listener, ok := true) {
+	if path == "" {
+		return {}, true
+	}
+	f, err := tr.open_writer(path)
+	if err != nil {
+		return {}, false
+	}
+	w^ = f
+	_ = tr.write_start(w, source)
+	listener = {user_data = cast(rawptr)w, on_event = tr.write_callback}
+	return
 }

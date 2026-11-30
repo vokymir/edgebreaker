@@ -81,9 +81,9 @@ read_file_binary :: proc(
 
 	em := new(Encoded_Mesh, allocator, loc)
 	ok := false
+	// destroy_em already frees `em`; freeing it again here would double-free.
 	defer if !ok {
 		destroy_em(em)
-		free(em, allocator)
 	}
 
 	em.vertex_codec = codec
@@ -119,9 +119,9 @@ read_file_simple :: proc(
 
 	em := new(Encoded_Mesh, allocator, loc)
 	ok := false
+	// destroy_em already frees `em`; freeing it again here would double-free.
 	defer if !ok {
 		destroy_em(em)
-		free(em, allocator)
 	}
 
 	Symbol :: Operation

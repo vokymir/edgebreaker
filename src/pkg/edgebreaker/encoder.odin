@@ -2,6 +2,7 @@
 package edgebreaker
 
 import ct "../corner_table"
+import et "../trace"
 import "base:runtime"
 import "core:log"
 import "core:slice"
@@ -39,6 +40,9 @@ Encoder_State :: struct {
 	vertex_codec:  Vertex_Codec,
 	// ptr to resulting Vertex_Codec
 	em:            ^Encoded_Mesh,
+
+	// optional event listener, zero value = no tracing
+	listener:      et.Listener,
 }
 
 /***************************** Struct helpers *********************************/
@@ -50,6 +54,7 @@ init_es :: proc(
 	es: ^Encoder_State,
 	t: ct.Corner_Table,
 	vertex_codec := Vertex_Codec_Kind.RAW,
+	listener := et.Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {
@@ -67,6 +72,7 @@ init_es :: proc(
 
 	es.vertex_codec = vertex_codec_of(vertex_codec)
 	es.allocator = allocator
+	es.listener = listener
 }
 
 /*
@@ -91,6 +97,7 @@ The caller is responsible for freeing returned em.
 compress_internal :: proc(
 	t: ct.Corner_Table,
 	vertex_codec := Vertex_Codec_Kind.RAW,
+	listener := et.Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) -> (
@@ -100,13 +107,26 @@ compress_internal :: proc(
 	assert_nice_mesh(t, allocator, loc)
 
 	es: Encoder_State
-	init_es(&es, t, vertex_codec, allocator, loc)
+	init_es(&es, t, vertex_codec, listener, allocator, loc)
 	defer destroy_es(&es, loc)
 
 	em = new(Encoded_Mesh, allocator, loc)
 	init_em(em, len(t.c2v) / 3, len(t.pos), allocator, loc)
 	em.vertex_codec = es.vertex_codec.kind
 	es.em = em
+
+	emit_mode(listener, .COMPRESS)
+	emit_codec(listener, vertex_codec)
+	emit_event(listener, {kind = .TRIANGLES, a = len(t.c2v) / 3})
+	emit_phase(listener, .CONNECTIVITY)
+	emit_def_table(listener, TABLE_SYMBOLS, len(t.c2v) / 3)
+	emit_def_table(listener, TABLE_VERTICES, len(t.pos))
+	emit_def_table(listener, TABLE_TRI_STEP, len(t.c2v) / 3)
+	emit_def_table(listener, TABLE_VERTEX_MARKS, len(t.pos))
+	emit_def_dyn_table(listener, TABLE_TOPOLOGY)
+	emit_def_dyn_table(listener, TABLE_COMPONENTS)
+	emit_def_dyn_table(listener, TABLE_HOLE_LEN_OF_S)
+	emit_def_dyn_table(listener, TABLE_STACK)
 
 	mark_all_holes(&es, t)
 
@@ -134,6 +154,8 @@ compress_internal :: proc(
 	}
 
 	assert(len(em.symbols) == len(t.c2v) / 3, "not one symbol per triangle")
+	emit_event(listener, {kind = .COMPONENTS, a = len(em.components)})
+	emit_done(listener)
 	return em, true
 }
 
@@ -149,6 +171,9 @@ compress_component :: proc(es: ^Encoder_State, t: ct.Corner_Table, gate: ct.Corn
 		log.debug("gate is on corner", gate)
 
 		step := len(es.em.symbols)
+		// Lets the visualizer map CLERS step -> actual triangle/corner.
+		emit_tri(es.listener, step, int(gate))
+		emit_gate(es.listener, step, int(gate))
 		check_handles(es, t, gate, step)
 
 		assert(tri_step_eq(es^, gate, 0), "triangle visited twice")
@@ -247,6 +272,7 @@ S :: proc(es: ^Encoder_State, t: ct.Corner_Table, gate: ct.Corner, step: int) ->
 		if hole_count <= 0 {log.panic("Hole is too short.")}
 
 		es.hole_len_of_s[step] = hole_count
+		emit_set_table(es.listener, TABLE_HOLE_LEN_OF_S, step, hole_count)
 	}
 
 	left := ct.op(t, ct.prev(gate))
@@ -288,6 +314,7 @@ check_handles :: proc(es: ^Encoder_State, t: ct.Corner_Table, gate: ct.Corner, s
 Pushes gate to es.gate_stack.
 */
 push_gate :: #force_inline proc(es: ^Encoder_State, gate: ct.Corner) {
+	emit_push(es.listener, TABLE_STACK, int(gate))
 	append(&es.gate_stack, Gate(gate))
 }
 
@@ -299,6 +326,7 @@ pop_unvisited :: #force_inline proc(es: ^Encoder_State) -> ct.Corner {
 		if len(es.gate_stack) == 0 {return ct.INVALID_CORNER}
 
 		candidate := pop(&es.gate_stack)
+		emit_pop(es.listener, TABLE_STACK, int(candidate))
 
 		if tri_step_eq(es^, ct.Corner(candidate), 0) {
 			return ct.Corner(candidate)
@@ -349,7 +377,10 @@ visit_hole :: proc(es: ^Encoder_State, t: ct.Corner_Table, gate: ct.Corner) -> i
 		}
 
 		v := ct.c2v(t, next)
-		if v == initial {return n}
+		if v == initial {
+			emit_hole(es.listener, gate, n)
+			return n
+		}
 
 		n += 1
 		mark(es, t, next, .VISITED)
@@ -361,6 +392,7 @@ visit_hole :: proc(es: ^Encoder_State, t: ct.Corner_Table, gate: ct.Corner) -> i
 		current = next
 	}
 
+	emit_hole(es.listener, gate, n)
 	return n
 }
 
@@ -401,8 +433,11 @@ mark :: #force_inline proc(
 	mark: Mark,
 	loc := #caller_location,
 ) {
-	es.vertex_marks[ct.c2v(t, c)] = mark
-	log.debug("marked vertex", ct.c2v(t, c), "as", mark, location = loc)
+	v := ct.c2v(t, c)
+	es.vertex_marks[v] = mark
+	emit_mark(es.listener, int(v), int(mark))
+	emit_set_table(es.listener, TABLE_VERTEX_MARKS, int(v), int(mark))
+	log.debug("marked vertex", v, "as", mark, location = loc)
 }
 
 is_marked :: #force_inline proc(
@@ -420,8 +455,10 @@ tri_step :: #force_inline proc(
 	step: int,
 	loc := #caller_location,
 ) {
-	es.tri_step[ct.c2t(gate)] = step
-	log.debug("triangle", ct.c2t(gate), "step set to", step, location = loc)
+	tri := int(ct.c2t(gate))
+	es.tri_step[tri] = step
+	emit_set_table(es.listener, TABLE_TRI_STEP, tri, step)
+	log.debug("triangle", tri, "step set to", step, location = loc)
 }
 
 tri_step_eq :: #force_inline proc(es: Encoder_State, c: ct.Corner, step: int) -> bool {
@@ -433,7 +470,9 @@ tri_visited :: #force_inline proc(es: Encoder_State, c: ct.Corner) -> bool {
 }
 
 emit_symbol :: #force_inline proc(es: ^Encoder_State, symbol: Operation, loc := #caller_location) {
+	step := len(es.em.symbols)
 	append(&es.em.symbols, symbol)
+	emit_t(es.listener, step, symbol)
 	log.debug("emitted symbol", symbol, location = loc)
 }
 
@@ -442,7 +481,9 @@ emit_vertex :: #force_inline proc(
 	pos_or_correction: Vector3,
 	loc := #caller_location,
 ) {
+	index := len(es.em.vertices)
 	append(&es.em.vertices, pos_or_correction)
+	emit_v(es.listener, index, pos_or_correction)
 	log.debug("emitted pos/cor", pos_or_correction, location = loc)
 }
 
@@ -455,6 +496,7 @@ emit_topology :: #force_inline proc(
 	loc := #caller_location,
 ) {
 	append(&es.em.topology, Topology_Entry{s_step, arr_step, arr_side, hole_len})
+	emit_topology_event(es.listener, s_step, arr_step, arr_side, hole_len)
 	log.debug("topology emitted", es.em.topology[len(es.em.topology) - 1], location = loc)
 }
 
@@ -464,6 +506,7 @@ emit_component :: #force_inline proc(
 	loc := #caller_location,
 ) {
 	append(&es.em.components, Component_Info{outer_boundary})
+	emit_component_event(es.listener, len(es.em.components) - 1, outer_boundary)
 	log.debug("component emitted", es.em.components[len(es.em.components) - 1], location = loc)
 }
 

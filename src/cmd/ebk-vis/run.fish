@@ -1,5 +1,3 @@
 #!/usr/bin/env fish
-
-set -l RAYLIB_DIR "$HOME/.local/lib/raylib-6.0/usr/lib"
-
-env LD_LIBRARY_PATH="$RAYLIB_DIR" odin run . --debug $argv
+# Run from this directory with the raylib libraries bundled in Odin's vendor dir.
+odin run . --debug $argv

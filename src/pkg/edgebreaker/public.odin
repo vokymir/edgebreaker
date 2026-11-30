@@ -1,6 +1,7 @@
 package edgebreaker
 
 import ct "../corner_table"
+import et "../trace"
 import "core:path/filepath"
 
 /*******************************************************************************
@@ -162,14 +163,15 @@ decompress :: proc(
 	em: Encoded_Mesh,
 	t: ^ct.Corner_Table,
 	kind := Decoder_Kind.WRAP_AND_ZIP,
+	listener := et.Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {
 	switch kind {
 	case .WRAP_AND_ZIP:
-		decode_wrap_and_zip(em, t, allocator, loc)
+		decode_wrap_and_zip(em, t, listener, allocator, loc)
 	case .SPIRALE_REVERSI:
-		decode_spirale_reversi(em, t, allocator, loc)
+		decode_spirale_reversi(em, t, listener, allocator, loc)
 	}
 }
 
@@ -213,9 +215,11 @@ read :: proc(
 ) {
 	switch filepath.long_ext(filename) {
 	case ".simple.ebk":
-		return read_file_simple(filename, allocator, loc), true
+		em := read_file_simple(filename, allocator, loc)
+		return em, em != nil
 	case ".ebk":
-		return read_file_binary(filename), true
+		em := read_file_binary(filename)
+		return em, em != nil
 	case:
 		return nil, false
 	}

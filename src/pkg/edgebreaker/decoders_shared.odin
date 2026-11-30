@@ -2,6 +2,7 @@
 package edgebreaker
 
 import ct "../corner_table"
+import et "../trace"
 import "base:runtime"
 import "core:fmt"
 import "core:slice"
@@ -28,6 +29,8 @@ Decoder_Common_State :: struct {
 	symbols:   []Operation,
 	vertices:  []Vector3,
 	allocator: runtime.Allocator,
+	// optional event listener, shared by both decoders
+	listener:  et.Listener,
 }
 
 Decoder_Geometry_State :: struct {
@@ -46,6 +49,7 @@ init_dcs :: proc(
 	dcs: ^Decoder_Common_State,
 	em: Encoded_Mesh,
 	t: ^ct.Corner_Table,
+	listener := et.Listener{},
 	allocator := context.allocator,
 ) {
 	dcs^ = {
@@ -53,6 +57,7 @@ init_dcs :: proc(
 		symbols   = em.symbols[:],
 		vertices  = em.vertices[:],
 		allocator = allocator,
+		listener  = listener,
 	}
 }
 
@@ -142,6 +147,7 @@ decode_gate_vertices :: proc(
 
 	t.pos[gs] = read_vertex(dcs, dgs)
 	dgs.vertex_done[gs] = true
+	emit_v(dcs.listener, int(gs), t.pos[gs], .GEOMETRY)
 
 	if has_boundary {
 		decode_hole_vertices(dcs, dgs, gs_c)
@@ -149,6 +155,7 @@ decode_gate_vertices :: proc(
 		ge := ct.c2v(t^, gate_end(tip))
 		t.pos[ge] = dgs.vtx_codec.decode_loop(t.pos[gs], read_vertex(dcs, dgs))
 		dgs.vertex_done[ge] = true
+		emit_v(dcs.listener, int(ge), t.pos[ge], .GEOMETRY)
 	}
 }
 
@@ -166,6 +173,7 @@ decode_geometry_triangles :: proc(
 
 		// symbol must be decided before tip is decoded (known vs not)
 		symbol := geometry_symbol(t, dgs^, gate)
+		emit_t(dcs.listener, int(ct.c2t(gate)), symbol, .GEOMETRY)
 		decode_tip_vertex(dcs, dgs, gate)
 
 		switch symbol {
@@ -174,10 +182,12 @@ decode_geometry_triangles :: proc(
 		case .R:
 			gate = ct.left_of(t, gate)
 		case .S:
-			push_gate(&dgs.gate_stack, ct.left_of(t, gate))
+			left := ct.left_of(t, gate)
+			emit_push(dcs.listener, TABLE_GEOM_STACK, int(left))
+			push_gate(&dgs.gate_stack, left)
 			gate = ct.right_of(t, gate)
 		case .E:
-			gate = pop_undecoded_gate(dgs)
+			gate = pop_undecoded_gate(dcs.listener, dgs)
 		}
 	}
 }
@@ -224,6 +234,7 @@ decode_tip_vertex :: proc(
 		t.pos[v] = dgs.vtx_codec.decode_loop(t.pos[ge], read_vertex(dcs, dgs))
 	}
 	dgs.vertex_done[v] = true
+	emit_v(dcs.listener, int(v), t.pos[v], .GEOMETRY)
 
 	if ct.border_c(t^, gate) {
 		decode_hole_vertices(dcs, dgs, gate)
@@ -263,6 +274,7 @@ decode_hole_vertices :: proc(
 		prev_pos := t.pos[ct.c2v(t^, curr)]
 		t.pos[v] = dgs.vtx_codec.decode_loop(prev_pos, read_vertex(dcs, dgs))
 		dgs.vertex_done[v] = true
+		emit_v(dcs.listener, int(v), t.pos[v], .GEOMETRY)
 
 		curr = n
 	}
@@ -280,9 +292,10 @@ read_vertex :: proc(dcs: ^Decoder_Common_State, dgs: ^Decoder_Geometry_State) ->
 /*
 Pop geometry gate stack until not decoded gate is found.
 */
-pop_undecoded_gate :: proc(dgs: ^Decoder_Geometry_State) -> ct.Corner {
+pop_undecoded_gate :: proc(listener: et.Listener, dgs: ^Decoder_Geometry_State) -> ct.Corner {
 	for len(dgs.gate_stack) > 0 {
 		candidate := ct.Corner(pop(&dgs.gate_stack))
+		emit_pop(listener, TABLE_GEOM_STACK, int(candidate))
 
 		if !dgs.tri_done[ct.c2t(candidate)] {return candidate}
 	}
@@ -359,13 +372,19 @@ connectivity markers of wrap&zip (FREE_LEFT/RIGHT) count as free too.
 
 Assert fails on already glued corners (has opposite).
 */
-glue_corners :: proc(t: ^ct.Corner_Table, a, b: ct.Corner) {
+glue_corners :: proc(
+	t: ^ct.Corner_Table,
+	a, b: ct.Corner,
+	listener := et.Listener{},
+	phase := et.Phase.NONE,
+) {
 	assert(a != b, "cannot glue corner with itself")
 	assert(t.op[a] < 0, "corner is already glued")
 	assert(t.op[b] < 0, "corner is already glued")
 
 	t.op[a] = b
 	t.op[b] = a
+	emit_glue(listener, a, b, phase)
 }
 
 /*
