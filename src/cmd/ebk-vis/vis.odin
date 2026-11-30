@@ -148,30 +148,34 @@ draw_event_panel :: proc(app: ^App, side: rl.Rectangle) {
 
 	app.event_active = c.int(clamp(app.playback.cursor, 0, max(len(log.events) - 1, 0)))
 	rows := max(int(list_rect.height / EVENT_ROW_HEIGHT) - 1, 1)
-	if app.playback.playing {
-		if app.event_scroll > app.event_active {
-			app.event_scroll = app.event_active
-		} else if app.event_active >= app.event_scroll + c.int(rows) {
-			app.event_scroll = app.event_active - c.int(rows) + 1
-		}
+	if app.event_scroll > app.event_active {
+		app.event_scroll = app.event_active
+	} else if app.event_active >= app.event_scroll + c.int(rows) {
+		app.event_scroll = app.event_active - c.int(rows) + 1
 	}
 	if app.event_scroll < 0 {
 		app.event_scroll = 0
 	}
 
-	old := app.event_active
 	selection := rl.GuiListView(
 		list_rect,
 		to_cstr(app.event_text[:]),
 		&app.event_scroll,
 		&app.event_active,
 	)
-	if selection >= 0 && int(selection) != int(old) {
+
+	// GuiListView may clamp or normalize `active` while drawing. Only treat a
+	// selection as a real seek when the user actually clicked inside the list.
+	mouse := rl.GetMousePosition()
+	clicked := rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, list_rect)
+	if clicked && selection >= 0 && int(selection) < len(log.events) {
 		target := int(selection)
-		app.playback.playing = false
-		seek_playback(&app.playback, log, target)
-		app.event_active = c.int(app.playback.cursor)
+		if target != app.playback.cursor {
+			app.playback.playing = false
+			seek_playback(&app.playback, log, target)
+		}
 	}
+	app.event_active = c.int(clamp(app.playback.cursor, 0, max(len(log.events) - 1, 0)))
 }
 
 build_event_text :: proc(app: ^App, log: tr.Log) {
