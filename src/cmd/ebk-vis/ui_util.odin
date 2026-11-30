@@ -63,5 +63,5 @@ set_status :: proc(app: ^App, message: string) {
 }
 
 set_statusf :: proc(app: ^App, format_string: string, args: ..any) {
-	set_status(app, fmt.tprintf(format_string, args))
+	set_status(app, fmt.tprintf(format_string, ..args))
 }
