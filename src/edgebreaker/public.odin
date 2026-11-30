@@ -1,7 +1,6 @@
 package edgebreaker
 
 import ct "../corner_table"
-import et "../trace"
 import "core:path/filepath"
 
 /*******************************************************************************
@@ -168,7 +167,7 @@ decompress :: proc(
 	em: Encoded_Mesh,
 	t: ^ct.Corner_Table,
 	kind := Decoder_Kind.WRAP_AND_ZIP,
-	listener := et.Listener{},
+	listener := Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {

@@ -1,7 +1,7 @@
 package visualizer
 
-import ct "../../pkg/corner_table"
-import rr "../../pkg/runner"
+import ct "../../corner_table"
+import eb "../../edgebreaker"
 
 import "core:fmt"
 import "core:math"

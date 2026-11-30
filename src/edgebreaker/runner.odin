@@ -1,21 +1,14 @@
 /*
-Shared runner for the edgebreaker visualizer and the CLI.
+Runner-level workflows built on top of the edgebreaker package.
 
-It deliberately depends only on the public corner-table, edgebreaker and trace
-packages. The visualizer never spawns the CLI: it asks this package to load an
-OBJ, compress it once, decode every implemented decoder, and persist one trace
-log per run. The logs are then parsed back from disk before they are handed to
-the UI, so playback consumes exactly the same files a user could inspect by
-hand.
-
-compress_file and decode_file are the single implementation of the
-(de)compression pipeline, the CLI uses them too.
+The CLI and the visualizer both use it: it loads a mesh (or an .ebk file), runs
+the requested operation, and optionally writes an event trace. The visualizer
+runs every decoder in one go and parses the logs back for playback, so no UI
+code needs to know how compression is driven.
 */
-package runner
+package edgebreaker
 
 import ct "../corner_table"
-import eb "../edgebreaker"
-import tr "../trace"
 
 import "core:fmt"
 import "core:os"
@@ -40,7 +33,7 @@ kind_name :: proc(k: Kind) -> string {
 	return "UNKNOWN"
 }
 
-kind_from_decoder :: proc(k: eb.Decoder_Kind) -> Kind {
+kind_from_decoder :: proc(k: Decoder_Kind) -> Kind {
 	switch k {
 	case .WRAP_AND_ZIP:
 		return .WRAP_AND_ZIP
@@ -74,12 +67,12 @@ Step_Error :: enum u8 {
 	FAILED_WRITE,
 }
 
-// load mesh at `source`, compress it, write result to `encoded`
+// Load mesh at `source`, compress it, write result to `encoded`.
 // empty trace_path => no trace
 compress_file :: proc(
 	source: string,
 	encoded: string,
-	codec: eb.Vertex_Codec_Kind,
+	codec: Vertex_Codec_Kind,
 	trace_path := "",
 	allocator := context.allocator,
 	loc := #caller_location,
@@ -91,23 +84,23 @@ compress_file :: proc(
 		return .CANNOT_LOAD
 	}
 
-	w: tr.Writer
+	w: Trace_Writer
 	listener, trace_ok := open_trace(trace_path, source, &w)
 	if !trace_ok {
 		return .CANNOT_OPEN_TRACE
 	}
-	defer if trace_path != "" {tr.close_writer(&w)}
+	defer if w.f != nil {close_trace_writer(&w)}
 
-	em, ok := eb.compress(table, codec, listener, allocator, loc)
+	em, ok := compress(table, codec, listener, allocator, loc)
 	if ok != .NONE {
 		return .COMPRESSION_FAILED
 	}
-	defer eb.destroy_em(em)
+	defer destroy_em(em)
 
-	if !eb.write(em^, encoded, allocator, loc) {
+	if !write(em^, encoded, allocator, loc) {
 		return .FAILED_WRITE
 	}
-	if trace_path != "" && !w.ok {
+	if w.f != nil && !w.ok {
 		return .FAILED_WRITE
 	}
 	return .NONE
@@ -118,50 +111,76 @@ compress_file :: proc(
 decode_file :: proc(
 	encoded: string,
 	t: ^ct.Corner_Table,
-	decoder: eb.Decoder_Kind,
+	decoder: Decoder_Kind,
 	trace_path := "",
 	allocator := context.allocator,
 	loc := #caller_location,
 ) -> Step_Error {
-	em, ok := eb.read(encoded, allocator, loc)
+	em, ok := read(encoded, allocator, loc)
 	if !ok {
 		return .CANNOT_LOAD
 	}
-	defer eb.destroy_em(em)
+	defer destroy_em(em)
 
-	w: tr.Writer
+	w: Trace_Writer
 	listener, trace_ok := open_trace(trace_path, encoded, &w)
 	if !trace_ok {
 		return .CANNOT_OPEN_TRACE
 	}
-	defer if trace_path != "" {tr.close_writer(&w)}
+	defer if w.f != nil {close_trace_writer(&w)}
 
-	eb.decompress(em^, t, decoder, listener, allocator, loc)
+	decompress(em^, t, decoder, listener, allocator, loc)
 
-	if trace_path != "" && !w.ok {
+	if w.f != nil && !w.ok {
+		return .FAILED_WRITE
+	}
+	return .NONE
+}
+
+// Read `encoded`, decode it, and save the resulting mesh as an OBJ file.
+decode_file_to_path :: proc(
+	encoded: string,
+	output: string,
+	decoder: Decoder_Kind,
+	trace_path := "",
+	allocator := context.allocator,
+	loc := #caller_location,
+) -> Step_Error {
+	table: ct.Corner_Table
+	ct.init(&table, allocator, loc)
+	defer ct.destroy(&table, loc)
+
+	if step_err := decode_file(encoded, &table, decoder, trace_path, allocator, loc);
+	   step_err != .NONE {
+		return step_err
+	}
+	if !ct.save(table, output) {
 		return .FAILED_WRITE
 	}
 	return .NONE
 }
 
 /*
-Returns a no-op listener when no trace path was requested. The Writer must be
-owned by the caller: the listener stores a pointer to it and would otherwise
-refer to a dead stack slot.
+Returns a no-op listener when no trace path was requested or when this build has
+tracing disabled. The Trace_Writer must be owned by the caller: the listener
+stores a pointer to it and would otherwise refer to a dead stack slot.
 */
-open_trace :: proc(path, source: string, w: ^tr.Writer) -> (listener: tr.Listener, ok := true) {
+open_trace :: proc(path, source: string, w: ^Trace_Writer) -> (listener: Listener, ok := true) {
+	when !TRACE {
+		return {}, true
+	}
 	if path == "" {
 		return {}, true
 	}
-	f, err := tr.open_writer(path)
+	f, err := open_trace_writer(path)
 	if err != nil {
 		return {}, false
 	}
 	w^ = f
-	_ = tr.write_start(w, source)
+	_ = write_trace_start(w, source)
 	listener = {
 		user_data = cast(rawptr)w,
-		on_event  = tr.write_callback,
+		on_event  = trace_write_callback,
 	}
 	return
 }
@@ -173,7 +192,7 @@ Result :: struct {
 	label:         string,
 	log_path:      string,
 	mesh_path:     string,
-	log:           tr.Log,
+	log:           Trace_Log,
 	mesh:          ct.Corner_Table,
 	error_message: string,
 	ok:            bool,
@@ -197,8 +216,8 @@ run :: proc(
 		ok = true,
 	}
 	res.results = make([dynamic]Result, 0, 3, allocator, loc)
-	res.source_path = clone(source_path, allocator, loc)
-	res.output_dir = clone(output_dir, allocator, loc)
+	res.source_path = clone_owned_string(source_path, allocator, loc)
+	res.output_dir = clone_owned_string(output_dir, allocator, loc)
 
 	fail :: proc(
 		r: ^Results,
@@ -207,7 +226,12 @@ run :: proc(
 		loc := #caller_location,
 	) {
 		r.ok = false
-		r.error_message = clone(message, allocator, loc)
+		r.error_message = clone_owned_string(message, allocator, loc)
+	}
+
+	when !TRACE {
+		fail(&res, "trace support is disabled; rebuild with -define:TRACE=true", allocator, loc)
+		return res
 	}
 
 	if res.source_path == "" {
@@ -258,7 +282,7 @@ run :: proc(
 	// consumed by the encoder.
 	append_compression_result(&res, res.source_path, compress_log_path, allocator, loc)
 
-	for decoder in eb.Decoder_Kind {
+	for decoder in Decoder_Kind {
 		append_decode_result(&res, encoded_path, stem, decoder, allocator, loc)
 	}
 
@@ -273,9 +297,9 @@ destroy_results :: proc(r: ^Results, allocator := context.allocator, loc := #cal
 		destroy_result(&result, allocator, loc)
 	}
 	delete(r.results, loc)
-	delete_field(r.source_path, allocator, loc)
-	delete_field(r.output_dir, allocator, loc)
-	delete_field(r.error_message, allocator, loc)
+	delete_owned_string(r.source_path, allocator, loc)
+	delete_owned_string(r.output_dir, allocator, loc)
+	delete_owned_string(r.error_message, allocator, loc)
 	r^ = {}
 }
 
@@ -283,12 +307,12 @@ destroy_result :: proc(r: ^Result, allocator := context.allocator, loc := #calle
 	if r == nil {
 		return
 	}
-	tr.destroy_log(&r.log, allocator, loc)
+	destroy_trace_log(&r.log, allocator, loc)
 	ct.destroy(&r.mesh, loc)
-	delete_field(r.label, allocator, loc)
-	delete_field(r.log_path, allocator, loc)
-	delete_field(r.mesh_path, allocator, loc)
-	delete_field(r.error_message, allocator, loc)
+	delete_owned_string(r.label, allocator, loc)
+	delete_owned_string(r.log_path, allocator, loc)
+	delete_owned_string(r.mesh_path, allocator, loc)
+	delete_owned_string(r.error_message, allocator, loc)
 	r^ = {}
 }
 
@@ -301,13 +325,13 @@ append_compression_result :: proc(
 ) {
 	r := Result {
 		kind  = .COMPRESS,
-		label = clone(kind_name(.COMPRESS), allocator, loc),
+		label = clone_owned_string(kind_name(.COMPRESS), allocator, loc),
 	}
 	r.ok = true
-	r.log_path = clone(log_path, allocator, loc)
-	r.mesh_path = clone(source_path, allocator, loc)
+	r.log_path = clone_owned_string(log_path, allocator, loc)
+	r.mesh_path = clone_owned_string(source_path, allocator, loc)
 
-	loaded, load_ok := tr.load(log_path, allocator, loc)
+	loaded, load_ok := load_trace(log_path, allocator, loc)
 	r.log = loaded
 	if !load_ok || len(r.log.issues) > 0 {
 		r.ok = false
@@ -315,7 +339,7 @@ append_compression_result :: proc(
 		if len(r.log.issues) > 0 {
 			message = r.log.issues[0]
 		}
-		r.error_message = clone(message, allocator, loc)
+		r.error_message = clone_owned_string(message, allocator, loc)
 	}
 
 	if load_mesh(&r.mesh, source_path, allocator, loc) {
@@ -323,7 +347,7 @@ append_compression_result :: proc(
 	} else {
 		r.ok = false
 		if r.error_message == "" {
-			r.error_message = clone("cannot load source mesh for rendering", allocator, loc)
+			r.error_message = clone_owned_string("cannot load source mesh for rendering", allocator, loc)
 		}
 	}
 	append(&res.results, r, loc)
@@ -338,10 +362,10 @@ append_compression_failure :: proc(
 ) {
 	r := Result {
 		kind  = .COMPRESS,
-		label = clone(kind_name(.COMPRESS), allocator, loc),
+		label = clone_owned_string(kind_name(.COMPRESS), allocator, loc),
 	}
-	r.error_message = clone(message, allocator, loc)
-	r.log_path = clone(log_path, allocator, loc)
+	r.error_message = clone_owned_string(message, allocator, loc)
+	r.log_path = clone_owned_string(log_path, allocator, loc)
 	ct.init(&r.mesh, allocator, loc)
 	append(&res.results, r, loc)
 }
@@ -350,7 +374,7 @@ append_decode_result :: proc(
 	res: ^Results,
 	encoded_path: string,
 	stem: string,
-	decoder: eb.Decoder_Kind,
+	decoder: Decoder_Kind,
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {
@@ -359,7 +383,7 @@ append_decode_result :: proc(
 
 	r := Result {
 		kind  = kind,
-		label = clone(kind_name(kind), allocator, loc),
+		label = clone_owned_string(kind_name(kind), allocator, loc),
 	}
 	r.ok = true
 	r.log_path = join_path(
@@ -374,13 +398,13 @@ append_decode_result :: proc(
 	if step_err := decode_file(encoded_path, &r.mesh, decoder, r.log_path, allocator, loc);
 	   step_err != .NONE {
 		r.ok = false
-		r.error_message = clone(fmt.tprintf("decompression failed: %v", step_err), allocator, loc)
+		r.error_message = clone_owned_string(fmt.tprintf("decompression failed: %v", step_err), allocator, loc)
 	} else if !ct.save(r.mesh, r.mesh_path) {
 		r.ok = false
-		r.error_message = clone("cannot write decoded OBJ", allocator, loc)
+		r.error_message = clone_owned_string("cannot write decoded OBJ", allocator, loc)
 	}
 
-	loaded, load_ok := tr.load(r.log_path, allocator, loc)
+	loaded, load_ok := load_trace(r.log_path, allocator, loc)
 	r.log = loaded
 	if !load_ok || len(r.log.issues) > 0 {
 		r.ok = false
@@ -389,7 +413,7 @@ append_decode_result :: proc(
 			message = r.log.issues[0]
 		}
 		if r.error_message == "" {
-			r.error_message = clone(message, allocator, loc)
+			r.error_message = clone_owned_string(message, allocator, loc)
 		}
 	}
 
@@ -459,17 +483,4 @@ log_path :: proc(
 	// fmt.tprintf uses the temporary allocator; join_path clones what it needs.
 	name := fmt.tprintf("%s.%s.trace.log", stem, result_file_suffix(kind))
 	return join_path(dir, name, allocator, loc)
-}
-
-clone :: proc(s: string, allocator := context.allocator, loc := #caller_location) -> string {
-	if s == "" {
-		return ""
-	}
-	return strings.clone(s, allocator, loc) or_else ""
-}
-
-delete_field :: proc(s: string, allocator := context.allocator, loc := #caller_location) {
-	if s != "" {
-		delete(s, allocator, loc)
-	}
 }

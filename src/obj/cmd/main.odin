@@ -23,7 +23,7 @@ import "core:os"
 import "core:strconv"
 import "core:strings"
 
-import obj "../../pkg/obj"
+import obj "../"
 
 main :: proc() {
 	opts: obj.Options

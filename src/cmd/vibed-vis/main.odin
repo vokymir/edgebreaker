@@ -25,7 +25,7 @@
 // calling load_demo(), then call analyze() once. Everything else only reads it.
 package main
 
-import ct "../../pkg/corner_table"
+import ct "../../corner_table"
 import "core:fmt"
 import "core:math"
 import "core:math/linalg"

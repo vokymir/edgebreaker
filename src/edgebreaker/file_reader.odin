@@ -83,7 +83,6 @@ read_file_binary :: proc(
 	ok := false
 	defer if !ok {
 		destroy_em(em)
-		free(em, allocator)
 	}
 
 	em.vertex_codec = codec
@@ -121,7 +120,6 @@ read_file_simple :: proc(
 	ok := false
 	defer if !ok {
 		destroy_em(em)
-		free(em, allocator)
 	}
 
 	Symbol :: Operation

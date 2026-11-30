@@ -2,7 +2,6 @@
 package edgebreaker
 
 import ct "../corner_table"
-import et "../trace"
 import "base:runtime"
 import "core:log"
 
@@ -47,7 +46,7 @@ init_wz :: proc(
 	wz: ^Wrap_a_Zip_State,
 	em: Encoded_Mesh,
 	t: ^ct.Corner_Table,
-	listener := et.Listener{},
+	listener := Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {
@@ -106,7 +105,7 @@ destroy_wz :: proc(wz: ^Wrap_a_Zip_State, loc := #caller_location) {
 decode_wrap_and_zip :: proc(
 	em: Encoded_Mesh,
 	t: ^ct.Corner_Table,
-	listener := et.Listener{},
+	listener := Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {
@@ -381,7 +380,7 @@ glue_side :: proc(wz: ^Wrap_a_Zip_State, corner: ct.Corner) {
 Corners (at least one) were just assigned the same vertex. Give it to the whole
 ring.
 */
-unify_vertices :: proc(t: ^ct.Corner_Table, a, b: ct.Corner, listener := et.Listener{}) {
+unify_vertices :: proc(t: ^ct.Corner_Table, a, b: ct.Corner, listener := Listener{}) {
 	va, vb := t.c2v[a], t.c2v[b]
 	if va == ct.INVALID_VERTEX && vb == ct.INVALID_VERTEX {return}
 

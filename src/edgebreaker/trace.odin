@@ -3,7 +3,7 @@ Event trace format shared by the edgebreaker core and the visualizer.
 
 The core emits small, typed events through a Listener. The listener implementation
 turns them into one human readable line per event. The visualizer reads those
-lines back with `parse`. Keeping the format in one package avoids a second,
+lines back with `parse_trace`. Keeping the format in one package avoids a second,
 silently diverging parser in the UI.
 
 Example lines:
@@ -21,16 +21,27 @@ Example lines:
 Lines starting with '#' are comments. Unknown lines are reported as issues
 instead of aborting playback.
 */
-package trace
+package edgebreaker
 
 import "core:fmt"
 import "core:os"
 import "core:strconv"
 import "core:strings"
 
-VERSION_LINE :: "# ebk trace v1"
+/*
+Compile-time trace switch.
 
-Kind :: enum u8 {
+Build with `-define:TRACE=true` to emit events from the encoder/decoder. Without
+it every `emit_*` call in this package expands to nothing, so the release build
+does not pay for a single listener call. The parser and writer stay available in
+both builds: they are only used explicitly (runner, visualizer, tests).
+*/
+TRACE :: #config(TRACE, false)
+TRACE_ENABLED :: TRACE
+
+TRACE_VERSION_LINE :: "# ebk trace v1"
+
+Trace_Kind :: enum u8 {
 	HEADER,
 	MODE,
 	SOURCE,
@@ -58,13 +69,13 @@ Kind :: enum u8 {
 	DONE,
 }
 
-Mode :: enum u8 {
+Trace_Mode :: enum u8 {
 	UNKNOWN,
 	COMPRESS,
 	DECOMPRESS,
 }
 
-Phase :: enum u8 {
+Trace_Phase :: enum u8 {
 	NONE,
 	CONNECTIVITY,
 	GEOMETRY,
@@ -77,9 +88,9 @@ Not every field is meaningful for every kind; unused fields stay at zero so
 events are cheap to construct at call sites. `text` and `extra` are borrowed
 strings: listeners are expected to consume/format an event synchronously.
 */
-Event :: struct {
-	kind:   Kind,
-	phase:  Phase,
+Trace_Event :: struct {
+	kind:   Trace_Kind,
+	phase:  Trace_Phase,
 	a:      int,
 	b:      int,
 	c:      int,
@@ -95,22 +106,16 @@ Event :: struct {
 	line:   int,
 }
 
-Event_Callback :: #type proc(user_data: rawptr, ev: Event)
+Trace_Callback :: #type proc(user_data: rawptr, ev: Trace_Event)
 
 Listener :: struct {
 	user_data: rawptr,
-	on_event:  Event_Callback,
-}
-
-emit :: #force_inline proc(l: Listener, ev: Event) {
-	if l.on_event != nil {
-		l.on_event(l.user_data, ev)
-	}
+	on_event:  Trace_Callback,
 }
 
 /******************************* Formatting **********************************/
 
-kind_name :: proc(k: Kind) -> string {
+trace_kind_name :: proc(k: Trace_Kind) -> string {
 	switch k {
 	case .HEADER:
 		return "#"
@@ -166,7 +171,7 @@ kind_name :: proc(k: Kind) -> string {
 	return "NOTE"
 }
 
-mode_name :: proc(m: Mode) -> string {
+trace_mode_name :: proc(m: Trace_Mode) -> string {
 	switch m {
 	case .COMPRESS:
 		return "COMPRESS"
@@ -178,7 +183,7 @@ mode_name :: proc(m: Mode) -> string {
 	return "UNKNOWN"
 }
 
-phase_name :: proc(p: Phase) -> string {
+trace_phase_name :: proc(p: Trace_Phase) -> string {
 	switch p {
 	case .CONNECTIVITY:
 		return "CONNECTIVITY"
@@ -190,7 +195,7 @@ phase_name :: proc(p: Phase) -> string {
 	return "NONE"
 }
 
-mode_from_string :: proc(s: string) -> Mode {
+trace_mode_from_string :: proc(s: string) -> Trace_Mode {
 	switch s {
 	case "COMPRESS":
 		return .COMPRESS
@@ -201,7 +206,7 @@ mode_from_string :: proc(s: string) -> Mode {
 	}
 }
 
-phase_from_string :: proc(s: string) -> Phase {
+trace_phase_from_string :: proc(s: string) -> Trace_Phase {
 	switch s {
 	case "CONNECTIVITY":
 		return .CONNECTIVITY
@@ -214,9 +219,9 @@ phase_from_string :: proc(s: string) -> Phase {
 
 /*
 Format one event as a log line. Uses the temp allocator, so callers should
-write the result immediately (which is exactly what Writer does).
+write the result immediately (which is exactly what Trace_Writer does).
 */
-format :: proc(ev: Event) -> string {
+trace_format :: proc(ev: Trace_Event) -> string {
 	symbol := rune(ev.symbol)
 	if symbol == 0 {
 		symbol = '?'
@@ -224,13 +229,13 @@ format :: proc(ev: Event) -> string {
 
 	switch ev.kind {
 	case .HEADER:
-		return VERSION_LINE
+		return TRACE_VERSION_LINE
 	case .MODE:
-		return fmt.tprintf("MODE %s", mode_name(mode_from_string(ev.text)))
+		return fmt.tprintf("MODE %s", trace_mode_name(trace_mode_from_string(ev.text)))
 	case .SOURCE, .CODEC, .DECODER, .PHASE, .NOTE:
-		return fmt.tprintf("%s %s", kind_name(ev.kind), ev.text)
+		return fmt.tprintf("%s %s", trace_kind_name(ev.kind), ev.text)
 	case .TRIANGLES, .COMPONENTS:
-		return fmt.tprintf("%s %d", kind_name(ev.kind), ev.a)
+		return fmt.tprintf("%s %d", trace_kind_name(ev.kind), ev.a)
 	case .DEF_TABLE:
 		if ev.extra == "DYN" {
 			return fmt.tprintf("DEF TABLE %s DYN", ev.text)
@@ -239,7 +244,7 @@ format :: proc(ev: Event) -> string {
 	case .SET_TABLE:
 		return fmt.tprintf("SET TABLE %s %d %d", ev.text, ev.a, ev.b)
 	case .PUSH, .POP:
-		return fmt.tprintf("%s %s %d", kind_name(ev.kind), ev.text, ev.a)
+		return fmt.tprintf("%s %s %d", trace_kind_name(ev.kind), ev.text, ev.a)
 	case .T:
 		return fmt.tprintf("T %d %c", ev.a, symbol)
 	case .V:
@@ -251,7 +256,7 @@ format :: proc(ev: Event) -> string {
 			f64(ev.pos[2]),
 		)
 	case .GATE, .GLUE, .VID, .TRI:
-		return fmt.tprintf("%s %d %d", kind_name(ev.kind), ev.a, ev.b)
+		return fmt.tprintf("%s %d %d", trace_kind_name(ev.kind), ev.a, ev.b)
 	case .ZIP:
 		return fmt.tprintf("ZIP %d %d %d", ev.a, ev.b, ev.c)
 	case .COMPONENT:
@@ -269,10 +274,10 @@ format :: proc(ev: Event) -> string {
 }
 
 /*
-Short human readable description used by the visualizer. Unlike `format`, this
+Short human readable description used by the visualizer. Unlike `trace_format`, this
 is not meant to be parsed; it adds context such as table names and symbols.
 */
-summary :: proc(ev: Event) -> string {
+trace_summary :: proc(ev: Trace_Event) -> string {
 	switch ev.kind {
 	case .T:
 		return fmt.tprintf("triangle %d -> %c", ev.a, ev.symbol == 0 ? '?' : rune(ev.symbol))
@@ -327,18 +332,18 @@ summary :: proc(ev: Event) -> string {
 	case .HEADER:
 		return "trace header"
 	}
-	return kind_name(ev.kind)
+	return trace_kind_name(ev.kind)
 }
 
-/********************************* Writer ************************************/
+/********************************* Trace_Writer ************************************/
 
-Writer :: struct {
+Trace_Writer :: struct {
 	f:     ^os.File,
 	ok:    bool,
 	lines: int,
 }
 
-open_writer :: proc(path: string) -> (w: Writer, err: os.Error) {
+open_trace_writer :: proc(path: string) -> (w: Trace_Writer, err: os.Error) {
 	f, oerr := os.open(path, os.File_Flags{.Write, .Create, .Trunc})
 	if oerr != nil {
 		return {}, oerr
@@ -346,7 +351,7 @@ open_writer :: proc(path: string) -> (w: Writer, err: os.Error) {
 	return {f = f, ok = true}, nil
 }
 
-close_writer :: proc(w: ^Writer) {
+close_trace_writer :: proc(w: ^Trace_Writer) {
 	if w == nil || w.f == nil {
 		return
 	}
@@ -355,7 +360,7 @@ close_writer :: proc(w: ^Writer) {
 	w.ok = false
 }
 
-write_line :: proc(w: ^Writer, line: string) -> bool {
+write_trace_line :: proc(w: ^Trace_Writer, line: string) -> bool {
 	if w == nil || w.f == nil || !w.ok {
 		return false
 	}
@@ -371,50 +376,50 @@ write_line :: proc(w: ^Writer, line: string) -> bool {
 	return true
 }
 
-write_event :: proc(w: ^Writer, ev: Event) -> bool {
-	return write_line(w, format(ev))
+write_trace_event :: proc(w: ^Trace_Writer, ev: Trace_Event) -> bool {
+	return write_trace_line(w, trace_format(ev))
 }
 
 /*
-Callback suitable for `Listener.on_event`; `user_data` must be a ^Writer.
+Callback suitable for `Listener.on_event`; `user_data` must be a ^Trace_Writer.
 */
-write_callback :: proc(user_data: rawptr, ev: Event) {
+trace_write_callback :: proc(user_data: rawptr, ev: Trace_Event) {
 	if user_data == nil {
 		return
 	}
-	w := cast(^Writer)user_data
-	_ = write_event(w, ev)
+	w := cast(^Trace_Writer)user_data
+	_ = write_trace_event(w, ev)
 }
 
 /*
 Write the file version and source path. The core algorithm emits its own MODE,
 phase and event lines, so no mode is written here.
 */
-write_start :: proc(w: ^Writer, source: string) -> bool {
-	if !write_line(w, VERSION_LINE) {
+write_trace_start :: proc(w: ^Trace_Writer, source: string) -> bool {
+	if !write_trace_line(w, TRACE_VERSION_LINE) {
 		return false
 	}
-	return write_event(w, {kind = .SOURCE, text = source})
+	return write_trace_event(w, {kind = .SOURCE, text = source})
 }
 
 /*
 Write a self-contained header. Kept for callers that do not drive an algorithm
 through a listener (mostly tests and external producers).
 */
-write_header :: proc(w: ^Writer, mode: Mode, source: string) -> bool {
-	if !write_start(w, source) {
+write_trace_header :: proc(w: ^Trace_Writer, mode: Trace_Mode, source: string) -> bool {
+	if !write_trace_start(w, source) {
 		return false
 	}
-	return write_event(w, {kind = .MODE, text = mode_name(mode)})
+	return write_trace_event(w, {kind = .MODE, text = trace_mode_name(mode)})
 }
 
 /********************************* Parser ************************************/
 
-Log :: struct {
-	events:     []Event,
+Trace_Log :: struct {
+	events:     []Trace_Event,
 	lines:      [dynamic]string,
 	issues:     [dynamic]string,
-	mode:       Mode,
+	mode:       Trace_Mode,
 	source:     string,
 	codec:      string,
 	decoder:    string,
@@ -422,21 +427,21 @@ Log :: struct {
 	components: int,
 }
 
-destroy_log :: proc(log: ^Log, allocator := context.allocator, loc := #caller_location) {
+destroy_trace_log :: proc(log: ^Trace_Log, allocator := context.allocator, loc := #caller_location) {
 	if log == nil {
 		return
 	}
 	for ev in log.events {
-		delete_field(ev.text, allocator, loc)
+		delete_owned_string(ev.text, allocator, loc)
 		if ev.kind == .TOPOLOGY {
-			delete_field(ev.extra, allocator, loc)
+			delete_owned_string(ev.extra, allocator, loc)
 		}
 	}
 	for line in log.lines {
-		delete_field(line, allocator, loc)
+		delete_owned_string(line, allocator, loc)
 	}
 	for issue in log.issues {
-		delete_field(issue, allocator, loc)
+		delete_owned_string(issue, allocator, loc)
 	}
 	delete(log.events, allocator, loc)
 	delete(log.lines, loc)
@@ -444,19 +449,19 @@ destroy_log :: proc(log: ^Log, allocator := context.allocator, loc := #caller_lo
 	log^ = {}
 }
 
-parse :: proc(data: []byte, allocator := context.allocator, loc := #caller_location) -> Log {
-	log: Log
+parse_trace :: proc(data: []byte, allocator := context.allocator, loc := #caller_location) -> Trace_Log {
+	log: Trace_Log
 	log.issues = make([dynamic]string, 0, 4, allocator, loc)
 
 	lines, err := strings.split_lines(string(data), allocator, loc)
 	if err != nil {
-		append(&log.issues, clone_field("cannot split log into lines", allocator, loc), loc)
+		append(&log.issues, clone_owned_string("cannot split log into lines", allocator, loc), loc)
 		return log
 	}
 	defer delete(lines, allocator, loc)
 
-	events := make([dynamic]Event, 0, len(lines), allocator, loc)
-	current_phase := Phase.NONE
+	events := make([dynamic]Trace_Event, 0, len(lines), allocator, loc)
+	current_phase := Trace_Phase.NONE
 
 	for line, line_index in lines {
 		if len(line) == 0 || line[0] == '#' {
@@ -469,8 +474,8 @@ parse :: proc(data: []byte, allocator := context.allocator, loc := #caller_locat
 		}
 		defer delete(fields, context.temp_allocator, loc)
 
-		append(&log.lines, clone_field(line, allocator, loc), loc)
-		ev := Event {
+		append(&log.lines, clone_owned_string(line, allocator, loc), loc)
+		ev := Trace_Event {
 			phase = current_phase,
 			line  = line_index + 1,
 		}
@@ -479,30 +484,30 @@ parse :: proc(data: []byte, allocator := context.allocator, loc := #caller_locat
 		switch head {
 		case "MODE":
 			if len(fields) < 2 {
-				issue(&log, line_index, "MODE without value", allocator, loc)
+				trace_issue(&log, line_index, "MODE without value", allocator, loc)
 				continue
 			}
-			log.mode = mode_from_string(fields[1])
+			log.mode = trace_mode_from_string(fields[1])
 			ev.kind = .MODE
-			ev.text = clone_field(fields[1], allocator, loc)
+			ev.text = clone_owned_string(fields[1], allocator, loc)
 
 		case "SOURCE":
 			ev.kind = .SOURCE
-			ev.text = join_from(fields, 1, allocator, loc)
+			ev.text = join_trace_fields(fields, 1, allocator, loc)
 
 		case "CODEC":
 			ev.kind = .CODEC
-			ev.text = join_from(fields, 1, allocator, loc)
+			ev.text = join_trace_fields(fields, 1, allocator, loc)
 			log.codec = ev.text
 
 		case "DECODER":
 			ev.kind = .DECODER
-			ev.text = join_from(fields, 1, allocator, loc)
+			ev.text = join_trace_fields(fields, 1, allocator, loc)
 			log.decoder = ev.text
 
 		case "TRIANGLES", "COMPONENTS":
 			ev.kind = head == "TRIANGLES" ? .TRIANGLES : .COMPONENTS
-			ev.a = parse_field_int(fields, 1, &log, line_index, allocator, loc)
+			ev.a = parse_trace_int(fields, 1, &log, line_index, allocator, loc)
 			if ev.kind == .TRIANGLES {
 				log.triangles = ev.a
 			} else {
@@ -511,27 +516,27 @@ parse :: proc(data: []byte, allocator := context.allocator, loc := #caller_locat
 
 		case "PHASE":
 			if len(fields) < 2 {
-				issue(&log, line_index, "PHASE without value", allocator, loc)
+				trace_issue(&log, line_index, "PHASE without value", allocator, loc)
 				continue
 			}
-			current_phase = phase_from_string(fields[1])
+			current_phase = trace_phase_from_string(fields[1])
 			ev.kind = .PHASE
-			ev.text = clone_field(fields[1], allocator, loc)
+			ev.text = clone_owned_string(fields[1], allocator, loc)
 
 		case "DEF":
 			// DEF TABLE <name> DYN | DEF TABLE <name> <length>
 			if len(fields) < 4 || fields[1] != "TABLE" {
-				issue(&log, line_index, "malformed DEF TABLE line", allocator, loc)
+				trace_issue(&log, line_index, "malformed DEF TABLE line", allocator, loc)
 				continue
 			}
 			ev.kind = .DEF_TABLE
-			ev.text = clone_field(fields[2], allocator, loc)
+			ev.text = clone_owned_string(fields[2], allocator, loc)
 			if fields[3] == "DYN" {
 				ev.extra = "DYN"
 			} else {
 				length, ok := strconv.parse_int(fields[3])
 				if !ok {
-					issue(&log, line_index, "bad table length", allocator, loc)
+					trace_issue(&log, line_index, "bad table length", allocator, loc)
 				}
 				ev.a = length
 				ev.extra = "N"
@@ -540,92 +545,92 @@ parse :: proc(data: []byte, allocator := context.allocator, loc := #caller_locat
 		case "SET":
 			// SET TABLE <name> <index> <value>
 			if len(fields) < 5 || fields[1] != "TABLE" {
-				issue(&log, line_index, "malformed SET TABLE line", allocator, loc)
+				trace_issue(&log, line_index, "malformed SET TABLE line", allocator, loc)
 				continue
 			}
 			ev.kind = .SET_TABLE
-			ev.text = clone_field(fields[2], allocator, loc)
-			ev.a = parse_field_int(fields, 3, &log, line_index, allocator, loc)
-			ev.b = parse_field_int(fields, 4, &log, line_index, allocator, loc)
+			ev.text = clone_owned_string(fields[2], allocator, loc)
+			ev.a = parse_trace_int(fields, 3, &log, line_index, allocator, loc)
+			ev.b = parse_trace_int(fields, 4, &log, line_index, allocator, loc)
 
 		case "PUSH", "POP":
 			if len(fields) < 3 {
-				issue(&log, line_index, "malformed stack line", allocator, loc)
+				trace_issue(&log, line_index, "malformed stack line", allocator, loc)
 				continue
 			}
 			ev.kind = head == "PUSH" ? .PUSH : .POP
-			ev.text = clone_field(fields[1], allocator, loc)
-			ev.a = parse_field_int(fields, 2, &log, line_index, allocator, loc)
+			ev.text = clone_owned_string(fields[1], allocator, loc)
+			ev.a = parse_trace_int(fields, 2, &log, line_index, allocator, loc)
 
 		case "T":
 			if len(fields) < 3 {
-				issue(&log, line_index, "malformed T line", allocator, loc)
+				trace_issue(&log, line_index, "malformed T line", allocator, loc)
 				continue
 			}
 			ev.kind = .T
-			ev.a = parse_field_int(fields, 1, &log, line_index, allocator, loc)
-			ev.symbol = symbol_byte(fields[2][0])
+			ev.a = parse_trace_int(fields, 1, &log, line_index, allocator, loc)
+			ev.symbol = trace_symbol_byte(fields[2][0])
 
 		case "V":
 			if len(fields) < 5 {
-				issue(&log, line_index, "malformed V line", allocator, loc)
+				trace_issue(&log, line_index, "malformed V line", allocator, loc)
 				continue
 			}
 			ev.kind = .V
-			ev.a = parse_field_int(fields, 1, &log, line_index, allocator, loc)
+			ev.a = parse_trace_int(fields, 1, &log, line_index, allocator, loc)
 			for i in 0 ..< 3 {
 				value, ok := strconv.parse_f32(fields[2 + i])
 				if !ok {
-					issue(&log, line_index, "malformed V position", allocator, loc)
+					trace_issue(&log, line_index, "malformed V position", allocator, loc)
 				}
 				ev.pos[i] = value
 			}
 
 		case "GATE", "GLUE", "VID", "TRI":
 			ev.kind = head == "GATE" ? .GATE : head == "GLUE" ? .GLUE : head == "VID" ? .VID : .TRI
-			ev.a = parse_field_int(fields, 1, &log, line_index, allocator, loc)
-			ev.b = parse_field_int(fields, 2, &log, line_index, allocator, loc)
+			ev.a = parse_trace_int(fields, 1, &log, line_index, allocator, loc)
+			ev.b = parse_trace_int(fields, 2, &log, line_index, allocator, loc)
 
 		case "ZIP":
 			ev.kind = .ZIP
-			ev.a = parse_field_int(fields, 1, &log, line_index, allocator, loc)
-			ev.b = parse_field_int(fields, 2, &log, line_index, allocator, loc)
-			ev.c = parse_field_int(fields, 3, &log, line_index, allocator, loc)
+			ev.a = parse_trace_int(fields, 1, &log, line_index, allocator, loc)
+			ev.b = parse_trace_int(fields, 2, &log, line_index, allocator, loc)
+			ev.c = parse_trace_int(fields, 3, &log, line_index, allocator, loc)
 
 		case "COMPONENT", "HOLE":
 			ev.kind = head == "COMPONENT" ? .COMPONENT : .HOLE
-			ev.a = parse_field_int(fields, 1, &log, line_index, allocator, loc)
-			ev.b = parse_field_int(fields, 2, &log, line_index, allocator, loc)
+			ev.a = parse_trace_int(fields, 1, &log, line_index, allocator, loc)
+			ev.b = parse_trace_int(fields, 2, &log, line_index, allocator, loc)
 
 		case "TOPO":
 			if len(fields) < 5 {
-				issue(&log, line_index, "malformed TOPO line", allocator, loc)
+				trace_issue(&log, line_index, "malformed TOPO line", allocator, loc)
 				continue
 			}
 			ev.kind = .TOPOLOGY
-			ev.a = parse_field_int(fields, 1, &log, line_index, allocator, loc)
-			ev.b = parse_field_int(fields, 2, &log, line_index, allocator, loc)
-			ev.extra = clone_field(fields[3], allocator, loc)
-			ev.c = parse_field_int(fields, 4, &log, line_index, allocator, loc)
+			ev.a = parse_trace_int(fields, 1, &log, line_index, allocator, loc)
+			ev.b = parse_trace_int(fields, 2, &log, line_index, allocator, loc)
+			ev.extra = clone_owned_string(fields[3], allocator, loc)
+			ev.c = parse_trace_int(fields, 4, &log, line_index, allocator, loc)
 
 		case "MARK":
 			if len(fields) < 3 {
-				issue(&log, line_index, "malformed MARK line", allocator, loc)
+				trace_issue(&log, line_index, "malformed MARK line", allocator, loc)
 				continue
 			}
 			ev.kind = .MARK
-			ev.a = parse_field_int(fields, 1, &log, line_index, allocator, loc)
-			ev.text = clone_field(fields[2], allocator, loc)
+			ev.a = parse_trace_int(fields, 1, &log, line_index, allocator, loc)
+			ev.text = clone_owned_string(fields[2], allocator, loc)
 
 		case "NOTE":
 			ev.kind = .NOTE
-			ev.text = join_from(fields, 1, allocator, loc)
+			ev.text = join_trace_fields(fields, 1, allocator, loc)
 
 		case "DONE":
 			ev.kind = .DONE
 
 		case:
-			issue(&log, line_index, fmt.tprintf("unknown event '%s'", head), allocator, loc)
+			trace_issue(&log, line_index, fmt.tprintf("unknown event '%s'", head), allocator, loc)
 			continue
 		}
 
@@ -636,30 +641,30 @@ parse :: proc(data: []byte, allocator := context.allocator, loc := #caller_locat
 	return log
 }
 
-load :: proc(
+load_trace :: proc(
 	path: string,
 	allocator := context.allocator,
 	loc := #caller_location,
 ) -> (
-	Log,
+	Trace_Log,
 	bool,
 ) {
 	data, ferr := os.read_entire_file_from_path(path, allocator, loc)
 	if ferr != nil {
-		log: Log
+		log: Trace_Log
 		log.issues = make([dynamic]string, 0, 1, allocator, loc)
 		append(
 			&log.issues,
-			clone_field(fmt.tprintf("cannot read %s: %v", path, ferr), allocator, loc),
+			clone_owned_string(fmt.tprintf("cannot read %s: %v", path, ferr), allocator, loc),
 			loc,
 		)
 		return log, false
 	}
 	defer delete(data, allocator, loc)
-	return parse(data, allocator, loc), true
+	return parse_trace(data, allocator, loc), true
 }
 
-symbol_byte :: proc(c: u8) -> u8 {
+trace_symbol_byte :: proc(c: u8) -> u8 {
 	switch c {
 	case 'C', 'L', 'R', 'S', 'E':
 		return c
@@ -670,18 +675,20 @@ symbol_byte :: proc(c: u8) -> u8 {
 	}
 }
 
-clone_field :: proc(s: string, allocator := context.allocator, loc := #caller_location) -> string {
-	value, err := strings.clone(s, allocator, loc)
-	return err == nil ? value : ""
+clone_owned_string :: proc(s: string, allocator := context.allocator, loc := #caller_location) -> string {
+	if s == "" {
+		return ""
+	}
+	return strings.clone(s, allocator, loc) or_else ""
 }
 
-delete_field :: proc(s: string, allocator := context.allocator, loc := #caller_location) {
+delete_owned_string :: proc(s: string, allocator := context.allocator, loc := #caller_location) {
 	if s != "" {
 		delete(s, allocator, loc)
 	}
 }
 
-join_from :: proc(
+join_trace_fields :: proc(
 	fields: []string,
 	start: int,
 	allocator := context.allocator,
@@ -693,28 +700,28 @@ join_from :: proc(
 	return strings.join(fields[start:], " ", allocator, loc) or_else ""
 }
 
-parse_field_int :: proc(
+parse_trace_int :: proc(
 	fields: []string,
 	index: int,
-	log: ^Log,
+	log: ^Trace_Log,
 	line_index: int,
 	allocator := context.allocator,
 	loc := #caller_location,
 ) -> int {
 	if index >= len(fields) {
-		issue(log, line_index, "missing integer field", allocator, loc)
+		trace_issue(log, line_index, "missing integer field", allocator, loc)
 		return 0
 	}
 	value, ok := strconv.parse_int(fields[index])
 	if !ok {
-		issue(log, line_index, fmt.tprintf("bad integer '%s'", fields[index]), allocator, loc)
+		trace_issue(log, line_index, fmt.tprintf("bad integer '%s'", fields[index]), allocator, loc)
 		return 0
 	}
 	return value
 }
 
-issue :: proc(
-	log: ^Log,
+trace_issue :: proc(
+	log: ^Trace_Log,
 	line_index: int,
 	message: string,
 	allocator := context.allocator,
@@ -722,7 +729,7 @@ issue :: proc(
 ) {
 	append(
 		&log.issues,
-		clone_field(fmt.tprintf("line %d: %s", line_index + 1, message), allocator, loc),
+		clone_owned_string(fmt.tprintf("line %d: %s", line_index + 1, message), allocator, loc),
 		loc,
 	)
 }

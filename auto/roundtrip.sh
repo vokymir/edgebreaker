@@ -2,7 +2,7 @@
 #
 # roundtrip.sh - batch compress/decompress test for the edgebreaker `ebk` tool.
 #
-# 1. Builds src/cmd/ebk ONCE (odin build) inside a scratch tmp folder.
+# 1. Builds src/edgebreaker/cmd ONCE (odin build) inside a scratch tmp folder.
 # 2. For every mesh below the mesh root (default: assets/fetched/meshes; folders
 #    starting with "_" such as _downloads are skipped) in any format ebk can encode
 #    (read from `ebk -formats`) runs  mesh -> encoded -> obj. Other files are only
@@ -89,9 +89,9 @@ done
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [[ -z ${ROOT:-} ]]; then
-  if [[ -d $SCRIPT_DIR/src/cmd/ebk ]]; then ROOT=$SCRIPT_DIR; else ROOT=$(cd "$SCRIPT_DIR/.." && pwd); fi
+  if [[ -d $SCRIPT_DIR/src/edgebreaker/cmd ]]; then ROOT=$SCRIPT_DIR; else ROOT=$(cd "$SCRIPT_DIR/.." && pwd); fi
 fi
-[[ -d $ROOT/src/cmd/ebk ]] || die "cannot find src/cmd/ebk under $ROOT (set ROOT=...)"
+[[ -d $ROOT/src/edgebreaker/cmd ]] || die "cannot find src/edgebreaker/cmd under $ROOT (set ROOT=...)"
 
 CODEC=${CODEC:-}
 DECODER=${DECODER:-}
@@ -197,7 +197,7 @@ mkdir -p "$WORK_DIR/failed"
 cd "$WORK_DIR" || die "cannot enter $WORK_DIR"
 echo "Building ebk (odin build $ODIN_FLAGS) ..."
 read -r -a ODIN_FLAG_ARR <<<"$ODIN_FLAGS"
-if ! odin build "$(to_native "$ROOT/src/cmd/ebk")" "-out:ebk$EXE_SUFFIX" "${ODIN_FLAG_ARR[@]}" >build.log 2>&1; then
+if ! odin build "$(to_native "$ROOT/src/edgebreaker/cmd")" "-out:ebk$EXE_SUFFIX" "${ODIN_FLAG_ARR[@]}" >build.log 2>&1; then
   cat build.log >&2
   die "odin build failed"
 fi

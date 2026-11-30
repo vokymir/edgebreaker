@@ -2,7 +2,6 @@
 package edgebreaker
 
 import ct "../corner_table"
-import et "../trace"
 import "core:fmt"
 import "core:log"
 
@@ -28,7 +27,7 @@ init_sr :: proc(
 	sr: ^Spirale_Reversi_State,
 	em: Encoded_Mesh,
 	t: ^ct.Corner_Table,
-	listener := et.Listener{},
+	listener := Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {
@@ -73,7 +72,7 @@ destroy_sr :: proc(sr: ^Spirale_Reversi_State, loc := #caller_location) {
 decode_spirale_reversi :: proc(
 	em: Encoded_Mesh,
 	t: ^ct.Corner_Table,
-	listener := et.Listener{},
+	listener := Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {
@@ -103,7 +102,9 @@ decode_spirale_reversi :: proc(
 		first, end := component_triangles(starts[:], i, len(em.symbols))
 		log.debug("component", i, "triangles", first, "..<", end)
 		emit_component_event(listener, i, comp.outer_boundary)
-		emit_note(listener, fmt.tprintf("component triangles %d ..< %d", first, end))
+		when TRACE {
+			emit_note(listener, fmt.tprintf("component triangles %d ..< %d", first, end))
+		}
 
 		connect_component(&sr, first, end, comp)
 		assert_component_border_edges(sr, first, end, comp)

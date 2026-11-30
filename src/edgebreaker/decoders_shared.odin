@@ -2,7 +2,6 @@
 package edgebreaker
 
 import ct "../corner_table"
-import et "../trace"
 import "base:runtime"
 import "core:fmt"
 import "core:slice"
@@ -30,7 +29,7 @@ Decoder_Common_State :: struct {
 	vertices:  []Vector3,
 	allocator: runtime.Allocator,
 	// optional event listener, shared by both decoders
-	listener:  et.Listener,
+	listener:  Listener,
 }
 
 Decoder_Geometry_State :: struct {
@@ -49,7 +48,7 @@ init_dcs :: proc(
 	dcs: ^Decoder_Common_State,
 	em: Encoded_Mesh,
 	t: ^ct.Corner_Table,
-	listener := et.Listener{},
+	listener := Listener{},
 	allocator := context.allocator,
 ) {
 	dcs^ = {
@@ -292,7 +291,7 @@ read_vertex :: proc(dcs: ^Decoder_Common_State, dgs: ^Decoder_Geometry_State) ->
 /*
 Pop geometry gate stack until not decoded gate is found.
 */
-pop_undecoded_gate :: proc(listener: et.Listener, dgs: ^Decoder_Geometry_State) -> ct.Corner {
+pop_undecoded_gate :: proc(listener: Listener, dgs: ^Decoder_Geometry_State) -> ct.Corner {
 	for len(dgs.gate_stack) > 0 {
 		candidate := ct.Corner(pop(&dgs.gate_stack))
 		emit_pop(listener, TABLE_GEOM_STACK, int(candidate))
@@ -375,8 +374,8 @@ Assert fails on already glued corners (has opposite).
 glue_corners :: proc(
 	t: ^ct.Corner_Table,
 	a, b: ct.Corner,
-	listener := et.Listener{},
-	phase := et.Phase.NONE,
+	listener := Listener{},
+	phase := Trace_Phase.NONE,
 ) {
 	assert(a != b, "cannot glue corner with itself")
 	assert(t.op[a] < 0, "corner is already glued")

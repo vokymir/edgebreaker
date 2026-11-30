@@ -1,6 +1,6 @@
 package visualizer
 
-import tr "../../pkg/trace"
+import eb "../../edgebreaker"
 
 import "core:c"
 import "core:fmt"
@@ -178,7 +178,7 @@ draw_event_panel :: proc(app: ^App, side: rl.Rectangle) {
 	app.event_active = c.int(clamp(app.playback.cursor, 0, max(len(log.events) - 1, 0)))
 }
 
-build_event_text :: proc(app: ^App, log: tr.Log) {
+build_event_text :: proc(app: ^App, log: eb.Trace_Log) {
 	app.event_text_len = 0
 	app.event_text[0] = 0
 	if len(log.events) == 0 {
@@ -191,7 +191,7 @@ build_event_text :: proc(app: ^App, log: tr.Log) {
 			append_text(app.event_text[:], &app.event_text_len, ";... truncated ...")
 			break
 		}
-		append_text(app.event_text[:], &app.event_text_len, fmt.tprintf("%4d  %s;", ev.line, tr.format(ev)))
+		append_text(app.event_text[:], &app.event_text_len, fmt.tprintf("%4d  %s;", ev.line, eb.trace_format(ev)))
 	}
 }
 
@@ -212,7 +212,7 @@ draw_table_panel :: proc(app: ^App, side: rl.Rectangle) {
 
 	buf: [8192]u8
 	used := 0
-	append_line(buf[:], &used, fmt.tprintf("mode %s   phase %s", tr.mode_name(pb.mode), tr.phase_name(pb.phase)))
+	append_line(buf[:], &used, fmt.tprintf("mode %s   phase %s", eb.trace_mode_name(pb.mode), eb.trace_phase_name(pb.phase)))
 	append_line(buf[:], &used, fmt.tprintf("source %s", source))
 	append_line(buf[:], &used, fmt.tprintf("event: %s", string(pb.status[:pb.status_len])))
 	append_line(buf[:], &used, symbols_line(pb))

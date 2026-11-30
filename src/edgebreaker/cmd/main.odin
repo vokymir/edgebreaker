@@ -1,8 +1,7 @@
-package cmd
+package main
 
-import ct "../../pkg/corner_table"
-import eb "../../pkg/edgebreaker"
-import runner "../../pkg/runner"
+import eb ".."
+
 import "core:flags"
 import "core:fmt"
 import "core:log"
@@ -37,7 +36,8 @@ Options :: struct {
 	formats:      bool `args:"name=formats" usage:"List supported file formats."`,
 	codecs:       bool `args:"name=codecs" usage:"List available vertex codecs."`,
 	decoders:     bool `args:"name=decoders" usage:"List available decoders."`,
-	trace:        string `args:"name=trace" usage:"Optional path for a step-by-step event trace log."`,
+	trace:        string `args:"name=trace" usage:"Optional path for a step-by-step event trace log.
+  Requires a build with -define:TRACE=true."`,
 }
 
 /******************************** PROCS ***************************************/
@@ -65,10 +65,7 @@ main :: proc() {
 	switch f {
 	case .OBJ:
 		err = handle_encode(opt)
-	case .EBK:
-		fallthrough
-	// fallthrough // use here after is implemented
-	case .SIMPLE_EBK:
+	case .EBK, .SIMPLE_EBK:
 		err = handle_decode(opt)
 	}
 
@@ -78,26 +75,36 @@ main :: proc() {
 }
 
 validate_options :: proc(opt: ^Options) -> Error {
-	if opt.formats || opt.codecs || opt.decoders { 	// user wants to know about something
-		if opt.formats {print_formats()}
-		if opt.codecs {print_codecs()}
-		if opt.decoders {print_decoders()}
+	if opt.formats || opt.codecs || opt.decoders { // user wants to know about something
+		if opt.formats {
+			print_formats()
+		}
+		if opt.codecs {
+			print_codecs()
+		}
+		if opt.decoders {
+			print_decoders()
+		}
 		return .DONE
 	}
 
-	if opt.input == "" { 	// no input file given
+	if opt.input == "" { // no input file given
 		flags.write_usage(os.to_stream(os.stdout), typeid_of(Options), os.args[0])
 		return .DONE
 	}
 
+	if opt.trace != "" && !eb.TRACE_ENABLED {
+		log.warn("trace requested but tracing is disabled; rebuild with -define:TRACE=true")
+	}
+
 	input_format, inp_ok := format_from_filename(opt.input)
-	if !inp_ok { 	// unsupported input file
+	if !inp_ok { // unsupported input file
 		fmt.print("invalid input file format")
 		return .INVALID_INPUT_FILE
 	}
 	inp_info := format_info(input_format)
 
-	if opt.output == "" { 	// set default output path next to the input file
+	if opt.output == "" { // set default output path next to the input file
 		dir := filepath.dir(opt.input) // may alias opt.input, do not delete
 
 		name := strings.concatenate(
@@ -175,29 +182,15 @@ print_decoders :: proc() {
 /********************************* ACTUAL HANDLERS ****************************/
 
 handle_encode :: proc(opt: Options) -> Error {
-	return to_error(runner.compress_file(opt.input, opt.output, opt.vertex_codec, opt.trace), opt)
+	return to_error(eb.compress_file(opt.input, opt.output, opt.vertex_codec, opt.trace), opt)
 }
 
 handle_decode :: proc(opt: Options) -> Error {
-	table: ct.Corner_Table
-	ct.init(&table)
-	defer ct.destroy(&table)
-
-	if step_err := runner.decode_file(opt.input, &table, opt.decoder, opt.trace);
-	   step_err != .NONE {
-		return to_error(step_err, opt)
-	}
-
-	if !ct.save(table, opt.output) {
-		log.fatal("failed write to file", opt.output)
-		return .FAILED_WRITE
-	}
-
-	return .OK
+	return to_error(eb.decode_file_to_path(opt.input, opt.output, opt.decoder, opt.trace), opt)
 }
 
 // the runner never logs, reporting is the CLI's job
-to_error :: proc(e: runner.Step_Error, opt: Options) -> Error {
+to_error :: proc(e: eb.Step_Error, opt: Options) -> Error {
 	switch e {
 	case .NONE:
 		return .OK

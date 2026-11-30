@@ -5,13 +5,12 @@ Two screens:
   Settings: browse/drop an OBJ, choose an output directory, run every decoder.
   Vis:       replay the generated logs with a 3D mesh, event list and tables.
 
-The app does not spawn the CLI. It uses pkg/runner, which loads the OBJ and
-emits offline logs through the public edgebreaker API.
+The app does not spawn the CLI. It uses the edgebreaker runner, which loads the
+OBJ and emits offline logs through the same package.
 */
 package visualizer
 
-import rr "../../pkg/runner"
-import tr "../../pkg/trace"
+import eb "../../edgebreaker"
 
 import "core:c"
 import "core:os"
@@ -54,7 +53,7 @@ App :: struct {
 	event_active: c.int,
 
 	selected_obj: string,
-	results: rr.Results,
+	results: eb.Results,
 	results_live: bool,
 	has_results: bool,
 	result_index: int,
@@ -165,7 +164,7 @@ cleanup_app :: proc(app: ^App) {
 	}
 	delete(app.entries)
 	if app.results_live {
-		rr.destroy_results(&app.results)
+		eb.destroy_results(&app.results)
 	}
 	destroy_playback(&app.playback)
 }
@@ -229,14 +228,14 @@ update_vis :: proc(app: ^App) {
 	update_playback(&app.playback, current_log(app), rl.GetFrameTime())
 }
 
-current_result :: proc(app: ^App) -> ^rr.Result {
+current_result :: proc(app: ^App) -> ^eb.Result {
 	if app == nil || !app.has_results || app.result_index < 0 || app.result_index >= len(app.results.results) {
 		return nil
 	}
 	return &app.results.results[app.result_index]
 }
 
-current_log :: proc(app: ^App) -> tr.Log {
+current_log :: proc(app: ^App) -> eb.Trace_Log {
 	if r := current_result(app); r != nil {
 		return r.log
 	}
@@ -262,9 +261,9 @@ run_all :: proc(app: ^App) {
 		return
 	}
 	if app.results_live {
-		rr.destroy_results(&app.results)
+		eb.destroy_results(&app.results)
 	}
-	app.results = rr.run(app.selected_obj, buffer_string(app.output_dir[:]))
+	app.results = eb.run(app.selected_obj, buffer_string(app.output_dir[:]))
 	app.results_live = true
 	app.has_results = app.results.ok && len(app.results.results) > 0
 	if !app.has_results {

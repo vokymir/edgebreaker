@@ -1,6 +1,5 @@
-package cmd
+package main
 
-import "core:fmt"
 import "core:path/filepath"
 import "core:strings"
 
@@ -33,12 +32,25 @@ format_extension :: proc(format: Format) -> string {
 	return format_info(format).extension
 }
 
+/*
+Match the compound `.simple.ebk` extension first, then fall back to the last
+extension only. Using `long_ext` for everything would reject names such as
+`mesh.out.obj` and accept them only when they have exactly one dot.
+*/
 format_from_filename :: proc(filename: string) -> (Format, bool) {
-	file_extension := filepath.long_ext(filename)
+	compound := filepath.long_ext(filename)
+	if strings.equal_fold(compound, format_info(.SIMPLE_EBK).extension) {
+		return .SIMPLE_EBK, true
+	}
 
+	extension := filepath.ext(filename)
 	for format in Format {
-		info := format_info(format)
-		if file_extension == info.extension {return format, true}
+		if format == .SIMPLE_EBK {
+			continue
+		}
+		if strings.equal_fold(extension, format_info(format).extension) {
+			return format, true
+		}
 	}
 
 	return .OBJ, false

@@ -1,6 +1,6 @@
 package visualizer
 
-import tr "../../pkg/trace"
+import eb "../../edgebreaker"
 
 import "core:fmt"
 
@@ -16,8 +16,8 @@ Playback :: struct {
 	speed: f32,
 	accum: f32,
 
-	mode: tr.Mode,
-	phase: tr.Phase,
+	mode: eb.Trace_Mode,
+	phase: eb.Trace_Phase,
 	reverse: bool,
 	finished: bool,
 
@@ -77,7 +77,7 @@ destroy_playback :: proc(pb: ^Playback) {
 	pb^ = {}
 }
 
-reset_playback :: proc(pb: ^Playback, log: tr.Log) {
+reset_playback :: proc(pb: ^Playback, log: eb.Trace_Log) {
 	destroy_playback(pb)
 	init_playback(pb)
 
@@ -120,7 +120,7 @@ reset_playback :: proc(pb: ^Playback, log: tr.Log) {
 	}
 }
 
-seek_playback :: proc(pb: ^Playback, log: tr.Log, target: int) {
+seek_playback :: proc(pb: ^Playback, log: eb.Trace_Log, target: int) {
 	destroy_playback(pb)
 	init_playback(pb)
 
@@ -156,7 +156,7 @@ seek_playback :: proc(pb: ^Playback, log: tr.Log, target: int) {
 	}
 }
 
-advance_playback :: proc(pb: ^Playback, log: tr.Log) {
+advance_playback :: proc(pb: ^Playback, log: eb.Trace_Log) {
 	if len(log.events) == 0 {
 		return
 	}
@@ -168,7 +168,7 @@ advance_playback :: proc(pb: ^Playback, log: tr.Log) {
 	apply_playback_event(pb, log.events[pb.cursor])
 }
 
-update_playback :: proc(pb: ^Playback, log: tr.Log, dt: f32) {
+update_playback :: proc(pb: ^Playback, log: eb.Trace_Log, dt: f32) {
 	if !pb.playing || len(log.events) == 0 {
 		return
 	}
@@ -182,16 +182,16 @@ update_playback :: proc(pb: ^Playback, log: tr.Log, dt: f32) {
 	}
 }
 
-apply_playback_event :: proc(pb: ^Playback, ev: tr.Event) {
+apply_playback_event :: proc(pb: ^Playback, ev: eb.Trace_Event) {
 	switch ev.kind {
 	case .MODE:
-		pb.mode = tr.mode_from_string(ev.text)
+		pb.mode = eb.trace_mode_from_string(ev.text)
 
 	case .DECODER:
 		pb.reverse = ev.text == "SPIRALE_REVERSI"
 
 	case .PHASE:
-		pb.phase = tr.phase_from_string(ev.text)
+		pb.phase = eb.trace_phase_from_string(ev.text)
 
 	case .TRI:
 		if ev.b >= 0 {
@@ -274,10 +274,10 @@ apply_playback_event :: proc(pb: ^Playback, ev: tr.Event) {
 		// Metadata events are shown in the log panel; no table change needed.
 	}
 
-	set_playback_status(pb, tr.summary(ev))
+	set_playback_status(pb, eb.trace_summary(ev))
 }
 
-apply_table_set :: proc(pb: ^Playback, ev: tr.Event) {
+apply_table_set :: proc(pb: ^Playback, ev: eb.Trace_Event) {
 	switch ev.text {
 	case "TRI_STEP":
 		// The encoder table is 1-based; TRI events and playback use 0-based steps.

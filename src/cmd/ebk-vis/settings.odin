@@ -1,6 +1,6 @@
 package visualizer
 
-import rr "../../pkg/runner"
+import eb "../../edgebreaker"
 
 import "core:c"
 import "core:fmt"

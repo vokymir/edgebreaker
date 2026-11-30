@@ -3,7 +3,6 @@ package edgebreaker
 
 import ct "../corner_table"
 import diag "../mesh_diagnose"
-import et "../trace"
 import "base:runtime"
 import "core:log"
 import "core:slice"
@@ -43,7 +42,7 @@ Encoder_State :: struct {
 	em:            ^Encoded_Mesh,
 
 	// optional event listener, zero value = no tracing
-	listener:      et.Listener,
+	listener:      Listener,
 }
 
 /***************************** Struct helpers *********************************/
@@ -55,7 +54,7 @@ init_es :: proc(
 	es: ^Encoder_State,
 	t: ct.Corner_Table,
 	vertex_codec := Vertex_Codec_Kind.RAW,
-	listener := et.Listener{},
+	listener := Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {
@@ -98,7 +97,7 @@ The caller is responsible for freeing returned em.
 compress_internal :: proc(
 	t: ct.Corner_Table,
 	vertex_codec := Vertex_Codec_Kind.RAW,
-	listener := et.Listener{},
+	listener := Listener{},
 	allocator := context.allocator,
 	loc := #caller_location,
 ) -> (
