@@ -1,0 +1,72 @@
+package ebk_vis
+
+import ebk "../ebk"
+
+import "core:fmt"
+import "core:os"
+import "core:path/filepath"
+import "core:testing"
+
+@(test)
+test_run_builds_replayable_results :: proc(t: ^testing.T) {
+	dir := fmt.tprintf("/tmp/opencode/ebk_vis_test_%d", os.get_pid())
+	defer os.remove_all(dir)
+	if err := os.make_directory_all(dir); err != nil && err != .Exist {
+		testing.expectf(t, false, "cannot create temp dir: %v", err)
+		return
+	}
+
+	source, err := filepath.join({dir, "mesh.obj"}, context.allocator)
+	if err != nil {
+		testing.expectf(t, false, "cannot build source path: %v", err)
+		return
+	}
+	defer delete(source)
+
+	obj := "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\nf 1 4 2\nf 1 3 4\nf 2 4 3\n"
+	if err := os.write_entire_file(source, obj); err != nil {
+		testing.expectf(t, false, "cannot write fixture: %v", err)
+		return
+	}
+
+	results := run(source, dir)
+	defer destroy_results(&results)
+
+	if !ebk.TRACE {
+		testing.expectf(t, results.error_message != "", "disabled tracing should report why visualization cannot run")
+		return
+	}
+	testing.expectf(t, len(results.results) == 3, "expected compression plus two decoders, got %d", len(results.results))
+	if len(results.results) != 3 {
+		return
+	}
+
+	for result in results.results {
+		testing.expectf(t, result.ok, "%s failed: %s", result.label, result.error_message)
+		testing.expectf(t, len(result.log.events) > 0, "%s produced no trace events", result.label)
+		testing.expectf(t, len(result.log.issues) == 0, "%s produced %d trace issues", result.label, len(result.log.issues))
+	}
+	testing.expectf(t, results.results[0].log.mode == .COMPRESS, "compression trace has wrong mode")
+	testing.expectf(t, results.results[1].log.decoder == "WRAP_AND_ZIP", "wrap-and-zip trace has wrong decoder")
+	testing.expectf(t, results.results[2].log.decoder == "SPIRALE_REVERSI", "spirale-reversi trace has wrong decoder")
+}
+
+@(test)
+test_operation_color_waits_for_event :: proc(t: ^testing.T) {
+	events := [?]ebk.Trace_Event {
+		{kind = .MODE, text = "COMPRESS"},
+		{kind = .TRIANGLES, a = 1},
+		{kind = .TRI, a = 0, b = 0},
+		{kind = .T, a = 0, symbol = 'C'},
+		{kind = .DONE},
+	}
+	log := ebk.Trace_Log{events = events[:], triangles = 1}
+
+	pb: Playback
+	reset_playback(&pb, log)
+	defer destroy_playback(&pb)
+
+	testing.expectf(t, operation_symbol(&pb, 0) == 0, "triangle was colored before its operation ran")
+	advance_playback(&pb, log)
+	testing.expectf(t, operation_symbol(&pb, 0) == 'C', "triangle was not colored after its operation ran")
+}

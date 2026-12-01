@@ -1,0 +1,345 @@
+/*
+Edgebreaker visualizer GUI.
+
+`ebk_vis` owns compression orchestration and trace replay; this executable only
+owns windows, input and drawing. All panels float inside the main window and can
+be closed/reopened from the top menu.
+*/
+package main
+
+import vis "../"
+import ct "../../corner_table"
+
+import "core:c"
+import "core:fmt"
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+import rl "vendor:raylib"
+
+Screen :: enum {
+	SETTINGS,
+	VIS,
+}
+
+Browser_Entry :: struct {
+	name:   string,
+	path:   string,
+	is_dir: bool,
+}
+
+Panel :: struct {
+	title:     string,
+	rect:      rl.Rectangle,
+	full_h:    f32,
+	open:      bool,
+	minimized: bool,
+	dragging:  bool,
+	resizing:  bool,
+	drag_off:  rl.Vector2,
+}
+
+App :: struct {
+	screen:    Screen,
+	win_width: i32,
+	win_height: i32,
+
+	browser_path: [PATH_CAP]u8,
+	output_dir:   [PATH_CAP]u8,
+	path_edit:    bool,
+	output_edit:  bool,
+
+	entries:       [dynamic]Browser_Entry,
+	list_text:     [LIST_TEXT_CAP]u8,
+	list_text_len: int,
+	list_scroll:   c.int,
+	list_active:   c.int,
+
+	event_text:     [LIST_TEXT_CAP]u8,
+	event_text_len: int,
+	event_scroll:   c.int,
+	event_active:   c.int,
+
+	selected_obj:  string,
+	results:       vis.Results,
+	results_live:  bool,
+	has_results:   bool,
+	result_index:  int,
+	result_text:   [COMBO_CAP]u8,
+	result_text_len: int,
+
+	viewport:   Panel,
+	playback:   Panel,
+	events:     Panel,
+	tables:     Panel,
+	playback_state: vis.Playback,
+	camera:     Camera,
+	op_colors:  bool,
+
+	status:     [STATUS_CAP]u8,
+	status_len: int,
+}
+
+MENU_H :: 40
+
+main :: proc() {
+	app: App
+	init_app(&app)
+	defer cleanup_app(&app)
+
+	rl.InitWindow(app.win_width, app.win_height, "Edgebreaker Visualizer")
+	rl.SetWindowState(rl.ConfigFlags{.WINDOW_RESIZABLE})
+	rl.SetTargetFPS(60)
+	defer rl.CloseWindow()
+	apply_style()
+
+	for !rl.WindowShouldClose() {
+		if rl.IsWindowResized() {
+			app.win_width = rl.GetScreenWidth()
+			app.win_height = rl.GetScreenHeight()
+			clamp_all_panels(&app)
+		}
+
+		handle_dropped_files(&app)
+		handle_global_keys(&app)
+		if app.screen == .VIS {
+			vis.update_playback(&app.playback_state, current_log(&app), rl.GetFrameTime())
+		}
+
+		rl.BeginDrawing()
+		rl.ClearBackground(rl.Color{16, 20, 28, 255})
+		if app.screen == .SETTINGS {
+			draw_settings(&app)
+		} else {
+			draw_vis(&app)
+		}
+		rl.EndDrawing()
+	}
+}
+
+init_app :: proc(app: ^App) {
+	app^ = {}
+	app.screen = .SETTINGS
+	app.win_width = 1280
+	app.win_height = 800
+	app.list_active = -1
+	app.event_active = -1
+	app.result_index = -1
+
+	home, home_err := os.user_home_dir(context.allocator)
+	home_path := home
+	if home_err != nil || home == "" {
+		home_path = "."
+	}
+	_ = copy_text(app.browser_path[:], home_path)
+	if home_err == nil && home != "" {
+		delete(home)
+	}
+
+	cache, cache_err := os.user_cache_dir(context.allocator)
+	out_path := "ebk-vis-out"
+	joined := ""
+	if cache_err == nil && cache != "" {
+		joined, _ = filepath.join({cache, "ebk-vis"}, context.allocator)
+		if joined != "" {
+			out_path = joined
+		}
+	}
+	_ = copy_text(app.output_dir[:], out_path)
+	if joined != "" {
+		delete(joined)
+	}
+	if cache_err == nil && cache != "" {
+		delete(cache)
+	}
+
+	w, h := f32(app.win_width), f32(app.win_height)
+	init_panel(&app.viewport, "Viewport", 16, MENU_H + 8, w * 0.56, h - MENU_H - 56)
+	init_panel(&app.playback, "Playback", w * 0.58, MENU_H + 8, w * 0.40, 158)
+	init_panel(&app.events, "Event log", app.playback.rect.x, app.playback.rect.y + 168, app.playback.rect.width, h * 0.42)
+	init_panel(&app.tables, "Replayed tables", app.playback.rect.x, app.events.rect.y + app.events.rect.height + 10, app.playback.rect.width, 220)
+
+	refresh_browser(app)
+	vis.init_playback(&app.playback_state)
+	init_camera(&app.camera)
+	set_status(app, "Select an .obj file, then run compression and both decoders.")
+}
+
+cleanup_app :: proc(app: ^App) {
+	if app == nil {
+		return
+	}
+	if app.selected_obj != "" {
+		delete(app.selected_obj)
+	}
+	for entry in app.entries {
+		if entry.name != "" {
+			delete(entry.name)
+		}
+		if entry.path != "" {
+			delete(entry.path)
+		}
+	}
+	delete(app.entries)
+	if app.results_live {
+		vis.destroy_results(&app.results)
+	}
+	vis.destroy_playback(&app.playback_state)
+}
+
+apply_style :: proc() {
+	rl.GuiSetStyle(.DEFAULT, c.int(rl.GuiDefaultProperty.TEXT_SIZE), 15)
+	rl.GuiSetStyle(.LISTVIEW, c.int(rl.GuiListViewProperty.LIST_ITEMS_HEIGHT), 22)
+}
+
+handle_global_keys :: proc(app: ^App) {
+	if app.screen == .VIS && rl.IsKeyPressed(.ESCAPE) {
+		app.screen = .SETTINGS
+		refresh_browser(app)
+		return
+	}
+	if app.path_edit || app.output_edit {
+		return
+	}
+
+	if app.screen == .VIS && rl.IsKeyPressed(.R) {
+		frame_camera(&app.camera, current_result_mesh(app))
+	}
+	if app.screen != .VIS || !app.has_results {
+		return
+	}
+	if rl.IsKeyPressed(.SPACE) {
+		app.playback_state.playing = !app.playback_state.playing
+	}
+	if rl.IsKeyPressed(.ENTER) {
+		app.playback_state.playing = false
+		vis.advance_playback(&app.playback_state, current_log(app))
+	}
+	if rl.IsKeyPressed(.BACKSPACE) && app.playback_state.cursor > 0 {
+		app.playback_state.playing = false
+		vis.seek_playback(&app.playback_state, current_log(app), app.playback_state.cursor - 1)
+	}
+}
+
+handle_dropped_files :: proc(app: ^App) {
+	if !rl.IsFileDropped() {
+		return
+	}
+	files := rl.LoadDroppedFiles()
+	defer rl.UnloadDroppedFiles(files)
+	if int(files.count) == 0 || files.paths == nil {
+		return
+	}
+	path, err := strings.clone_from_cstring(files.paths[0])
+	if err == nil {
+		select_file(app, path)
+		delete(path)
+	}
+}
+
+current_result :: proc(app: ^App) -> ^vis.Result {
+	if app == nil || app.result_index < 0 || app.result_index >= len(app.results.results) {
+		return nil
+	}
+	return &app.results.results[app.result_index]
+}
+
+current_result_mesh :: proc(app: ^App) -> ^ct.Corner_Table {
+	if r := current_result(app); r != nil {
+		return &r.mesh
+	}
+	return nil
+}
+
+current_log :: proc(app: ^App) -> vis.Trace_Log {
+	if r := current_result(app); r != nil {
+		return r.log
+	}
+	return {}
+}
+
+select_result :: proc(app: ^App, index: int) {
+	if index < 0 || index >= len(app.results.results) {
+		return
+	}
+	app.result_index = index
+	r := &app.results.results[index]
+	vis.reset_playback(&app.playback_state, r.log)
+	frame_camera(&app.camera, &r.mesh)
+	set_statusf(app, "Showing %s: %d events, %d issues.", r.label, len(r.log.events), len(r.log.issues))
+}
+
+run_all :: proc(app: ^App) {
+	if app.selected_obj == "" {
+		set_status(app, "Choose an .obj file first.")
+		return
+	}
+	app.output_edit = false
+	if app.results_live {
+		vis.destroy_results(&app.results)
+	}
+	app.results = vis.run(app.selected_obj, buffer_string(app.output_dir[:]))
+	app.results_live = true
+	app.has_results = len(app.results.results) > 0
+	build_result_text(app)
+
+	chosen := -1
+	for r, i in app.results.results {
+		if r.ok && len(r.log.events) > 0 {
+			chosen = i
+			break
+		}
+	}
+	if chosen < 0 {
+		message := app.results.error_message
+		if message == "" {
+			message = "no decoder produced a trace"
+		}
+		set_statusf(app, "Run failed: %s", message)
+		return
+	}
+
+	app.screen = .VIS
+	select_result(app, chosen)
+}
+
+build_result_text :: proc(app: ^App) {
+	app.result_text_len = 0
+	for r, i in app.results.results {
+		if i > 0 {
+			append_text(app.result_text[:], &app.result_text_len, ";")
+		}
+		append_text(app.result_text[:], &app.result_text_len, r.label)
+	}
+}
+
+select_file :: proc(app: ^App, path: string) {
+	if !is_obj_path(path) {
+		set_status(app, "Only .obj files can be visualized.")
+		return
+	}
+	if app.selected_obj != "" {
+		delete(app.selected_obj)
+	}
+	app.selected_obj = strings.clone(path, context.allocator) or_else ""
+	if dir := os.dir(path); dir != "" {
+		_ = copy_text(app.browser_path[:], dir)
+		refresh_browser(app)
+	}
+	set_statusf(app, "Selected %s", path)
+}
+
+is_obj_path :: proc(path: string) -> bool {
+	return strings.equal_fold(filepath.ext(path), ".obj")
+}
+
+set_status :: proc(app: ^App, message: string) {
+	if app == nil {
+		return
+	}
+	app.status_len = copy_text(app.status[:], message)
+}
+
+set_statusf :: proc(app: ^App, format_string: string, args: ..any) {
+	set_status(app, fmt.tprintf(format_string, ..args))
+}

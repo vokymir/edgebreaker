@@ -21,12 +21,15 @@ Each package is self-contained under `src/`:
 - `src/mesh_diagnose` — mesh validation
 - `src/obj` — conversions between supported mesh formats and OBJ
   - `src/obj/cmd` — the `objconv` CLI
-- `src/ebk` — compression, decompression, trace and runner in one package
-  - `src/ebk/cmd` — the `ebk` CLI, using only the runner API
+- `src/ebk` — compression, decompression, trace parsing and file-level runner
+  - `src/ebk/cmd` — the `ebk` CLI
+- `src/ebk_vis` — visualizer library: OBJ run orchestration and trace replay
+  - `src/ebk_vis/cmd` — the GUI executable
+- `src/wip` — earlier visualizer prototypes, kept as reference only
 
-The CLI and the visualizer call the same runner procedures
-(`compress_file`/`decode_file`), so the workflow is independent of the command
-line.
+The CLI and visualizer share only the small runner procedures
+(`compress_file`/`decode_file`). Operation choice, output names, replay state
+and UI concerns live in `ebk_vis`.
 
 ## trace
 
@@ -34,8 +37,9 @@ Event tracing is compile-time optional. Build with
 
 ```sh
 odin build src/ebk/cmd -define:TRACE=true
+odin build src/ebk_vis/cmd -define:TRACE=true
 ```
 
 to enable `-trace:<file>` and the visualizer workflow. A normal build contains
 no listener calls at all. Trace parsing/writing remains available in both
-builds; the `ebk-vis` tool needs a `TRACE=true` build to produce logs to replay.
+builds; the visualizer needs a `TRACE=true` build to produce logs to replay.
