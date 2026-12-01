@@ -44,9 +44,9 @@ main :: proc() {
 	for src in inputs {
 		dst := out
 		if dst == "" {
-			dir := filepath.dir(src)
 			name := strings.concatenate({filepath.short_stem(src), ".obj"})
-			d, err := filepath.join({dir, name})
+			defer delete(name)
+			d, err := filepath.join({filepath.dir(src), name})
 			if err != nil {
 				die("cannot build output path for %s", src)
 			}
