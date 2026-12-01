@@ -86,10 +86,7 @@ read_file_binary :: proc(
 	}
 
 	em.vertex_codec = codec
-	em.symbols = make(type_of(em.symbols), allocator)
-	em.topology = make(type_of(em.topology), allocator)
-	em.components = make(type_of(em.components), allocator)
-	em.vertices = make(type_of(em.vertices), allocator)
+	init_em(em, allocator = allocator, loc = loc)
 
 	if !decode_binary_body(&r, em) {
 		log.debugf("Malformed binary file (section '%s', byte offset %d)", r.section, r.pos)
@@ -124,10 +121,7 @@ read_file_simple :: proc(
 
 	Symbol :: Operation
 
-	em.symbols = make(type_of(em.symbols), allocator)
-	em.topology = make(type_of(em.topology), allocator)
-	em.components = make(type_of(em.components), allocator)
-	em.vertices = make(type_of(em.vertices), allocator)
+	init_em(em, allocator = allocator, loc = loc)
 
 	Section :: enum {
 		None,

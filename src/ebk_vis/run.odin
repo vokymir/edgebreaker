@@ -21,28 +21,19 @@ Run_Kind :: enum u8 {
 	SPIRALE_REVERSI,
 }
 
-run_kind_name :: proc(k: Run_Kind) -> string {
-	switch k {
-	case .COMPRESS:
-		return "COMPRESSION"
-	case .WRAP_AND_ZIP:
-		return "WRAP & ZIP"
-	case .SPIRALE_REVERSI:
-		return "SPIRALE REVERSI"
-	}
-	return "UNKNOWN"
+Run_Kind_Info :: struct {
+	label:  string,
+	suffix: string,
 }
 
-run_kind_suffix :: proc(k: Run_Kind) -> string {
-	switch k {
-	case .COMPRESS:
-		return "compress"
-	case .WRAP_AND_ZIP:
-		return "wrap_and_zip"
-	case .SPIRALE_REVERSI:
-		return "spirale_reversi"
-	}
-	return "unknown"
+RUN_KIND_INFO := [Run_Kind]Run_Kind_Info {
+	.COMPRESS        = {"COMPRESSION", "compress"},
+	.WRAP_AND_ZIP    = {"WRAP & ZIP", "wrap_and_zip"},
+	.SPIRALE_REVERSI = {"SPIRALE REVERSI", "spirale_reversi"},
+}
+
+run_kind_info :: proc(k: Run_Kind) -> Run_Kind_Info {
+	return RUN_KIND_INFO[k]
 }
 
 Result :: struct {
@@ -114,7 +105,7 @@ run :: proc(source_path, output_dir: string) -> Results {
 	stem := filepath.short_stem(source_path)
 	encoded := file_path(res.output_dir, stem, "", "ebk")
 	defer delete(encoded)
-	compress_trace := file_path(res.output_dir, stem, run_kind_suffix(.COMPRESS), "trace.log")
+	compress_trace := file_path(res.output_dir, stem, run_kind_info(.COMPRESS).suffix, "trace.log")
 	defer delete(compress_trace)
 
 	compress_step := ebk.compress_file(source_path, encoded, .RAW, compress_trace)
@@ -136,28 +127,31 @@ run :: proc(source_path, output_dir: string) -> Results {
 	}
 
 	for decoder in ([]ebk.Decoder_Kind{.WRAP_AND_ZIP, .SPIRALE_REVERSI}) {
-		kind: Run_Kind = decoder == .WRAP_AND_ZIP ? .WRAP_AND_ZIP : .SPIRALE_REVERSI
-		suffix := run_kind_suffix(kind)
-		trace_path := file_path(res.output_dir, stem, suffix, "trace.log")
-		output_path := file_path(res.output_dir, stem, suffix, "obj")
-
-		table: ct.Corner_Table
-		ct.init(&table)
-		step := ebk.decode_file(encoded, &table, decoder, trace_path)
-		if step == .NONE && !ct.save(table, output_path) {
-			step = .FAILED_WRITE
-		}
-		if step != .NONE {
-			ct.destroy(&table)
-			add_result(&res, kind, {}, fmt.tprintf("decode failed: %v", step), "")
-		} else {
-			add_result(&res, kind, table, "", trace_path)
-		}
-
-		delete(trace_path)
-		delete(output_path)
+		run_decoder(&res, encoded, stem, decoder)
 	}
 	return res
+}
+
+run_decoder :: proc(res: ^Results, encoded, stem: string, decoder: ebk.Decoder_Kind) {
+	kind: Run_Kind = decoder == .WRAP_AND_ZIP ? .WRAP_AND_ZIP : .SPIRALE_REVERSI
+	suffix := run_kind_info(kind).suffix
+	trace_path := file_path(res.output_dir, stem, suffix, "trace.log")
+	defer delete(trace_path)
+	output_path := file_path(res.output_dir, stem, suffix, "obj")
+	defer delete(output_path)
+
+	table: ct.Corner_Table
+	ct.init(&table)
+	step := ebk.decode_file(encoded, &table, decoder, trace_path)
+	if step == .NONE && !ct.save(table, output_path) {
+		step = .FAILED_WRITE
+	}
+	if step != .NONE {
+		ct.destroy(&table)
+		add_result(res, kind, {}, fmt.tprintf("decode failed: %v", step), "")
+		return
+	}
+	add_result(res, kind, table, "", trace_path)
 }
 
 failed :: proc(res: ^Results, message: string) -> Results {
@@ -174,7 +168,7 @@ add_result :: proc(
 ) {
 	r := Result {
 		kind          = kind,
-		label         = clone(run_kind_name(kind)),
+		label         = clone(run_kind_info(kind).label),
 		mesh          = mesh,
 		error_message = clone(error_message),
 		ok            = error_message == "",

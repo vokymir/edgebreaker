@@ -64,9 +64,9 @@ main :: proc() {
 	f, _ := format_from_filename(opt.input) // opt.input validated before
 	switch f {
 	case .OBJ:
-		err = handle_encode(opt)
+		err = to_error(ebk.compress_file(opt.input, opt.output, opt.vertex_codec, opt.trace), opt)
 	case .EBK, .SIMPLE_EBK:
-		err = handle_decode(opt)
+		err = to_error(ebk.decode_file_to_path(opt.input, opt.output, opt.decoder, opt.trace), opt)
 	}
 
 	if err != .OK {
@@ -93,7 +93,7 @@ validate_options :: proc(opt: ^Options) -> Error {
 		return .DONE
 	}
 
-	if opt.trace != "" && !ebk.TRACE_ENABLED {
+	if opt.trace != "" && !ebk.TRACE {
 		log.warn("trace requested but tracing is disabled; rebuild with -define:TRACE=true")
 	}
 
@@ -149,44 +149,27 @@ print_formats :: proc() {
 			operation = "Encode"
 		}
 
-		pair := format_extension(info.default_pair)
+		pair := format_info(info.default_pair).extension
 
 		fmt.printf("  %-14s %-38s %-10s %s\n", info.extension, info.description, operation, pair)
 	}
 }
 
-print_codecs :: proc() {
-	fmt.println("Vertex codecs (-codec <name>, compression only):")
-	for kind in ebk.Vertex_Codec_Kind {
-		info := ebk.vertex_codec_info(kind)
-		is_default := kind == ebk.Vertex_Codec_Kind(0)
-
-		fmt.printfln("  %v%s", kind, " (default)" if is_default else "")
-		fmt.printfln("      %s", info.summary)
-		fmt.printfln("      %s", info.notes)
+print_info_list :: proc(title: string, $T: typeid, info: proc(T) -> ebk.Codec_Info) {
+	fmt.println(title)
+	for kind in T {
+		desc := info(kind)
+		default_marker := " (default)" if kind == T(0) else ""
+		fmt.printfln("  %v%s\n      %s\n      %s", kind, default_marker, desc.summary, desc.notes)
 	}
+}
+
+print_codecs :: proc() {
+	print_info_list("Vertex codecs (-codec <name>, compression only):", ebk.Vertex_Codec_Kind, ebk.vertex_codec_info)
 }
 
 print_decoders :: proc() {
-	fmt.println("Decoders (-decoder <name>, decompression only):")
-	for kind in ebk.Decoder_Kind {
-		info := ebk.decoder_info(kind)
-		is_default := kind == ebk.Decoder_Kind(0)
-
-		fmt.printfln("  %v%s", kind, " (default)" if is_default else "")
-		fmt.printfln("      %s", info.summary)
-		fmt.printfln("      %s", info.notes)
-	}
-}
-
-/********************************* ACTUAL HANDLERS ****************************/
-
-handle_encode :: proc(opt: Options) -> Error {
-	return to_error(ebk.compress_file(opt.input, opt.output, opt.vertex_codec, opt.trace), opt)
-}
-
-handle_decode :: proc(opt: Options) -> Error {
-	return to_error(ebk.decode_file_to_path(opt.input, opt.output, opt.decoder, opt.trace), opt)
+	print_info_list("Decoders (-decoder <name>, decompression only):", ebk.Decoder_Kind, ebk.decoder_info)
 }
 
 // the runner never logs, reporting is the CLI's job

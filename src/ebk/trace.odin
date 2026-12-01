@@ -37,7 +37,6 @@ does not pay for a single listener call. The parser and writer stay available in
 both builds: they are only used explicitly (runner, visualizer, tests).
 */
 TRACE :: #config(TRACE, false)
-TRACE_ENABLED :: TRACE
 
 TRACE_VERSION_LINE :: "# ebk trace v1"
 
@@ -115,84 +114,59 @@ Listener :: struct {
 
 /******************************* Formatting **********************************/
 
+@(private)
+TRACE_KIND_NAMES := [Trace_Kind]string {
+	.HEADER     = "#",
+	.MODE       = "MODE",
+	.SOURCE     = "SOURCE",
+	.CODEC      = "CODEC",
+	.DECODER    = "DECODER",
+	.TRIANGLES  = "TRIANGLES",
+	.COMPONENTS = "COMPONENTS",
+	.PHASE      = "PHASE",
+	.DEF_TABLE  = "DEF TABLE",
+	.SET_TABLE  = "SET TABLE",
+	.PUSH       = "PUSH",
+	.POP        = "POP",
+	.T          = "T",
+	.V          = "V",
+	.GATE       = "GATE",
+	.GLUE       = "GLUE",
+	.ZIP        = "ZIP",
+	.COMPONENT  = "COMPONENT",
+	.HOLE       = "HOLE",
+	.TOPOLOGY   = "TOPO",
+	.MARK       = "MARK",
+	.VID        = "VID",
+	.TRI        = "TRI",
+	.NOTE       = "NOTE",
+	.DONE       = "DONE",
+}
+
+@(private)
+TRACE_MODE_NAMES := [Trace_Mode]string {
+	.UNKNOWN    = "UNKNOWN",
+	.COMPRESS   = "COMPRESS",
+	.DECOMPRESS = "DECOMPRESS",
+}
+
+@(private)
+TRACE_PHASE_NAMES := [Trace_Phase]string {
+	.NONE         = "NONE",
+	.CONNECTIVITY = "CONNECTIVITY",
+	.GEOMETRY     = "GEOMETRY",
+}
+
 trace_kind_name :: proc(k: Trace_Kind) -> string {
-	switch k {
-	case .HEADER:
-		return "#"
-	case .MODE:
-		return "MODE"
-	case .SOURCE:
-		return "SOURCE"
-	case .CODEC:
-		return "CODEC"
-	case .DECODER:
-		return "DECODER"
-	case .TRIANGLES:
-		return "TRIANGLES"
-	case .COMPONENTS:
-		return "COMPONENTS"
-	case .PHASE:
-		return "PHASE"
-	case .DEF_TABLE:
-		return "DEF TABLE"
-	case .SET_TABLE:
-		return "SET TABLE"
-	case .PUSH:
-		return "PUSH"
-	case .POP:
-		return "POP"
-	case .T:
-		return "T"
-	case .V:
-		return "V"
-	case .GATE:
-		return "GATE"
-	case .GLUE:
-		return "GLUE"
-	case .ZIP:
-		return "ZIP"
-	case .COMPONENT:
-		return "COMPONENT"
-	case .HOLE:
-		return "HOLE"
-	case .TOPOLOGY:
-		return "TOPO"
-	case .MARK:
-		return "MARK"
-	case .VID:
-		return "VID"
-	case .TRI:
-		return "TRI"
-	case .NOTE:
-		return "NOTE"
-	case .DONE:
-		return "DONE"
-	}
-	return "NOTE"
+	return TRACE_KIND_NAMES[k]
 }
 
 trace_mode_name :: proc(m: Trace_Mode) -> string {
-	switch m {
-	case .COMPRESS:
-		return "COMPRESS"
-	case .DECOMPRESS:
-		return "DECOMPRESS"
-	case .UNKNOWN:
-		return "UNKNOWN"
-	}
-	return "UNKNOWN"
+	return TRACE_MODE_NAMES[m]
 }
 
 trace_phase_name :: proc(p: Trace_Phase) -> string {
-	switch p {
-	case .CONNECTIVITY:
-		return "CONNECTIVITY"
-	case .GEOMETRY:
-		return "GEOMETRY"
-	case .NONE:
-		return "NONE"
-	}
-	return "NONE"
+	return TRACE_PHASE_NAMES[p]
 }
 
 trace_mode_from_string :: proc(s: string) -> Trace_Mode {
@@ -290,9 +264,8 @@ trace_summary :: proc(ev: Trace_Event) -> string {
 	case .SET_TABLE:
 		return fmt.tprintf("%s[%d] = %d", ev.text, ev.a, ev.b)
 	case .DEF_TABLE:
-		return(
-			fmt.tprintf("define %s (dynamic)", ev.text) if ev.extra == "DYN" else fmt.tprintf("define %s [%d]", ev.text, ev.a) \
-		)
+		if ev.extra == "DYN" do return fmt.tprintf("define %s (dynamic)", ev.text)
+		return fmt.tprintf("define %s [%d]", ev.text, ev.a)
 	case .GLUE:
 		return fmt.tprintf("glue corners %d <-> %d", ev.a, ev.b)
 	case .ZIP:

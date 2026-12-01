@@ -6,6 +6,7 @@ import "core:c"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
+import "core:slice"
 import "core:strings"
 import rl "vendor:raylib"
 
@@ -74,11 +75,8 @@ draw_browser :: proc(app: ^App, panel: rl.Rectangle) {
 	list_h := max(panel.height - (y - panel.y) - 76, 80)
 	list_rect := rl.Rectangle{x, y, width, list_h}
 	_ = rl.GuiListView(list_rect, to_cstr(app.list_text[:]), &app.list_scroll, &app.list_active)
-	// Use the clicked row directly: GuiListView only reports changes to `active`,
-	// so clicking the highlighted row would otherwise do nothing.
-	if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, list_rect) &&
-	   mouse.x < list_rect.x + list_rect.width - 12 {
-		row := int((mouse.y - list_rect.y - 1) / LIST_ROW_H) + int(app.list_scroll)
+	if list_clicked(list_rect, mouse) {
+		row := row_at(list_rect, mouse, app.list_scroll, LIST_ROW_H)
 		if row >= 0 && row < len(app.entries) {
 			app.list_active = c.int(row)
 			open_browser_entry(app)
@@ -99,17 +97,16 @@ draw_run_panel :: proc(app: ^App, panel: rl.Rectangle) {
 	y := panel.y + 40
 	width := panel.width - 36
 
-	rl.GuiLabel({x, y, width, 22}, "Selected OBJ")
+	gui_label({x, y, width, 22}, "Selected OBJ")
 	y += 24
 	selected := app.selected_obj
 	if selected == "" {
 		selected = "(drop a file or choose one on the left)"
 	}
-	selected_buf: [PATH_CAP]u8
-	rl.GuiLabel({x, y, width, 24}, cstr(selected, selected_buf[:]))
+	gui_label({x, y, width, 24}, selected)
 
 	y += 34
-	rl.GuiLabel({x, y, 140, 22}, "Output directory")
+	gui_label({x, y, 140, 22}, "Output directory")
 	output_rect := rl.Rectangle{x + 146, y, width - 146, 28}
 	if rl.GuiTextBox(output_rect, to_cstr(app.output_dir[:]), c.int(len(app.output_dir) - 1), app.output_edit) {
 		app.output_edit = !app.output_edit
@@ -126,19 +123,19 @@ draw_run_panel :: proc(app: ^App, panel: rl.Rectangle) {
 	}
 	y += 48
 
-	rl.GuiLabel({x, y, width, 22}, "Generated traces and meshes")
+	gui_label({x, y, width, 22}, "Generated traces and meshes")
 	y += 26
 	if len(app.results.results) == 0 {
-		rl.GuiLabel({x, y, width, 22}, "No runs yet.")
+		gui_label({x, y, width, 22}, "No runs yet.")
 		return
 	}
 
 	for r, i in app.results.results {
-		label_buf: [PATH_CAP]u8
 		state := "OK" if r.ok else "FAILED"
-		label := fmt.tprintf("%-16s %-6s %4d events  %d issues", r.label, state, len(r.log.events), len(r.log.issues))
+		label_buf: [PATH_CAP]u8
+		label := fmt.bprintf(label_buf[:], "%-16s %-6s %4d events  %d issues", r.label, state, len(r.log.events), len(r.log.issues))
 		rl.GuiPanel({x, y, width, 30}, "")
-		rl.GuiLabel({x + 8, y + 5, width - 110, 20}, cstr(label, label_buf[:]))
+		gui_label({x + 8, y + 5, width - 110, 20}, label)
 		if len(r.log.events) > 0 && rl.GuiButton({x + width - 96, y + 2, 92, 26}, "View") {
 			app.has_results = true
 			app.screen = .VIS
@@ -147,12 +144,11 @@ draw_run_panel :: proc(app: ^App, panel: rl.Rectangle) {
 		}
 		y += 34
 		if r.error_message != "" {
-			err_buf: [PATH_CAP]u8
-			rl.GuiLabel({x + 10, y, width - 20, 20}, cstr(r.error_message, err_buf[:]))
+			gui_label({x + 10, y, width - 20, 20}, r.error_message)
 			y += 22
 		}
 		if y > panel.y + panel.height - 40 {
-			rl.GuiLabel({x, y, width, 20}, "... more results below")
+			gui_label({x, y, width, 20}, "... more results below")
 			return
 		}
 	}
@@ -162,12 +158,10 @@ draw_status :: proc(app: ^App, x, y, width: f32) {
 	if app.status_len == 0 {
 		return
 	}
-	buf: [STATUS_CAP]u8
-	copy_text(buf[:], string(app.status[:app.status_len]))
-	rl.DrawTextEx(rl.GetFontDefault(), to_cstr(buf[:]), {x, y}, 14, 1, rl.Color{190, 215, 235, 255})
+	rl.DrawTextEx(rl.GetFontDefault(), to_cstr(app.status[:]), {x, y}, 14, 1, rl.Color{190, 215, 235, 255})
 }
 
-refresh_browser :: proc(app: ^App) {
+clear_browser_entries :: proc(app: ^App) {
 	for entry in app.entries {
 		if entry.name != "" {
 			delete(entry.name)
@@ -177,6 +171,10 @@ refresh_browser :: proc(app: ^App) {
 		}
 	}
 	clear(&app.entries)
+}
+
+refresh_browser :: proc(app: ^App) {
+	clear_browser_entries(app)
 
 	dir := buffer_string(app.browser_path[:])
 	if dir == "" || !os.is_directory(dir) {
@@ -253,15 +251,7 @@ open_browser_entry :: proc(app: ^App) {
 }
 
 sort_entries :: proc(entries: []Browser_Entry) {
-	for i in 1 ..< len(entries) {
-		key := entries[i]
-		j := i - 1
-		for j >= 0 && entry_before(key, entries[j]) {
-			entries[j + 1] = entries[j]
-			j -= 1
-		}
-		entries[j + 1] = key
-	}
+	slice.sort_by(entries, entry_before)
 }
 
 entry_before :: proc(a, b: Browser_Entry) -> bool {

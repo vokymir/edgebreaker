@@ -28,10 +28,6 @@ format_info :: proc(format: Format) -> Format_Info {
 	return FORMAT_INFO[int(format)]
 }
 
-format_extension :: proc(format: Format) -> string {
-	return format_info(format).extension
-}
-
 /*
 Match the compound `.simple.ebk` extension first, then fall back to the last
 extension only. Using `long_ext` for everything would reject names such as

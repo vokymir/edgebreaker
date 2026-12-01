@@ -132,7 +132,7 @@ Decoder_Kind :: enum u8 {
 	SPIRALE_REVERSI,
 }
 
-Decoder_Info :: struct {
+Codec_Info :: struct {
 	summary: string,
 	notes:   string,
 }
@@ -140,7 +140,7 @@ Decoder_Info :: struct {
 /*
 Human readable description for CLI.
 */
-decoder_info :: proc(k: Decoder_Kind) -> Decoder_Info {
+decoder_info :: proc(k: Decoder_Kind) -> Codec_Info {
 	switch k {
 	case .WRAP_AND_ZIP:
 		return {
@@ -183,6 +183,20 @@ decompress :: proc(
 *                                File handling                                 *
 *******************************************************************************/
 
+File_Kind :: enum { UNKNOWN, SIMPLE, BINARY }
+
+@(private)
+file_kind :: proc(filename: string) -> File_Kind {
+	switch filepath.long_ext(filename) {
+	case ".simple.ebk":
+		return .SIMPLE
+	case ".ebk":
+		return .BINARY
+	case:
+		return .UNKNOWN
+	}
+}
+
 /*
 Write encoded mesh into file.
 */
@@ -192,14 +206,14 @@ write :: proc(
 	allocator := context.allocator,
 	loc := #caller_location,
 ) -> bool {
-	switch filepath.long_ext(filename) {
-	case ".simple.ebk":
+	switch file_kind(filename) {
+	case .SIMPLE:
 		return write_file_simple(em, filename, allocator, loc)
-	case ".ebk":
+	case .BINARY:
 		return write_file_binary(em, filename)
-	case:
-		return false
+	case .UNKNOWN:
 	}
+	return false
 }
 
 /*
@@ -217,14 +231,15 @@ read :: proc(
 	^Encoded_Mesh,
 	bool,
 ) {
-	switch filepath.long_ext(filename) {
-	case ".simple.ebk":
-		return read_file_simple(filename, allocator, loc), true
-	case ".ebk":
-		return read_file_binary(filename), true
-	case:
-		return nil, false
+	em: ^Encoded_Mesh
+	switch file_kind(filename) {
+	case .SIMPLE:
+		em = read_file_simple(filename, allocator, loc)
+	case .BINARY:
+		em = read_file_binary(filename)
+	case .UNKNOWN:
 	}
+	return em, em != nil
 }
 
 /*******************************************************************************
@@ -236,15 +251,10 @@ Vertex_Codec_Kind :: enum u8 {
 	DELTA_PARALLELOGRAM, // delta on loops, parallelogram on tips
 }
 
-Vertex_Codec_Info :: struct {
-	summary: string,
-	notes:   string,
-}
-
 /*
 Human readable description of every codec for CLI.
 */
-vertex_codec_info :: proc(k: Vertex_Codec_Kind) -> Vertex_Codec_Info {
+vertex_codec_info :: proc(k: Vertex_Codec_Kind) -> Codec_Info {
 	switch k {
 	case .RAW:
 		return {

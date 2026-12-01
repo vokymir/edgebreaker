@@ -2,11 +2,9 @@ package ebk_vis
 
 import ebk "../ebk"
 
-import "core:fmt"
-
 Trace_Log :: ebk.Trace_Log
 
-@(private)
+// Shared with the GUI package so path/status buffers are copied the same way.
 copy_text :: proc(dst: []u8, s: string) -> int {
 	if len(dst) == 0 {
 		return 0
@@ -106,21 +104,12 @@ prepare_playback :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 		}
 	}
 
-	resize(&pb.step_of_tri, n_triangles)
-	resize(&pb.tri_of_step, n_triangles)
-	resize(&pb.symbols, n_triangles)
-	resize(&pb.marks, n_vertices)
-	resize(&pb.vertex_done, n_vertices)
-	resize(&pb.vid, n_vertices)
-	for i in 0 ..< len(pb.step_of_tri) {
-		pb.step_of_tri[i] = -1
-		pb.tri_of_step[i] = -1
-		pb.symbols[i] = '?'
-	}
-	for i in 0 ..< len(pb.marks) {
-		pb.marks[i] = 0
-		pb.vid[i] = -1
-	}
+	resize_filled(&pb.step_of_tri, n_triangles, -1)
+	resize_filled(&pb.tri_of_step, n_triangles, -1)
+	resize_filled(&pb.symbols, n_triangles, '?')
+	resize_filled(&pb.marks, n_vertices, 0)
+	resize_filled(&pb.vertex_done, n_vertices, false)
+	resize_filled(&pb.vid, n_vertices, -1)
 	pb.mode = log.mode
 }
 
@@ -186,17 +175,14 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 	case .TRI:
 		if ev.b >= 0 {
 			tri := int(ev.b / 3)
-			ensure_int(&pb.tri_of_step, ev.a + 1, -1)
-			ensure_int(&pb.step_of_tri, tri + 1, -1)
-			pb.tri_of_step[ev.a] = tri
-			pb.step_of_tri[tri] = ev.a
+			set_at(&pb.tri_of_step, ev.a, tri, -1)
+			set_at(&pb.step_of_tri, tri, ev.a, -1)
 		}
 
 	case .T:
 		pb.current_step = ev.a
 		pb.current_symbol = ev.symbol
-		ensure_bytes(&pb.symbols, ev.a + 1, '?')
-		pb.symbols[ev.a] = ev.symbol
+		set_at(&pb.symbols, ev.a, ev.symbol, '?')
 		pb.current_triangle = -1
 		if ev.a >= 0 && ev.a < len(pb.tri_of_step) {
 			pb.current_triangle = pb.tri_of_step[ev.a]
@@ -209,18 +195,15 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 
 	case .V:
 		pb.current_vertex = ev.a
-		ensure_bool(&pb.vertex_done, ev.a + 1)
-		ensure_int(&pb.vid, ev.a + 1, -1)
-		pb.vertex_done[ev.a] = true
+		resize_filled(&pb.vid, ev.a + 1, -1)
+		set_at(&pb.vertex_done, ev.a, true, false)
 
 	case .MARK:
-		ensure_int(&pb.marks, ev.a + 1, 0)
-		pb.marks[ev.a] = mark_value(ev.text)
+		set_at(&pb.marks, ev.a, mark_value(ev.text), 0)
 		pb.current_vertex = ev.a
 
 	case .VID:
-		ensure_int(&pb.vid, ev.a + 1, -1)
-		pb.vid[ev.a] = ev.b
+		set_at(&pb.vid, ev.a, ev.b, -1)
 
 	case .SET_TABLE:
 		apply_table_set(pb, ev)
@@ -235,18 +218,15 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		}
 
 	case .GLUE:
-		ensure_int(&pb.glues, ev.a + 1, -1)
-		pb.glues[ev.a] = ev.b
+		set_at(&pb.glues, ev.a, ev.b, -1)
 		pb.current_corner = ev.a
 
 	case .ZIP:
-		ensure_int(&pb.zips, ev.a + 1, -1)
-		pb.zips[ev.a] = ev.c
+		set_at(&pb.zips, ev.a, ev.c, -1)
 		pb.current_corner = ev.a
 
 	case .HOLE:
-		ensure_int(&pb.holes, ev.a + 1, 0)
-		pb.holes[ev.a] = ev.b
+		set_at(&pb.holes, ev.a, ev.b, 0)
 		pb.current_corner = ev.a
 
 	case .GATE:
@@ -272,32 +252,24 @@ apply_table_set :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 	case "TRI_STEP":
 		// The encoder table is 1-based; TRI events and playback use 0-based steps.
 		step := max(ev.b - 1, 0)
-		ensure_int(&pb.step_of_tri, ev.a + 1, -1)
-		ensure_int(&pb.tri_of_step, step + 1, -1)
-		pb.step_of_tri[ev.a] = step
-		pb.tri_of_step[step] = ev.a
+		set_at(&pb.step_of_tri, ev.a, step, -1)
+		set_at(&pb.tri_of_step, step, ev.a, -1)
 
 	case "VERTEX_MARKS":
-		ensure_int(&pb.marks, ev.a + 1, 0)
-		pb.marks[ev.a] = ev.b
-		ensure_bool(&pb.vertex_done, ev.a + 1)
-		pb.vertex_done[ev.a] = ev.b != 0
+		set_at(&pb.marks, ev.a, ev.b, 0)
+		set_at(&pb.vertex_done, ev.a, ev.b != 0, false)
 
 	case "HOLE_LEN_OF_S", "HANDLE_S":
-		ensure_int(&pb.hole_len, ev.a + 1, 0)
-		pb.hole_len[ev.a] = ev.b
+		set_at(&pb.hole_len, ev.a, ev.b, 0)
 
 	case "GLUES":
-		ensure_int(&pb.glues, ev.a + 1, -1)
-		pb.glues[ev.a] = ev.b
+		set_at(&pb.glues, ev.a, ev.b, -1)
 
 	case "HOLES":
-		ensure_int(&pb.holes, ev.a + 1, 0)
-		pb.holes[ev.a] = ev.b
+		set_at(&pb.holes, ev.a, ev.b, 0)
 
 	case "VID":
-		ensure_int(&pb.vid, ev.a + 1, -1)
-		pb.vid[ev.a] = ev.b
+		set_at(&pb.vid, ev.a, ev.b, -1)
 
 	case:
 		// Unknown tables are intentionally ignored; the raw log still shows them.
@@ -364,14 +336,11 @@ count_marks :: proc(pb: ^Playback, value: int) -> int {
 }
 
 set_playback_status :: proc(pb: ^Playback, text: string) {
-	if pb == nil {
-		return
-	}
-	copy_text(pb.status[:], text)
-	pb.status_len = min(len(text), len(pb.status) - 1)
+	pb.status_len = copy_text(pb.status[:], text)
 }
 
-ensure_int :: proc(a: ^[dynamic]int, n: int, fill: int) {
+// Grow a table to n entries, filling any new slots with `fill`.
+resize_filled :: proc(a: ^[dynamic]$T, n: int, fill: T) {
 	if n <= len(a^) {
 		return
 	}
@@ -382,20 +351,7 @@ ensure_int :: proc(a: ^[dynamic]int, n: int, fill: int) {
 	}
 }
 
-ensure_bytes :: proc(a: ^[dynamic]u8, n: int, fill: u8) {
-	if n <= len(a^) {
-		return
-	}
-	old := len(a^)
-	resize(a, n)
-	for i in old ..< n {
-		a[i] = fill
-	}
-}
-
-ensure_bool :: proc(a: ^[dynamic]bool, n: int) {
-	if n <= len(a^) {
-		return
-	}
-	resize(a, n)
+set_at :: proc(a: ^[dynamic]$T, index: int, value, fill: T) {
+	resize_filled(a, index + 1, fill)
+	a[index] = value
 }

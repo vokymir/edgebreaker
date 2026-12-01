@@ -92,8 +92,7 @@ draw_panel :: proc(app: ^App, p: ^Panel, min_w, min_h: f32) -> bool {
 	rl.DrawRectangleRec(p.rect, PANEL_BG)
 	rl.DrawRectangleLinesEx(p.rect, 1, BORDER_COLOR)
 	rl.DrawRectangleRec({p.rect.x, p.rect.y, p.rect.width, TITLE_H}, TITLE_BG)
-	title_buf: [128]u8
-	rl.GuiLabel({p.rect.x + 8, p.rect.y + 3, p.rect.width - 78, TITLE_H - 5}, cstr(p.title, title_buf[:]))
+	gui_label({p.rect.x + 8, p.rect.y + 3, p.rect.width - 78, TITLE_H - 5}, p.title)
 
 	if rl.GuiButton(min_rect, p.minimized ? "+" : "-") {
 		p.minimized = !p.minimized
@@ -140,15 +139,14 @@ draw_menu :: proc(app: ^App) {
 	menu_toggle(app, "Events", &app.events, &x)
 	menu_toggle(app, "Tables", &app.tables, &x)
 
+	button_buf: [160]u8
 	colors_text := "Op colors: off" if !app.op_colors else "Op colors: on"
-	colors_buf: [64]u8
-	if rl.GuiButton({x, 6, 120, 28}, cstr(colors_text, colors_buf[:])) {
+	if rl.GuiButton({x, 6, 120, 28}, cstr(colors_text, button_buf[:])) {
 		app.op_colors = !app.op_colors
 	}
 	x += 128
 	camera_text := "Camera: orbit" if app.camera.mode == .ORBIT else "Camera: fly"
-	camera_buf: [64]u8
-	if rl.GuiButton({x, 6, 116, 28}, cstr(camera_text, camera_buf[:])) {
+	if rl.GuiButton({x, 6, 116, 28}, cstr(camera_text, button_buf[:])) {
 		app.camera.mode = .FLY if app.camera.mode == .ORBIT else .ORBIT
 		app.camera.pos = camera_pos(app.camera)
 	}
@@ -169,9 +167,9 @@ draw_menu :: proc(app: ^App) {
 
 menu_toggle :: proc(app: ^App, label: string, panel: ^Panel, x: ^f32) {
 	_ = app
-	text := fmt.tprintf("%s %s", panel.open ? "[x]" : "[ ]", label)
 	buf: [160]u8
-	if rl.GuiButton({x^, 6, 112, 28}, cstr(text, buf[:])) {
+	_ = fmt.bprintf(buf[:], "%s %s", panel.open ? "[x]" : "[ ]", label)
+	if rl.GuiButton({x^, 6, 112, 28}, to_cstr(buf[:])) {
 		panel.open = !panel.open
 		if panel.open {
 			panel.minimized = false
@@ -267,10 +265,8 @@ draw_events_content :: proc(app: ^App, rect: rl.Rectangle) {
 
 	_ = rl.GuiListView(rect, to_cstr(app.event_text[:]), &app.event_scroll, &app.event_active)
 	mouse := rl.GetMousePosition()
-	clicked := rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, rect) &&
-		mouse.x < rect.x + rect.width - 12
-	if clicked {
-		row := int((mouse.y - rect.y - 1) / EVENT_ROW_H) + int(app.event_scroll)
+	if list_clicked(rect, mouse) {
+		row := row_at(rect, mouse, app.event_scroll, EVENT_ROW_H)
 		if row >= int(app.event_scroll) && row < int(app.event_scroll) + visible_rows && row < len(log.events) {
 			if row != app.playback_state.cursor {
 				app.playback_state.playing = false
@@ -288,122 +284,125 @@ draw_tables_content :: proc(app: ^App, rect: rl.Rectangle) {
 
 	buf: [8192]u8
 	used := 0
-	append_line(buf[:], &used, fmt.tprintf("mode %s   phase %s", ebk.trace_mode_name(pb.mode), ebk.trace_phase_name(pb.phase)))
-	append_line(buf[:], &used, fmt.tprintf("source %s", log.source))
-	append_line(buf[:], &used, fmt.tprintf("event: %s", string(pb.status[:pb.status_len])))
-	append_line(buf[:], &used, symbols_line(pb))
-	append_line(buf[:], &used, fmt.tprintf(
+	append_fmt_line(buf[:], &used, "mode %s   phase %s", ebk.trace_mode_name(pb.mode), ebk.trace_phase_name(pb.phase))
+	append_fmt_line(buf[:], &used, "source %s", log.source)
+	append_fmt_line(buf[:], &used, "event: %s", string(pb.status[:pb.status_len]))
+	symbols_line(buf[:], &used, pb)
+	append_fmt_line(buf[:], &used,
 		"step=%d  tri=%d  vertex=%d  corner=%d  symbol=%c",
 		pb.current_step,
 		pb.current_triangle,
 		pb.current_vertex,
 		pb.current_corner,
 		pb.current_symbol == 0 ? '?' : rune(pb.current_symbol),
-	))
+	)
 	append_line(buf[:], &used, "")
-	append_line(buf[:], &used, int_pairs_line("tri<-step", pb.step_of_tri[:], 10))
-	append_line(buf[:], &used, int_pairs_line("step<-tri", pb.tri_of_step[:], 10))
-	append_line(buf[:], &used, fmt.tprintf(
+	int_pairs_line(buf[:], &used, "tri<-step", pb.step_of_tri[:], 10)
+	int_pairs_line(buf[:], &used, "step<-tri", pb.tri_of_step[:], 10)
+	append_fmt_line(buf[:], &used,
 		"marks: visited=%d hole=%d plain=%d",
 		vis.count_marks(pb, 1),
 		vis.count_marks(pb, 2),
 		vis.count_marks(pb, 0),
-	))
-	append_line(buf[:], &used, int_line("stack", pb.stack[:]))
-	append_line(buf[:], &used, int_line("glues", pb.glues[:]))
-	append_line(buf[:], &used, int_line("zips", pb.zips[:]))
-	append_line(buf[:], &used, int_line("holes", pb.holes[:]))
-	append_line(buf[:], &used, int_line("hole_len", pb.hole_len[:]))
-	append_line(buf[:], &used, corner_vertex_line(pb.vid[:], 10))
+	)
+	int_line(buf[:], &used, "stack", pb.stack[:])
+	int_line(buf[:], &used, "glues", pb.glues[:])
+	int_line(buf[:], &used, "zips", pb.zips[:])
+	int_line(buf[:], &used, "holes", pb.holes[:])
+	int_line(buf[:], &used, "hole_len", pb.hole_len[:])
+	corner_vertex_line(buf[:], &used, pb.vid[:], 10)
 
 	draw_text_lines(rect, buf[:], used)
 }
 
-symbols_line :: proc(pb: ^vis.Playback) -> string {
-	buf: [320]u8
-	used := 0
-	append_text(buf[:], &used, "symbols ")
+symbols_line :: proc(buf: []u8, used: ^int, pb: ^vis.Playback) {
+	append_text(buf, used, "symbols ")
 	for i in 0 ..< min(len(pb.symbols), 96) {
 		c := pb.symbols[i]
-		append_text(buf[:], &used, fmt.tprintf("%c", c == 0 ? '?' : rune(c)))
+		append_byte(buf, used, c == 0 ? u8('?') : c)
 	}
-	return fmt.tprintf("%s", string(buf[:used]))
+	append_byte(buf, used, '\n')
 }
 
-int_line :: proc(label: string, values: []int) -> string {
-	buf: [320]u8
-	used := 0
-	append_text(buf[:], &used, fmt.tprintf("%s [", label))
+int_line :: proc(buf: []u8, used: ^int, label: string, values: []int) {
+	append_text(buf, used, label)
+	append_byte(buf, used, '[')
 	count := 0
 	for v in values {
 		if v < 0 {
 			continue
 		}
 		if count > 0 {
-			append_text(buf[:], &used, ", ")
+			append_text(buf, used, ", ")
 		}
-		append_text(buf[:], &used, fmt.tprintf("%d", v))
+		append_int(buf, used, v)
 		count += 1
 		if count >= 16 {
-			append_text(buf[:], &used, ", ...")
+			append_text(buf, used, ", ...")
 			break
 		}
 	}
-	append_text(buf[:], &used, "]")
-	return fmt.tprintf("%s", string(buf[:used]))
+	append_byte(buf, used, ']')
+	append_byte(buf, used, '\n')
 }
 
-int_pairs_line :: proc(label: string, values: []int, limit: int) -> string {
-	buf: [320]u8
-	used := 0
-	append_text(buf[:], &used, fmt.tprintf("%s ", label))
+int_pairs_line :: proc(buf: []u8, used: ^int, label: string, values: []int, limit: int) {
+	append_text(buf, used, label)
+	append_byte(buf, used, ' ')
 	count := 0
 	for v, i in values {
 		if v < 0 {
 			continue
 		}
 		if count > 0 {
-			append_text(buf[:], &used, "  ")
+			append_text(buf, used, "  ")
 		}
-		append_text(buf[:], &used, fmt.tprintf("%d:%d", i, v))
+		append_int(buf, used, i)
+		append_byte(buf, used, ':')
+		append_int(buf, used, v)
 		count += 1
 		if count >= limit {
 			break
 		}
 	}
 	if count == 0 {
-		append_text(buf[:], &used, "-")
+		append_byte(buf, used, '-')
 	}
-	return fmt.tprintf("%s", string(buf[:used]))
+	append_byte(buf, used, '\n')
 }
 
-corner_vertex_line :: proc(values: []int, limit: int) -> string {
-	buf: [320]u8
-	used := 0
-	append_text(buf[:], &used, "VID ")
+corner_vertex_line :: proc(buf: []u8, used: ^int, values: []int, limit: int) {
+	append_text(buf, used, "VID ")
 	count := 0
 	for v, corner in values {
 		if v < 0 {
 			continue
 		}
 		if count > 0 {
-			append_text(buf[:], &used, "  ")
+			append_text(buf, used, "  ")
 		}
-		append_text(buf[:], &used, fmt.tprintf("%d->%d", corner, v))
+		append_int(buf, used, corner)
+		append_text(buf, used, "->")
+		append_int(buf, used, v)
 		count += 1
 		if count >= limit {
 			break
 		}
 	}
 	if count == 0 {
-		append_text(buf[:], &used, "-")
+		append_byte(buf, used, '-')
 	}
-	return fmt.tprintf("%s", string(buf[:used]))
+	append_byte(buf, used, '\n')
 }
 
 append_line :: proc(buf: []u8, used: ^int, text: string) {
 	append_text(buf, used, text)
 	append_text(buf, used, "\n")
+}
+
+append_fmt_line :: proc(buf: []u8, used: ^int, format: string, args: ..any) {
+	tmp: [PATH_CAP]u8
+	append_line(buf, used, fmt.bprintf(tmp[:], format, args))
 }
 
 draw_text_lines :: proc(rect: rl.Rectangle, buf: []u8, used: int) {

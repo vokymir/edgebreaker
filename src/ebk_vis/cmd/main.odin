@@ -166,20 +166,10 @@ init_app :: proc(app: ^App) {
 }
 
 cleanup_app :: proc(app: ^App) {
-	if app == nil {
-		return
-	}
 	if app.selected_obj != "" {
 		delete(app.selected_obj)
 	}
-	for entry in app.entries {
-		if entry.name != "" {
-			delete(entry.name)
-		}
-		if entry.path != "" {
-			delete(entry.path)
-		}
-	}
+	clear_browser_entries(app)
 	delete(app.entries)
 	if app.results_live {
 		vis.destroy_results(&app.results)
@@ -314,7 +304,7 @@ build_result_text :: proc(app: ^App) {
 }
 
 select_file :: proc(app: ^App, path: string) {
-	if !is_obj_path(path) {
+	if !vis.is_obj_path(path) {
 		set_status(app, "Only .obj files can be visualized.")
 		return
 	}
@@ -327,10 +317,6 @@ select_file :: proc(app: ^App, path: string) {
 		refresh_browser(app)
 	}
 	set_statusf(app, "Selected %s", path)
-}
-
-is_obj_path :: proc(path: string) -> bool {
-	return strings.equal_fold(filepath.ext(path), ".obj")
 }
 
 set_status :: proc(app: ^App, message: string) {

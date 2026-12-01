@@ -29,11 +29,10 @@ compress_file :: proc(
 	loc := #caller_location,
 ) -> Step_Error {
 	table: ct.Corner_Table
-	ct.init(&table, allocator, loc)
-	defer ct.destroy(&table, loc)
 	if !load_mesh(&table, source, allocator, loc) {
 		return .CANNOT_LOAD
 	}
+	defer ct.destroy(&table, loc)
 
 	w: Trace_Writer
 	listener, trace_ok := open_trace(trace_path, source, &w)
@@ -51,10 +50,7 @@ compress_file :: proc(
 	if !write(em^, encoded, allocator, loc) {
 		return .FAILED_WRITE
 	}
-	if w.f != nil && !w.ok {
-		return .FAILED_WRITE
-	}
-	return .NONE
+	return trace_result(&w)
 }
 
 // Decode `encoded` into the caller-owned `t`.
@@ -80,11 +76,7 @@ decode_file :: proc(
 	defer if w.f != nil {close_trace_writer(&w)}
 
 	decompress(em^, t, decoder, listener, allocator, loc)
-
-	if w.f != nil && !w.ok {
-		return .FAILED_WRITE
-	}
-	return .NONE
+	return trace_result(&w)
 }
 
 // Decode `encoded` and save the resulting mesh as an OBJ file.
@@ -134,6 +126,14 @@ open_trace :: proc(path, source: string, w: ^Trace_Writer) -> (listener: Listene
 	return
 }
 
+// Trace files are optional, but a partially written one is a failure.
+trace_result :: proc(w: ^Trace_Writer) -> Step_Error {
+	if w != nil && w.f != nil && !w.ok {
+		return .FAILED_WRITE
+	}
+	return .NONE
+}
+
 @(private)
 load_mesh :: proc(
 	t: ^ct.Corner_Table,
@@ -141,11 +141,12 @@ load_mesh :: proc(
 	allocator := context.allocator,
 	loc := #caller_location,
 ) -> bool {
-	clear(&t.pos)
-	clear(&t.c2v)
-	clear(&t.op)
-	clear(&t.v2c)
-	return ct.load(t, path, allocator, loc) && valid_mesh(t^)
+	ct.init(t, allocator, loc)
+	if !ct.load(t, path, allocator, loc) || !valid_mesh(t^) {
+		ct.destroy(t, loc)
+		return false
+	}
+	return true
 }
 
 @(private)
