@@ -25,7 +25,6 @@ Each package is self-contained under `src/`:
   - `src/ebk/cmd` — the `ebk` CLI
 - `src/ebk_vis` — visualizer library: OBJ run orchestration and trace replay
   - `src/ebk_vis/cmd` — the GUI executable
-- `src/wip` — earlier visualizer prototypes, kept as reference only
 
 The CLI and visualizer share only the small runner procedures
 (`compress_file`/`decode_file`). Operation choice, output names, replay state
