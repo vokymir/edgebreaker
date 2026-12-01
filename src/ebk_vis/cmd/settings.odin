@@ -42,16 +42,16 @@ draw_browser :: proc(app: ^App, panel: rl.Rectangle) {
 		app.path_edit = !app.path_edit
 	}
 
-	committed := false
 	mouse := rl.GetMousePosition()
 	if app.path_edit && (rl.IsKeyPressed(.ENTER) ||
 	    (rl.IsMouseButtonPressed(.LEFT) && !rl.CheckCollisionPointRec(mouse, path_rect))) {
 		app.path_edit = false
+		typed := buffer_string(app.browser_path[:])
+		picked_file := os.is_file(typed) && vis.is_obj_path(typed)
 		commit_browser_path(app)
-		committed = true
-	}
-	if committed {
-		return
+		if picked_file {
+			return
+		}
 	}
 
 	y += 38
@@ -73,10 +73,14 @@ draw_browser :: proc(app: ^App, panel: rl.Rectangle) {
 	y += 38
 	list_h := max(panel.height - (y - panel.y) - 76, 80)
 	list_rect := rl.Rectangle{x, y, width, list_h}
-	selection := rl.GuiListView(list_rect, to_cstr(app.list_text[:]), &app.list_scroll, &app.list_active)
-	if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, list_rect) {
-		if selection >= 0 && int(selection) < len(app.entries) {
-			app.list_active = selection
+	_ = rl.GuiListView(list_rect, to_cstr(app.list_text[:]), &app.list_scroll, &app.list_active)
+	// Use the clicked row directly: GuiListView only reports changes to `active`,
+	// so clicking the highlighted row would otherwise do nothing.
+	if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, list_rect) &&
+	   mouse.x < list_rect.x + list_rect.width - 12 {
+		row := int((mouse.y - list_rect.y - 1) / LIST_ROW_H) + int(app.list_scroll)
+		if row >= 0 && row < len(app.entries) {
+			app.list_active = c.int(row)
 			open_browser_entry(app)
 		}
 	}

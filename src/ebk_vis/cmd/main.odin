@@ -189,7 +189,7 @@ cleanup_app :: proc(app: ^App) {
 
 apply_style :: proc() {
 	rl.GuiSetStyle(.DEFAULT, c.int(rl.GuiDefaultProperty.TEXT_SIZE), 15)
-	rl.GuiSetStyle(.LISTVIEW, c.int(rl.GuiListViewProperty.LIST_ITEMS_HEIGHT), 22)
+	rl.GuiSetStyle(.LISTVIEW, c.int(rl.GuiListViewProperty.LIST_ITEMS_HEIGHT), LIST_ROW_H)
 }
 
 handle_global_keys :: proc(app: ^App) {

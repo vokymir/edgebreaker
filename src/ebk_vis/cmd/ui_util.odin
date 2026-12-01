@@ -4,6 +4,7 @@ PATH_CAP :: 1024
 LIST_TEXT_CAP :: 32768
 STATUS_CAP :: 512
 COMBO_CAP :: 1024
+LIST_ROW_H :: 22
 
 copy_text :: proc(dst: []u8, s: string) -> int {
 	if len(dst) == 0 {

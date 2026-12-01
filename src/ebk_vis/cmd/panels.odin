@@ -8,7 +8,7 @@ import "core:fmt"
 import rl "vendor:raylib"
 
 TITLE_H :: 28
-EVENT_ROW_H :: 22
+EVENT_ROW_H :: LIST_ROW_H
 TABLE_FONT_SIZE :: 14
 PANEL_BG :: rl.Color{24, 30, 42, 245}
 TITLE_BG :: rl.Color{38, 48, 66, 255}
@@ -257,21 +257,25 @@ draw_events_content :: proc(app: ^App, rect: rl.Rectangle) {
 	}
 
 	app.event_active = c.int(clamp(app.playback_state.cursor, 0, max(len(log.events) - 1, 0)))
-	rows := max(int(rect.height / EVENT_ROW_H) - 1, 1)
+	visible_rows := max(int(rect.height / EVENT_ROW_H), 1)
 	if app.event_scroll > app.event_active {
 		app.event_scroll = app.event_active
-	} else if app.event_active >= app.event_scroll + c.int(rows) {
-		app.event_scroll = app.event_active - c.int(rows) + 1
+	} else if app.event_active >= app.event_scroll + c.int(visible_rows) {
+		app.event_scroll = app.event_active - c.int(visible_rows) + 1
 	}
 	app.event_scroll = max(app.event_scroll, 0)
 
-	selection := rl.GuiListView(rect, to_cstr(app.event_text[:]), &app.event_scroll, &app.event_active)
+	_ = rl.GuiListView(rect, to_cstr(app.event_text[:]), &app.event_scroll, &app.event_active)
 	mouse := rl.GetMousePosition()
-	clicked := rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, rect)
-	if clicked && selection >= 0 && int(selection) < len(log.events) {
-		if int(selection) != app.playback_state.cursor {
-			app.playback_state.playing = false
-			vis.seek_playback(&app.playback_state, log, int(selection))
+	clicked := rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, rect) &&
+		mouse.x < rect.x + rect.width - 12
+	if clicked {
+		row := int((mouse.y - rect.y - 1) / EVENT_ROW_H) + int(app.event_scroll)
+		if row >= int(app.event_scroll) && row < int(app.event_scroll) + visible_rows && row < len(log.events) {
+			if row != app.playback_state.cursor {
+				app.playback_state.playing = false
+				vis.seek_playback(&app.playback_state, log, row)
+			}
 		}
 	}
 	// GuiListView normalizes its active row while drawing; playback stays authoritative.
