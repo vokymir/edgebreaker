@@ -1,6 +1,6 @@
 package visualizer
 
-import eb "../../edgebreaker"
+import ebk "../../ebk"
 
 import "core:c"
 import "core:fmt"

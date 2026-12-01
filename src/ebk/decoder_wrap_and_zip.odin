@@ -1,5 +1,5 @@
 #+private file
-package edgebreaker
+package ebk
 
 import ct "../corner_table"
 import "base:runtime"
@@ -93,6 +93,7 @@ prepare_topology_lookups :: proc(wz: ^Wrap_a_Zip_State, topology: []Topology_Ent
 destroy_wz :: proc(wz: ^Wrap_a_Zip_State, loc := #caller_location) {
 	delete(wz.holes, loc)
 	delete(wz.glues, loc)
+	delete(wz.gate_stack, loc)
 	delete(wz.pending_holes, loc)
 
 	destroy_dcs(&wz.common, loc)

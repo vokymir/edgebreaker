@@ -5,6 +5,9 @@ import ct "../corner_table"
 // first failing check
 Mesh_Error :: enum {
 	None,
+	Non_Finite_Vertices,
+	Degenerate_Triangles,
+	Duplicate_Triangles,
 	Non_Manifold_Edges,
 	Non_Manifold_Vertices,
 	Non_Orientable,
@@ -23,6 +26,12 @@ check_mesh :: proc(
 
 	err: Mesh_Error
 	switch {
+	case len(r.non_finite_vertices) != 0:
+		err = .Non_Finite_Vertices
+	case len(r.degenerate_triangles) != 0:
+		err = .Degenerate_Triangles
+	case len(r.duplicate_triangles) != 0:
+		err = .Duplicate_Triangles
 	case len(r.nonmanifold_edges) != 0:
 		err = .Non_Manifold_Edges
 	case len(r.nonmanifold_vertices) != 0:
@@ -42,6 +51,12 @@ assert_mesh :: proc(t: ct.Corner_Table, allocator := context.allocator, loc := #
 	err := check_mesh(t, true, allocator, loc)
 	switch err {
 	case .None:
+	case .Non_Finite_Vertices:
+		assert(false, "Mesh contains non-finite vertices.", loc)
+	case .Degenerate_Triangles:
+		assert(false, "Mesh contains degenerate triangles.", loc)
+	case .Duplicate_Triangles:
+		assert(false, "Mesh contains duplicate triangles.", loc)
 	case .Non_Manifold_Edges:
 		assert(false, "Mesh contains non-manifold edges.", loc)
 	case .Non_Manifold_Vertices:
@@ -54,7 +69,7 @@ assert_mesh :: proc(t: ct.Corner_Table, allocator := context.allocator, loc := #
 }
 
 // false => definitely different, true => may be the same
-// topology only: uses c2v, ignores positions, op and v2c
+// topology + quantized positions: uses diagnose_mesh, ignores vertex numbering
 mesh_eq :: proc(
 	a, b: ct.Corner_Table,
 	allocator := context.allocator,
@@ -71,6 +86,12 @@ mesh_eq :: proc(
 	if ra.border != rb.border {return false}
 	if ra.component_count != rb.component_count {return false}
 	if ra.boundary_loop_count != rb.boundary_loop_count {return false}
+	if ra.closed != rb.closed {return false}
+	if ra.manifold != rb.manifold {return false}
+	if ra.oriented != rb.oriented {return false}
+	if len(ra.non_finite_vertices) != len(rb.non_finite_vertices) {return false}
+	if len(ra.degenerate_triangles) != len(rb.degenerate_triangles) {return false}
+	if len(ra.duplicate_triangles) != len(rb.duplicate_triangles) {return false}
 	if len(ra.nonmanifold_edges) != len(rb.nonmanifold_edges) {return false}
 	if len(ra.same_dir_edges) != len(rb.same_dir_edges) {return false}
 	if len(ra.unreferenced_vertices) != len(rb.unreferenced_vertices) {return false}
@@ -81,5 +102,5 @@ mesh_eq :: proc(
 		if m, ok := rb.rank_hist[k]; !ok || m != n {return false}
 	}
 
-	return ra.signature == rb.signature
+	return ra.signature == rb.signature && ra.geometry_signature == rb.geometry_signature
 }

@@ -1,4 +1,4 @@
-package edgebreaker
+package ebk
 
 /*
 Typed, compile-time optional wrappers around the trace writer.

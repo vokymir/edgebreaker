@@ -21,8 +21,8 @@ Each package is self-contained under `src/`:
 - `src/mesh_diagnose` — mesh validation
 - `src/obj` — conversions between supported mesh formats and OBJ
   - `src/obj/cmd` — the `objconv` CLI
-- `src/edgebreaker` — compression, decompression, trace and runner in one package
-  - `src/edgebreaker/cmd` — the `ebk` CLI, using only the runner API
+- `src/ebk` — compression, decompression, trace and runner in one package
+  - `src/ebk/cmd` — the `ebk` CLI, using only the runner API
 
 The CLI and the visualizer call the same runner procedures
 (`compress_file`/`decode_file`), so the workflow is independent of the command
@@ -33,7 +33,7 @@ line.
 Event tracing is compile-time optional. Build with
 
 ```sh
-odin build src/edgebreaker/cmd -define:TRACE=true
+odin build src/ebk/cmd -define:TRACE=true
 ```
 
 to enable `-trace:<file>` and the visualizer workflow. A normal build contains

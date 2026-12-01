@@ -1,6 +1,6 @@
 package main
 
-import eb ".."
+import ebk ".."
 
 import "core:flags"
 import "core:fmt"
@@ -29,9 +29,9 @@ Options :: struct {
 	input:        string `args:"pos=0" usage:"Input file to (de)compress,
   supported formats can be view via -formats."`,
 	output:       string `args:"name=out" usage:"Optional output file path."`,
-	vertex_codec: eb.Vertex_Codec_Kind `args:"name=codec" usage:"Optional vertex codec selection, see -codecs.
+	vertex_codec: ebk.Vertex_Codec_Kind `args:"name=codec" usage:"Optional vertex codec selection, see -codecs.
   (only for compression, in .ebk file the codec is already selected.)"`,
-	decoder:      eb.Decoder_Kind `args:"name=decoder" usage:"Optional decoder selection, see -decoders.
+	decoder:      ebk.Decoder_Kind `args:"name=decoder" usage:"Optional decoder selection, see -decoders.
   (only for decompression.)"`,
 	formats:      bool `args:"name=formats" usage:"List supported file formats."`,
 	codecs:       bool `args:"name=codecs" usage:"List available vertex codecs."`,
@@ -93,7 +93,7 @@ validate_options :: proc(opt: ^Options) -> Error {
 		return .DONE
 	}
 
-	if opt.trace != "" && !eb.TRACE_ENABLED {
+	if opt.trace != "" && !ebk.TRACE_ENABLED {
 		log.warn("trace requested but tracing is disabled; rebuild with -define:TRACE=true")
 	}
 
@@ -157,9 +157,9 @@ print_formats :: proc() {
 
 print_codecs :: proc() {
 	fmt.println("Vertex codecs (-codec <name>, compression only):")
-	for kind in eb.Vertex_Codec_Kind {
-		info := eb.vertex_codec_info(kind)
-		is_default := kind == eb.Vertex_Codec_Kind(0)
+	for kind in ebk.Vertex_Codec_Kind {
+		info := ebk.vertex_codec_info(kind)
+		is_default := kind == ebk.Vertex_Codec_Kind(0)
 
 		fmt.printfln("  %v%s", kind, " (default)" if is_default else "")
 		fmt.printfln("      %s", info.summary)
@@ -169,9 +169,9 @@ print_codecs :: proc() {
 
 print_decoders :: proc() {
 	fmt.println("Decoders (-decoder <name>, decompression only):")
-	for kind in eb.Decoder_Kind {
-		info := eb.decoder_info(kind)
-		is_default := kind == eb.Decoder_Kind(0)
+	for kind in ebk.Decoder_Kind {
+		info := ebk.decoder_info(kind)
+		is_default := kind == ebk.Decoder_Kind(0)
 
 		fmt.printfln("  %v%s", kind, " (default)" if is_default else "")
 		fmt.printfln("      %s", info.summary)
@@ -182,15 +182,15 @@ print_decoders :: proc() {
 /********************************* ACTUAL HANDLERS ****************************/
 
 handle_encode :: proc(opt: Options) -> Error {
-	return to_error(eb.compress_file(opt.input, opt.output, opt.vertex_codec, opt.trace), opt)
+	return to_error(ebk.compress_file(opt.input, opt.output, opt.vertex_codec, opt.trace), opt)
 }
 
 handle_decode :: proc(opt: Options) -> Error {
-	return to_error(eb.decode_file_to_path(opt.input, opt.output, opt.decoder, opt.trace), opt)
+	return to_error(ebk.decode_file_to_path(opt.input, opt.output, opt.decoder, opt.trace), opt)
 }
 
 // the runner never logs, reporting is the CLI's job
-to_error :: proc(e: eb.Step_Error, opt: Options) -> Error {
+to_error :: proc(e: ebk.Step_Error, opt: Options) -> Error {
 	switch e {
 	case .NONE:
 		return .OK

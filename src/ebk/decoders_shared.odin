@@ -1,5 +1,5 @@
 #+private
-package edgebreaker
+package ebk
 
 import ct "../corner_table"
 import "base:runtime"

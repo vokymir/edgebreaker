@@ -1,4 +1,4 @@
-package edgebreaker
+package ebk
 
 import "base:intrinsics"
 

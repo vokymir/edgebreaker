@@ -1,5 +1,5 @@
 #+private file
-package edgebreaker
+package ebk
 
 import "core:fmt"
 import "core:log"

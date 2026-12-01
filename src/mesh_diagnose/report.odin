@@ -7,20 +7,28 @@ import "core:slice"
 
 Mesh_Report :: struct {
 	// problems
-	same_dir_edges:        [dynamic]Mesh_Report_Edge, // non-orientable if any
-	nonmanifold_edges:     [dynamic]Mesh_Report_Edge, // used > 2 times
+	non_finite_vertices:    [dynamic]ct.Vertex,
+	degenerate_triangles:  [dynamic]ct.Triangle,
+	duplicate_triangles:   [dynamic]ct.Triangle,
+	same_dir_edges:        [dynamic]Mesh_Report_Edge,
+	nonmanifold_edges:     [dynamic]Mesh_Report_Edge,
 	nonmanifold_vertices:  [dynamic]Mesh_Report_Vertex,
 	unreferenced_vertices: [dynamic]Mesh_Report_Vertex,
-	border:                int, // border edges
+	border:                int,
+
+	closed:   bool,
+	manifold: bool,
+	oriented: bool,
 
 	// numbering-independent invariants (used by mesh_eq)
-	vertex_count:          int,
-	triangle_count:        int,
-	edge_count:            int, // unoriented
-	component_count:       int,
-	boundary_loop_count:   int,
-	rank_hist:             map[Vertex_Rank]int, // # vertices per rank
-	signature:             u64, // neighbourhood hash
+	vertex_count:        int,
+	triangle_count:      int,
+	edge_count:          int,
+	component_count:     int,
+	boundary_loop_count: int,
+	rank_hist:           map[Vertex_Rank]int,
+	signature:           u64,
+	geometry_signature:  u64, // quantized positions, sorted before hashing
 }
 
 Mesh_Report_Edge :: struct {
@@ -45,6 +53,9 @@ init_report :: proc(
 	loc: runtime.Source_Code_Location,
 ) -> Mesh_Report {
 	return {
+		non_finite_vertices = make([dynamic]ct.Vertex, allocator, loc),
+		degenerate_triangles = make([dynamic]ct.Triangle, allocator, loc),
+		duplicate_triangles = make([dynamic]ct.Triangle, allocator, loc),
 		same_dir_edges = make([dynamic]Mesh_Report_Edge, allocator, loc),
 		nonmanifold_edges = make([dynamic]Mesh_Report_Edge, allocator, loc),
 		nonmanifold_vertices = make([dynamic]Mesh_Report_Vertex, allocator, loc),
@@ -57,6 +68,9 @@ init_report :: proc(
 
 
 destroy_report :: proc(r: ^Mesh_Report, loc := #caller_location) {
+	delete(r.non_finite_vertices, loc)
+	delete(r.degenerate_triangles, loc)
+	delete(r.duplicate_triangles, loc)
 	delete(r.same_dir_edges, loc)
 	delete(r.nonmanifold_edges, loc)
 	delete(r.nonmanifold_vertices, loc)
@@ -79,8 +93,8 @@ print_report :: proc(r: Mesh_Report) {
 		referenced - r.edge_count + r.triangle_count,
 	)
 	fmt.printfln("components: %v, boundary loops: %v", r.component_count, r.boundary_loop_count)
-	fmt.printfln("border edges: %v", r.border)
-	fmt.printfln("signature: %016x", r.signature)
+	fmt.printfln("border edges: %v, closed=%v manifold=%v oriented=%v", r.border, r.closed, r.manifold, r.oriented)
+	fmt.printfln("signature: %016x, geometry signature: %016x", r.signature, r.geometry_signature)
 
 	fmt.printfln("vertex ranks (valence, border -> count):")
 	keys := make([dynamic]Vertex_Rank, context.temp_allocator)
@@ -92,6 +106,13 @@ print_report :: proc(r: Mesh_Report) {
 	for k in keys {
 		fmt.printfln("  valence=%v border=%v -> %v", k.valence, k.border, r.rank_hist[k])
 	}
+
+	fmt.printfln("non-finite vertices (%v):", len(r.non_finite_vertices))
+	for v in r.non_finite_vertices {fmt.printfln("  %v", v)}
+	fmt.printfln("degenerate triangles (%v):", len(r.degenerate_triangles))
+	for tri in r.degenerate_triangles {fmt.printfln("  %v", tri)}
+	fmt.printfln("duplicate triangles (%v):", len(r.duplicate_triangles))
+	for tri in r.duplicate_triangles {fmt.printfln("  %v", tri)}
 
 	fmt.printfln("non-manifold edges (%v):", len(r.nonmanifold_edges))
 	for e in r.nonmanifold_edges {fmt.printfln("  %v -- %v", e.a, e.b)}

@@ -1,7 +1,7 @@
 package visualizer
 
 import ct "../../corner_table"
-import eb "../../edgebreaker"
+import ebk "../../ebk"
 
 import "core:fmt"
 import "core:math"

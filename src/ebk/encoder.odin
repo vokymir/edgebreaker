@@ -1,5 +1,5 @@
 #+private file
-package edgebreaker
+package ebk
 
 import ct "../corner_table"
 import diag "../mesh_diagnose"

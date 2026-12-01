@@ -1,5 +1,5 @@
 /*
-Event trace format shared by the edgebreaker core and the visualizer.
+Event trace format shared by the ebk core and the visualizer.
 
 The core emits small, typed events through a Listener. The listener implementation
 turns them into one human readable line per event. The visualizer reads those
@@ -21,7 +21,7 @@ Example lines:
 Lines starting with '#' are comments. Unknown lines are reported as issues
 instead of aborting playback.
 */
-package edgebreaker
+package ebk
 
 import "core:fmt"
 import "core:os"

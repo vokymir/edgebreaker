@@ -1,5 +1,5 @@
 #+private file
-package edgebreaker
+package ebk
 
 import "base:intrinsics"
 import "core:log"

@@ -3,7 +3,9 @@ package mesh_diagnose
 import ct "../corner_table"
 import "base:runtime"
 import "core:hash"
+import "core:math"
 import "core:mem"
+import "core:slice"
 
 @(private)
 WL_ROUNDS :: 3
@@ -33,13 +35,71 @@ diagnose_mesh :: proc(
 
 	r = init_report(t, allocator, loc)
 
+	check_positions(t, &r)
+	check_triangles(t, &r, allocator, loc)
 	count_corners(t, &r, &w, loc)
 	analyse_edges(&r, &w)
 	collect_vertex_stats(&r, &w)
 	check_vertex_fans(t, &r, &w, allocator, loc)
 	compute_signature(t, &r, &w)
+	compute_geometry_signature(t, &r, &w, allocator, loc)
+
+	r.closed = r.border == 0
+	r.manifold = len(r.nonmanifold_edges) == 0 && len(r.nonmanifold_vertices) == 0
+	r.oriented = len(r.same_dir_edges) == 0
 
 	return r
+}
+
+// vertices with coordinates that cannot be encoded or compared reliably
+@(private)
+check_positions :: proc(t: ct.Corner_Table, r: ^Mesh_Report) {
+	for i in 0 ..< len(t.pos) {
+		for c in t.pos[i] {
+			if math.is_nan(c) || math.is_inf(c) {
+				append(&r.non_finite_vertices, ct.Vertex(i))
+				break
+			}
+		}
+	}
+}
+
+// repeated indices and zero-area faces; duplicate faces are compared as
+// unordered vertex sets, so winding differences do not hide duplicates
+@(private)
+check_triangles :: proc(
+	t: ct.Corner_Table,
+	r: ^Mesh_Report,
+	allocator: runtime.Allocator,
+	loc: runtime.Source_Code_Location,
+) {
+	seen := make(map[[3]ct.Vertex]bool, allocator, loc)
+	defer delete(seen, loc)
+
+	triplets := slice.reinterpret([][3]ct.Vertex, t.c2v[:])
+	for tri, i in triplets {
+		v := tri
+		if v[0] == v[1] || v[1] == v[2] || v[0] == v[2] {
+			append(&r.degenerate_triangles, ct.Triangle(i))
+			continue
+		}
+
+		a, b, c := t.pos[v[0]], t.pos[v[1]], t.pos[v[2]]
+		e1, e2 := b - a, c - a
+		if e1.y*e2.z-e1.z*e2.y == 0 &&
+		   e1.z*e2.x-e1.x*e2.z == 0 &&
+		   e1.x*e2.y-e1.y*e2.x == 0 {
+			append(&r.degenerate_triangles, ct.Triangle(i))
+		}
+
+		key := v
+		slice.sort_by(key[:], proc(a, b: ct.Vertex) -> bool {return a < b})
+		if _, exists := seen[key]; exists {
+			append(&r.duplicate_triangles, ct.Triangle(i))
+		} else {
+			seen[key] = true
+		}
+	}
 }
 
 @(private)
@@ -187,6 +247,49 @@ compute_signature :: proc(t: ct.Corner_Table, r: ^Mesh_Report, w: ^Work) {
 		refine_colors(t, w, acc)
 	}
 	for c in w.color {r.signature += hash_u64(c)}
+}
+
+// position + topology-color pairs, sorted => independent of vertex numbering
+@(private)
+compute_geometry_signature :: proc(
+	t: ct.Corner_Table,
+	r: ^Mesh_Report,
+	w: ^Work,
+	allocator: runtime.Allocator,
+	loc: runtime.Source_Code_Location,
+) {
+	Position_Key :: struct {
+		x, y, z: i64,
+		color:   u64,
+	}
+	keys := make([dynamic]Position_Key, 0, len(t.pos), allocator, loc)
+	defer delete(keys, loc)
+
+	POSITION_SCALE :: 10_000.0
+	for i in 0 ..< len(t.pos) {
+		p := t.pos[i]
+		append(&keys, Position_Key {
+			x = i64(math.round(f64(p[0]) * POSITION_SCALE)),
+			y = i64(math.round(f64(p[1]) * POSITION_SCALE)),
+			z = i64(math.round(f64(p[2]) * POSITION_SCALE)),
+			color = w.color[i],
+		})
+	}
+
+	slice.sort_by(keys[:], proc(a, b: Position_Key) -> bool {
+		if a.x != b.x {return a.x < b.x}
+		if a.y != b.y {return a.y < b.y}
+		if a.z != b.z {return a.z < b.z}
+		return a.color < b.color
+	})
+
+	for k in keys {
+		h := hash_u64(cast(u64)k.x)
+		h = hash_u64(h ~ hash_u64(cast(u64)k.y))
+		h = hash_u64(h ~ hash_u64(cast(u64)k.z))
+		h = hash_u64(h ~ k.color)
+		r.geometry_signature += h
+	}
 }
 
 @(private)

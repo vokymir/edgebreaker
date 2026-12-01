@@ -243,6 +243,7 @@ build_topology :: proc(
 	slice.fill(ct.op[:], INVALID_CORNER)
 
 	resize(&ct.v2c, num_vertices, loc)
+	slice.fill(ct.v2c[:], INVALID_CORNER)
 
 	Edge :: struct {
 		v1, v2: Vertex,

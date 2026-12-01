@@ -1,12 +1,12 @@
 /*
-Runner-level workflows built on top of the edgebreaker package.
+Runner-level workflows built on top of the ebk package.
 
 The CLI and the visualizer both use it: it loads a mesh (or an .ebk file), runs
 the requested operation, and optionally writes an event trace. The visualizer
 runs every decoder in one go and parses the logs back for playback, so no UI
 code needs to know how compression is driven.
 */
-package edgebreaker
+package ebk
 
 import ct "../corner_table"
 

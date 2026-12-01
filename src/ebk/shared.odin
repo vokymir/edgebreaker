@@ -1,5 +1,5 @@
 #+private
-package edgebreaker
+package ebk
 
 import ct "../corner_table"
 import diag "../mesh_diagnose"
@@ -55,13 +55,13 @@ err_convert_mesh_diagnose :: #force_inline proc(e: diag.Mesh_Error) -> Edgebreak
 	switch e {
 	case .None:
 		return .NONE
-	case .Non_Manifold_Edges:
-		return .UGLY_MESH
-	case .Non_Manifold_Vertices:
-		return .UGLY_MESH
-	case .Non_Orientable:
-		return .UGLY_MESH
-	case .Unreferenced_Vertices:
+	case .Non_Finite_Vertices,
+	    .Degenerate_Triangles,
+	    .Duplicate_Triangles,
+	    .Non_Manifold_Edges,
+	    .Non_Manifold_Vertices,
+	    .Non_Orientable,
+	    .Unreferenced_Vertices:
 		return .UGLY_MESH
 	}
 

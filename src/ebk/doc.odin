@@ -3,7 +3,7 @@ Package is capable of encoding and decoding triangle meshes into custom
 edgebreaker binary formats. It also owns the optional event trace and the runner
 workflows shared by the CLI and the visualizer.
 */
-package edgebreaker
+package ebk
 
 /*
 INFO about structure and assumptions
