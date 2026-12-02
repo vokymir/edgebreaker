@@ -71,6 +71,25 @@ camera3d :: proc(c: Camera) -> rl.Camera3D {
 	}
 }
 
+/*
+Orbit and fly store the same yaw/pitch with opposite view semantics: orbit looks
+along -dir, fly along +dir. Flipping the direction and repositioning the target
+keeps both the eye and the view direction unchanged across a toggle.
+*/
+toggle_camera_mode :: proc(c: ^Camera) {
+	old_pos := camera_pos(c^)
+	old_dir := camera_dir(c^)
+	c.yaw += math.PI
+	c.pitch = -c.pitch
+	if c.mode == .ORBIT {
+		c.pos = old_pos
+		c.mode = .FLY
+	} else {
+		c.target = old_pos + old_dir * c.dist
+		c.mode = .ORBIT
+	}
+}
+
 frame_camera :: proc(c: ^Camera, mesh: ^ct.Corner_Table) {
 	if c == nil {
 		return

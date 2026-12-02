@@ -185,8 +185,7 @@ draw_menu :: proc(app: ^App) {
 	x += 128
 	camera_text := "Camera: orbit" if app.camera.mode == .ORBIT else "Camera: fly"
 	if rl.GuiButton({x, 6, 116, 28}, cstr(camera_text, button_buf[:])) {
-		app.camera.mode = .FLY if app.camera.mode == .ORBIT else .ORBIT
-		app.camera.pos = camera_pos(app.camera)
+		toggle_camera_mode(&app.camera)
 	}
 	x += 124
 	if rl.GuiButton({x, 6, 52, 28}, "Fit") {
