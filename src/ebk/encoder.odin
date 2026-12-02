@@ -119,7 +119,6 @@ compress_internal :: proc(
 	emit_mode(listener, .COMPRESS)
 	emit_codec(listener, vertex_codec)
 	emit_event(listener, {kind = .TRIANGLES, a = len(t.c2v) / 3})
-	emit_phase(listener, .CONNECTIVITY)
 	emit_def_table(listener, TABLE_SYMBOLS, len(t.c2v) / 3)
 	emit_def_table(listener, TABLE_VERTICES, len(t.pos))
 	emit_def_table(listener, TABLE_TRI_STEP, len(t.c2v) / 3)
@@ -129,8 +128,12 @@ compress_internal :: proc(
 	emit_def_dyn_table(listener, TABLE_HOLE_LEN_OF_S)
 	emit_def_dyn_table(listener, TABLE_STACK)
 
+	// Marking is a preparation pass, not part of connectivity: every border
+	// vertex is flagged before the first triangle is visited.
+	emit_phase(listener, .MARKING)
 	mark_all_holes(&es, t)
 
+	emit_phase(listener, .CONNECTIVITY)
 	index, has_boundary, found := next_component(es, t)
 
 	for found {

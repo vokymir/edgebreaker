@@ -11,10 +11,10 @@ COMBO_CAP :: 1024
 
 // One typography scale for the whole visualizer. The bundled font is loaded at
 // a larger base size, so these sizes stay crisp when the window is resized.
-UI_TEXT_SIZE :: 18
-UI_SMALL_TEXT_SIZE :: 16
-UI_TITLE_TEXT_SIZE :: 20
-LIST_ROW_H :: 26
+UI_TEXT_SIZE :: 20
+UI_SMALL_TEXT_SIZE :: 18
+UI_TITLE_TEXT_SIZE :: 22
+LIST_ROW_H :: 30
 
 copy_text :: vis.copy_text
 

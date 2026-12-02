@@ -77,6 +77,9 @@ App :: struct {
 	show_triangle_ids: bool,
 	show_vertex_ids:   bool,
 	show_vertex_marks: bool,
+	// Scratch bitmap: a vertex gets an ID label when at least one incident
+	// triangle is currently visible.
+	vertex_visible:    [dynamic]bool,
 
 	status:     [STATUS_CAP]u8,
 	status_len: int,
@@ -168,6 +171,7 @@ cleanup_app :: proc(app: ^App) {
 		delete(window.name)
 	}
 	delete(app.alg_windows)
+	delete(app.vertex_visible)
 	vis.destroy_playback(&app.playback_state)
 }
 
@@ -323,8 +327,15 @@ run_all :: proc(app: ^App) {
 		return
 	}
 
-	app.screen = .VIS
+	// Stay on the run screen so the options and the generated results stay
+	// visible; the user opens a replay explicitly with "View" or "Replay".
 	select_result(app, chosen)
+	set_statusf(
+		app,
+		"Run complete. %d replay%s ready; choose View to open one.",
+		len(app.results.results),
+		len(app.results.results) == 1 ? "" : "s",
+	)
 }
 
 build_result_text :: proc(app: ^App) {

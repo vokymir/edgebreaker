@@ -245,3 +245,90 @@ test_operation_color_waits_for_event :: proc(t: ^testing.T) {
 	advance_playback(&pb, log)
 	testing.expectf(t, operation_symbol(&pb, 0) == 'C', "triangle was not colored after its operation ran")
 }
+
+@(test)
+test_marking_phase_roundtrips :: proc(t: ^testing.T) {
+	testing.expect_value(t, ebk.trace_phase_from_string("MARKING"), ebk.Trace_Phase.MARKING)
+	testing.expect_value(t, ebk.trace_phase_name(.MARKING), "MARKING")
+}
+
+@(test)
+test_decompress_consumes_clers_string :: proc(t: ^testing.T) {
+	events := [?]ebk.Trace_Event {
+		{kind = .MODE, text = "DECOMPRESS"},
+		{kind = .DECODER, text = "WRAP_AND_ZIP"},
+		{kind = .COMPONENT, a = 0},
+		{kind = .T, phase = .CONNECTIVITY, a = 0, symbol = 'C'},
+		{kind = .T, phase = .CONNECTIVITY, a = 1, symbol = 'R'},
+		{kind = .T, phase = .CONNECTIVITY, a = 2, symbol = 'E'},
+	}
+	log := ebk.Trace_Log{events = events[:], mode = .DECOMPRESS, triangles = 3, components = 1}
+
+	pb: Playback
+	defer destroy_playback(&pb)
+
+	seek_playback(&pb, log, 2)
+	testing.expect_value(t, string(remaining_symbols(&pb)), "CRE")
+
+	// Wrap&Zip reads the string from the front.
+	seek_playback(&pb, log, 3)
+	testing.expect_value(t, string(remaining_symbols(&pb)), "RE")
+
+	seek_playback(&pb, log, 5)
+	testing.expect_value(t, string(remaining_symbols(&pb)), "")
+}
+
+@(test)
+test_spirale_reversi_consumes_each_component_from_the_back :: proc(t: ^testing.T) {
+	events := [?]ebk.Trace_Event {
+		{kind = .MODE, text = "DECOMPRESS"},
+		{kind = .DECODER, text = "SPIRALE_REVERSI"},
+		{kind = .COMPONENT, a = 0},
+		{kind = .T, phase = .CONNECTIVITY, a = 1, symbol = 'E'},
+		{kind = .T, phase = .CONNECTIVITY, a = 0, symbol = 'L'},
+		{kind = .COMPONENT, a = 1},
+		{kind = .T, phase = .CONNECTIVITY, a = 5, symbol = 'E'},
+		{kind = .T, phase = .CONNECTIVITY, a = 4, symbol = 'R'},
+		{kind = .T, phase = .CONNECTIVITY, a = 3, symbol = 'C'},
+		{kind = .T, phase = .CONNECTIVITY, a = 2, symbol = 'C'},
+	}
+	log := ebk.Trace_Log{events = events[:], mode = .DECOMPRESS, triangles = 6, components = 2}
+
+	pb: Playback
+	defer destroy_playback(&pb)
+
+	// Only step 1 has been read, so step 5 of the second component must stay.
+	seek_playback(&pb, log, 3)
+	testing.expect_value(t, string(remaining_symbols(&pb)), "LCCRE")
+
+	seek_playback(&pb, log, 4)
+	testing.expect_value(t, string(remaining_symbols(&pb)), "CCRE")
+
+	seek_playback(&pb, log, 6)
+	testing.expect_value(t, string(remaining_symbols(&pb)), "CCR")
+}
+
+@(test)
+test_decompress_assigns_all_components_and_fades_context :: proc(t: ^testing.T) {
+	events := [?]ebk.Trace_Event {
+		{kind = .MODE, text = "DECOMPRESS"},
+		{kind = .COMPONENT, a = 0},
+		{kind = .TRI, a = 0, b = 0},
+		{kind = .TRI, a = 1, b = 3},
+		{kind = .COMPONENT, a = 1},
+		{kind = .TRI, a = 2, b = 6},
+		{kind = .TRI, a = 3, b = 9},
+	}
+	log := ebk.Trace_Log{events = events[:], mode = .DECOMPRESS, triangles = 4, components = 2}
+
+	pb: Playback
+	defer destroy_playback(&pb)
+
+	// Before component 1 starts, all its triangles are already known so the
+	// viewport can keep them on screen and faded.
+	seek_playback(&pb, log, 2)
+	testing.expect_value(t, triangle_component(&pb, 0), 0)
+	testing.expect_value(t, triangle_component(&pb, 2), 1)
+	testing.expectf(t, !triangle_is_context(&pb, 0), "active component was faded")
+	testing.expectf(t, triangle_is_context(&pb, 2), "pending component was not faded")
+}

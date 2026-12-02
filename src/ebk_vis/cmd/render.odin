@@ -23,6 +23,9 @@ EDGE_COLOR :: rl.Color{145, 148, 155, 255}
 BOUNDARY_EDGE :: rl.Color{16, 16, 16, 255}
 BACK_COLOR :: rl.Color{247, 247, 243, 255}
 HILITE_FACE :: rl.Color{255, 216, 76, 255}
+// Components that are not currently being decoded stay on screen but fade back.
+COMPONENT_GHOST_FACE :: rl.Color{200, 212, 230, 60}
+COMPONENT_GHOST_EDGE :: rl.Color{140, 158, 186, 110}
 MAGENTA_EDGE :: rl.Color{228, 20, 150, 255}
 VERTEX_COLOR :: rl.Color{16, 16, 16, 255}
 CORNER_COLOR :: rl.Color{228, 20, 150, 255}
@@ -302,25 +305,39 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 	view_dist := max(linalg.length(camera_pos(app.camera) - app.camera.target), 0.1)
 
 	n_tri := len(r.mesh.c2v) / 3
-	for ti in 0 ..< n_tri {
-		if !vis.visible_triangle(pb, ti) {
-			continue
+	// Active component first (opaque), then the other components translucent.
+	// Drawing translucent faces second keeps their depth writes from hiding the
+	// component that the replay is actually working on.
+	multi_component := pb.mode == .DECOMPRESS && pb.component_count > 1 && !pb.finished
+	for pass in 0 ..< 2 {
+		ghost_pass := pass == 1
+		if ghost_pass && !multi_component {
+			break
 		}
-		a, b, c, ok := triangle_positions(pb, &r.mesh, ti, jitter)
-		if !ok {
-			continue
-		}
-
-		current := ti == pb.current_triangle
-		face := FACE_COLOR
-		if app.op_colors {
-			if color, has := operation_color(vis.operation_symbol(pb, ti)); has {
-				face = color
+		for ti in 0 ..< n_tri {
+			if !vis.visible_triangle(pb, ti) {
+				continue
 			}
+			ghost := multi_component && vis.triangle_is_context(pb, ti)
+			if ghost != ghost_pass {
+				continue
+			}
+			a, b, c, ok := triangle_positions(pb, &r.mesh, ti, jitter)
+			if !ok {
+				continue
+			}
+
+			current := ti == pb.current_triangle && !ghost
+			face := ghost ? COMPONENT_GHOST_FACE : FACE_COLOR
+			if app.op_colors && !ghost {
+				if color, has := operation_color(vis.operation_symbol(pb, ti)); has {
+					face = color
+				}
+			}
+			a2, b2, c2 := shrink_triangle(a, b, c, 0.965)
+			rl.DrawTriangle3D(a2, b2, c2, current ? HILITE_FACE : face)
+			draw_triangle_edges(pb, &r.mesh, ti, jitter, ghost ? 110 : 255)
 		}
-		a2, b2, c2 := shrink_triangle(a, b, c, 0.965)
-		rl.DrawTriangle3D(a2, b2, c2, current ? HILITE_FACE : face)
-		draw_triangle_edges(pb, &r.mesh, ti, jitter)
 	}
 
 	draw_current_edge(pb, &r.mesh, pb.current_corner, view_dist, jitter)
@@ -348,7 +365,8 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 	rlgl.SetClipPlanes(0.05, 4000.0)
 
 	info := fmt.tprintf(
-		"step %d/%d   triangle %d/%d   symbol %c",
+		"%s   step %d/%d   triangle %d/%d   symbol %c",
+		phase_name(pb.phase),
 		max(pb.current_step, 0),
 		max(n_tri - 1, 0),
 		max(pb.current_triangle, 0),
@@ -361,6 +379,7 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 	_ = rl.GuiToggle(overlays.tri, "Tri IDs", &app.show_triangle_ids)
 	_ = rl.GuiToggle(overlays.vert, "Vert IDs", &app.show_vertex_ids)
 	_ = rl.GuiToggle(overlays.marks, "Marks", &app.show_vertex_marks)
+	draw_viewport_legend(app, rect)
 
 	hint := "orbit: drag | pan: right-drag | zoom: wheel | arrows: orbit | R: reset" if app.camera.mode == .ORBIT && !app.event_focus else
 		"events: up/down navigate | click viewport to release focus" if app.event_focus else
@@ -370,10 +389,53 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 }
 
 /*
+Short legend for the colored markers drawn over the mesh. Without it the black
+current-vertex dot, the magenta current-corner dot and the mark crosses look
+arbitrary.
+*/
+draw_viewport_legend :: proc(app: ^App, rect: rl.Rectangle) {
+	font := ui_font(app)
+	size := f32(UI_SMALL_TEXT_SIZE)
+	line1 := "black dot = current vertex     pink dot = current corner"
+	line2 := "marks: dot = unvisited   X = visited   pink X = boundary"
+	text_buf: [128]u8
+	text2_buf: [128]u8
+	cs1 := cstr(line1, text_buf[:])
+	cs2 := cstr(line2, text2_buf[:])
+	w1 := rl.MeasureTextEx(font, cs1, size, 1).x
+	w2 := rl.MeasureTextEx(font, cs2, size, 1).x
+	line_h := size + 4
+	lines: i32 = app.show_vertex_marks ? 2 : 1
+	w := app.show_vertex_marks ? max(w1, w2) : w1
+	h := line_h * f32(lines) + 8
+	x := rect.x + rect.width - w - 24
+	y := rect.y + rect.height - h - 34
+	if x < rect.x + 8 {
+		x = rect.x + 8
+	}
+	rl.DrawRectangleRec({x - 6, y - 3, w + 12, h}, rl.Color{255, 255, 255, 200})
+	rl.DrawRectangleLinesEx({x - 6, y - 3, w + 12, h}, 1, rl.Color{190, 196, 206, 220})
+	rl.DrawTextEx(font, cs1, {x, y}, size, 1, LABEL_TEXT)
+	if app.show_vertex_marks {
+		rl.DrawTextEx(font, cs2, {x, y + line_h}, size, 1, LABEL_TEXT)
+	}
+}
+
+/*
 Draw the three edges of a triangle, marking mesh-boundary edges with a thicker
 black line so the outline of the surface reads immediately.
 */
-draw_triangle_edges :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, ti: int, jitter: f32) {
+draw_triangle_edges :: proc(
+	pb: ^vis.Playback,
+	t: ^ct.Corner_Table,
+	ti: int,
+	jitter: f32,
+	alpha: u8 = 255,
+) {
+	boundary_color := BOUNDARY_EDGE
+	edge_color := EDGE_COLOR
+	boundary_color.a = alpha
+	edge_color.a = alpha
 	for e in 0 ..< 3 {
 		c := ct.Corner(3 * ti + e)
 		if int(c) >= len(t.op) {
@@ -383,7 +445,7 @@ draw_triangle_edges :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, ti: int, jit
 		b := display_position(pb, t, int(t.c2v[ct.prev(c)]), jitter)
 		boundary := t.op[c] == ct.INVALID_CORNER
 		rlgl.SetLineWidth(boundary ? 2.5 : 1)
-		rl.DrawLine3D(a, b, boundary ? BOUNDARY_EDGE : EDGE_COLOR)
+		rl.DrawLine3D(a, b, boundary ? boundary_color : edge_color)
 	}
 	rlgl.SetLineWidth(1)
 }
@@ -465,32 +527,19 @@ draw_vertex_marks :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh:
 	}
 }
 
+// IDs are drawn for every element currently visible in the viewport, not just
+// the active triangle and its neighbours.
 draw_triangle_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^ct.Corner_Table, jitter: f32) {
 	if !app.show_triangle_ids {
 		return
 	}
 	pb := &app.playback_state
-	current := pb.current_triangle
-	if current < 0 || current >= len(mesh.c2v) / 3 {
-		return
-	}
-
-	indices: [4]int
-	count := 0
-	add_unique(indices[:], &count, current)
-	for e in 0 ..< 3 {
-		c := ct.Corner(3 * current + e)
-		if int(c) >= len(mesh.op) {
+	n_triangles := len(mesh.c2v) / 3
+	label_buf: [32]u8
+	for ti in 0 ..< n_triangles {
+		if !vis.visible_triangle(pb, ti) {
 			continue
 		}
-		o := mesh.op[c]
-		if o >= 0 {
-			add_unique(indices[:], &count, int(o) / 3)
-		}
-	}
-
-	label_buf: [32]u8
-	for ti in indices[:count] {
 		a, b, c, ok := triangle_positions(pb, mesh, ti, jitter)
 		if !ok {
 			continue
@@ -509,40 +558,11 @@ draw_vertex_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^
 		return
 	}
 	pb := &app.playback_state
-	indices: [24]int
-	count := 0
-	if pb.current_vertex >= 0 {
-		add_unique(indices[:], &count, pb.current_vertex)
-	}
-	if pb.current_triangle >= 0 && pb.current_triangle < len(mesh.c2v) / 3 {
-		for e in 0 ..< 3 {
-			add_unique(indices[:], &count, int(mesh.c2v[3 * pb.current_triangle + e]))
-		}
-		for e in 0 ..< 3 {
-			c := ct.Corner(3 * pb.current_triangle + e)
-			if int(c) >= len(mesh.op) {
-				continue
-			}
-			o := mesh.op[c]
-			if o < 0 || int(o) >= len(mesh.c2v) {
-				continue
-			}
-			oti := int(o) / 3
-			for k in 0 ..< 3 {
-				add_unique(indices[:], &count, int(mesh.c2v[3 * oti + k]))
-			}
-		}
-	} else if pb.current_vertex >= 0 && pb.current_vertex < len(mesh.v2c) {
-		c := mesh.v2c[pb.current_vertex]
-		if c >= 0 && int(c) < len(mesh.c2v) {
-			add_unique(indices[:], &count, int(mesh.c2v[ct.next(c)]))
-			add_unique(indices[:], &count, int(mesh.c2v[ct.prev(c)]))
-		}
-	}
+	update_vertex_visibility(app, mesh)
 
 	label_buf: [32]u8
-	for v in indices[:count] {
-		if v < 0 || v >= len(mesh.pos) {
+	for v in 0 ..< len(mesh.pos) {
+		if v < len(app.vertex_visible) && !app.vertex_visible[v] {
 			continue
 		}
 		screen, visible := project_to_viewport(rect, cam, display_position(pb, mesh, v, jitter))
@@ -554,18 +574,37 @@ draw_vertex_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^
 	}
 }
 
-add_unique :: proc(values: []int, count: ^int, value: int) {
-	if value < 0 {
+// A vertex is visible when at least one incident triangle is visible. This keeps
+// vertex IDs in sync with the triangle reveal during decompression without
+// walking the whole vertex ring for every label.
+update_vertex_visibility :: proc(app: ^App, mesh: ^ct.Corner_Table) {
+	n := len(mesh.pos)
+	if n <= 0 {
 		return
 	}
-	for i in 0 ..< count^ {
-		if values[i] == value {
-			return
+	if len(app.vertex_visible) < n {
+		old := len(app.vertex_visible)
+		resize(&app.vertex_visible, n)
+		for i in old ..< n {
+			app.vertex_visible[i] = false
 		}
 	}
-	if count^ < len(values) {
-		values[count^] = value
-		count^ += 1
+	for i in 0 ..< n {
+		app.vertex_visible[i] = false
+	}
+
+	pb := &app.playback_state
+	n_triangles := len(mesh.c2v) / 3
+	for ti in 0 ..< n_triangles {
+		if !vis.visible_triangle(pb, ti) {
+			continue
+		}
+		for e in 0 ..< 3 {
+			v := int(mesh.c2v[3 * ti + e])
+			if v >= 0 && v < n {
+				app.vertex_visible[v] = true
+			}
+		}
 	}
 }
 

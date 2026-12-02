@@ -113,6 +113,9 @@ decode_geometry :: proc(
 	assert(len(starts) == len(components), "one start per component expected")
 
 	for comp, i in components {
+		// Keep the visualizer's "component being decoded" marker in sync during
+		// the geometry pass as well as during connectivity.
+		emit_component_event(dcs.listener, i, comp.outer_boundary)
 		decode_component_geometry(dcs, dgs, starts[i], comp)
 	}
 	assert(dgs.vtx_pos == len(dcs.vertices), "unused vertices")

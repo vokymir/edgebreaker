@@ -70,6 +70,21 @@ Playback :: struct {
 	// CLERS symbols by step, plus the applied history shown as one string.
 	symbols:     [dynamic]u8,
 	symbol_text: [dynamic]u8,
+	// Decoding consumes the encoded CLERS string instead of growing a history.
+	// `decode_symbols` stays in step order, `decode_consumed` records which
+	// steps the decoder has already read, and `symbol_remaining` is the string
+	// shown in the panel (rebuilt lazily so seeking is not quadratic).
+	decode_symbols:   [dynamic]u8,
+	decode_consumed:  [dynamic]bool,
+	symbol_remaining: [dynamic]u8,
+	symbol_dirty:     bool,
+	symbol_total:     int,
+
+	// Which component each triangle belongs to, and the component currently
+	// being decoded. Multi-component replays draw the others transparently.
+	current_component: int,
+	component_count:   int,
+	tri_component:     [dynamic]int,
 
 	marks: [dynamic]int,
 	vertex_done: [dynamic]bool,
@@ -94,6 +109,7 @@ init_playback :: proc(pb: ^Playback) {
 	pb.current_vertex = -1
 	pb.current_corner = -1
 	pb.current_triangle = -1
+	pb.current_component = -1
 	set_playback_status(pb, "ready")
 }
 
@@ -105,6 +121,10 @@ destroy_playback :: proc(pb: ^Playback) {
 	delete(pb.tri_of_step)
 	delete(pb.symbols)
 	delete(pb.symbol_text)
+	delete(pb.decode_symbols)
+	delete(pb.decode_consumed)
+	delete(pb.symbol_remaining)
+	delete(pb.tri_component)
 	delete(pb.marks)
 	delete(pb.vertex_done)
 	delete(pb.vid)
@@ -142,7 +162,50 @@ prepare_playback :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 	resize_filled(&pb.marks, n_vertices, 0)
 	resize_filled(&pb.vertex_done, n_vertices, false)
 	resize_filled(&pb.vid, n_vertices, -1)
+	resize_filled(&pb.tri_component, n_triangles, -1)
+
 	pb.mode = log.mode
+	pb.component_count = max(log.components, 0)
+	pb.current_component = pb.component_count > 0 ? 0 : -1
+
+	if log.mode == .DECOMPRESS {
+		// Reconstruct the full encoded CLERS string in step order. The replay
+		// then marks each step consumed as the decoder reads it.
+		n_symbols := 0
+		for ev in log.events {
+			if ev.kind == .T && ev.phase != .GEOMETRY && ev.a >= 0 {
+				n_symbols = max(n_symbols, ev.a + 1)
+			}
+			if ev.kind == .COMPONENT {
+				pb.component_count = max(pb.component_count, ev.a + 1)
+			}
+		}
+		resize_filled(&pb.decode_symbols, n_symbols, '?')
+		resize_filled(&pb.decode_consumed, n_symbols, false)
+		reserve(&pb.symbol_remaining, n_symbols)
+		for ev in log.events {
+			if ev.kind == .T && ev.phase != .GEOMETRY && ev.a >= 0 {
+				set_at(&pb.decode_symbols, ev.a, ev.symbol, '?')
+			}
+		}
+		pb.symbol_total = n_symbols
+		pb.symbol_dirty = true
+
+		// Assign every triangle to its component up front. The viewport keeps
+		// all components visible, and this lets the not-yet-decoded ones be
+		// faded instead of looking like part of the active component.
+		component := -1
+		for ev in log.events {
+			#partial switch ev.kind {
+			case .COMPONENT:
+				component = ev.a
+			case .TRI:
+				if component >= 0 && ev.b >= 0 {
+					set_at(&pb.tri_component, ev.b / 3, component, -1)
+				}
+			}
+		}
+	}
 	build_phase_segments(pb, log)
 }
 
@@ -229,6 +292,9 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 			tri := int(ev.b / 3)
 			set_at(&pb.tri_of_step, ev.a, tri, -1)
 			set_at(&pb.step_of_tri, tri, ev.a, -1)
+			if pb.current_component >= 0 {
+				set_at(&pb.tri_component, tri, pb.current_component, -1)
+			}
 			// SET TABLE TRI_STEP is 1-based; mirror it for traces that only emit
 			// the semantic event.
 			update_named_table(pb, ebk.TABLE_TRI_STEP, tri, ev.a + 1)
@@ -236,6 +302,13 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		}
 
 	case .T:
+		if ev.phase == .GEOMETRY {
+			// The geometry pass walks the same triangles again to place
+			// vertices. It must not replay the CLERS string, and its `a` field
+			// is a triangle index rather than a step.
+			pb.current_triangle = ev.a
+			break
+		}
 		pb.current_step = ev.a
 		pb.current_symbol = ev.symbol
 		set_at(&pb.symbols, ev.a, ev.symbol, '?')
@@ -244,7 +317,13 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		if ev.a >= 0 && ev.a < len(pb.tri_of_step) {
 			pb.current_triangle = pb.tri_of_step[ev.a]
 		}
-		append(&pb.symbol_text, ev.symbol)
+		if pb.mode == .DECOMPRESS {
+			// Decoding consumes symbols instead of appending a history.
+			set_at(&pb.decode_consumed, ev.a, true, false)
+			pb.symbol_dirty = true
+		} else {
+			append(&pb.symbol_text, ev.symbol)
+		}
 
 	case .V:
 		pb.current_vertex = ev.a
@@ -266,12 +345,16 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		apply_table_set(pb, ev)
 
 	case .PUSH:
-		append(&pb.stack, ev.a)
+		// Keep the connectivity stack separate from geometry's deferral stack;
+		// mixing them made the STACK window jump during the geometry pass.
+		if ev.text == ebk.TABLE_STACK {
+			append(&pb.stack, ev.a)
+		}
 		push_table(pb, ev.text, ev.a)
 		pb.current_corner = ev.a
 
 	case .POP:
-		if len(pb.stack) > 0 {
+		if ev.text == ebk.TABLE_STACK && len(pb.stack) > 0 {
 			pb.current_corner = pop(&pb.stack)
 		}
 		pop_table(pb, ev.text)
@@ -291,6 +374,8 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		pb.current_corner = ev.a
 
 	case .COMPONENT:
+		pb.current_component = ev.a
+		pb.component_count = max(pb.component_count, ev.a + 1)
 		update_named_table(pb, ebk.TABLE_COMPONENTS, ev.a, ev.b)
 
 	case .TOPOLOGY:
@@ -312,6 +397,29 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 	}
 
 	set_playback_status(pb, ebk.trace_summary(ev))
+}
+
+/*
+The not-yet-consumed CLERS string in step order. Wrap&Zip reads it front to
+back, while Spirale Reversi reads each component back to front, so the panel
+simply drops every step that has already been read. The buffer is rebuilt
+lazily when a symbol is consumed, which keeps seeking linear.
+*/
+remaining_symbols :: proc(pb: ^Playback) -> []u8 {
+	if pb == nil {
+		return nil
+	}
+	if pb.symbol_dirty {
+		resize(&pb.symbol_remaining, 0)
+		for symbol, i in pb.decode_symbols {
+			if i < len(pb.decode_consumed) && pb.decode_consumed[i] {
+				continue
+			}
+			append(&pb.symbol_remaining, symbol)
+		}
+		pb.symbol_dirty = false
+	}
+	return pb.symbol_remaining[:]
 }
 
 find_table :: proc(pb: ^Playback, name: string) -> ^Alg_Table {
@@ -421,6 +529,11 @@ visible_triangle :: proc(pb: ^Playback, triangle: int) -> bool {
 	if pb.mode == .COMPRESS || pb.finished {
 		return true
 	}
+	// With several components the viewport keeps every component on screen;
+	// the renderer fades the ones that are not being decoded.
+	if pb.component_count > 1 {
+		return true
+	}
 	if pb.current_step < 0 {
 		// Show the mesh before the first connectivity event. It is clearer than
 		// an empty viewport, and geometry events still reveal their own details.
@@ -437,6 +550,23 @@ visible_triangle :: proc(pb: ^Playback, triangle: int) -> bool {
 		return false
 	}
 	return step >= pb.current_step if pb.reverse else step <= pb.current_step
+}
+
+// Component that owns a triangle, or -1 when the trace has not assigned one yet.
+triangle_component :: proc(pb: ^Playback, triangle: int) -> int {
+	if pb == nil || triangle < 0 || triangle >= len(pb.tri_component) {
+		return -1
+	}
+	return pb.tri_component[triangle]
+}
+
+// True while the trace is decoding a different component than `triangle`.
+triangle_is_context :: proc(pb: ^Playback, triangle: int) -> bool {
+	if pb == nil || pb.mode != .DECOMPRESS || pb.component_count <= 1 {
+		return false
+	}
+	comp := triangle_component(pb, triangle)
+	return comp >= 0 && pb.current_component >= 0 && comp != pb.current_component
 }
 
 // CLERS operation of a triangle, but only once that operation has been applied.

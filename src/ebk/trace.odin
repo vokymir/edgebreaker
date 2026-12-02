@@ -76,6 +76,7 @@ Trace_Mode :: enum u8 {
 
 Trace_Phase :: enum u8 {
 	NONE,
+	MARKING,
 	CONNECTIVITY,
 	GEOMETRY,
 }
@@ -153,6 +154,7 @@ TRACE_MODE_NAMES := [Trace_Mode]string {
 @(private)
 TRACE_PHASE_NAMES := [Trace_Phase]string {
 	.NONE         = "NONE",
+	.MARKING      = "MARKING",
 	.CONNECTIVITY = "CONNECTIVITY",
 	.GEOMETRY     = "GEOMETRY",
 }
@@ -182,6 +184,8 @@ trace_mode_from_string :: proc(s: string) -> Trace_Mode {
 
 trace_phase_from_string :: proc(s: string) -> Trace_Phase {
 	switch s {
+	case "MARKING":
+		return .MARKING
 	case "CONNECTIVITY":
 		return .CONNECTIVITY
 	case "GEOMETRY":

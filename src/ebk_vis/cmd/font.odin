@@ -9,7 +9,7 @@ on a system font or on the current working directory. IBM Plex Mono is licensed
 under the SIL Open Font License; see assets/fonts/OFL.txt.
 */
 FONT_DATA :: #load("../../../assets/fonts/IBMPlexMono-Regular.ttf")
-FONT_BASE_SIZE :: 32
+FONT_BASE_SIZE :: 40
 
 Ui_Font :: struct {
 	font:   rl.Font,

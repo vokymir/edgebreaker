@@ -10,7 +10,7 @@ import rl "vendor:raylib"
 
 TITLE_H :: 34
 EVENT_ROW_H :: LIST_ROW_H
-STACK_CELL_H :: 30
+STACK_CELL_H :: 34
 PANEL_BG :: rl.Color{24, 30, 42, 245}
 TITLE_BG :: rl.Color{38, 48, 66, 255}
 BORDER_COLOR :: rl.Color{70, 86, 110, 255}
@@ -20,7 +20,9 @@ CELL_ACTIVE_BG :: rl.Color{250, 214, 236, 255}
 CELL_BORDER :: rl.Color{90, 96, 108, 255}
 CELL_TEXT :: rl.Color{28, 30, 34, 255}
 HISTORY_ACTIVE_BG :: rl.Color{255, 224, 96, 255}
+GRIP_COLOR :: rl.Color{132, 154, 184, 255}
 PHASE_INIT_COLOR :: rl.Color{120, 132, 150, 255}
+PHASE_MARKING_COLOR :: rl.Color{96, 140, 186, 255}
 PHASE_CONNECTIVITY_COLOR :: rl.Color{226, 154, 60, 255}
 PHASE_GEOMETRY_COLOR :: rl.Color{78, 176, 118, 255}
 
@@ -42,24 +44,47 @@ clamp_all_panels :: proc(app: ^App) {
 	}
 }
 
+/*
+Tiling used when a table window is first opened. The viewport is split into a
+wide left column (symbols + algorithm-specific table + holes) and a narrow right
+rail (connectivity stack + components), so the default layout never overlaps and
+still leaves the mesh visible through the gaps.
+*/
 default_alg_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
 	vp := app.viewport.rect
 	pad := f32(12)
-	stack_w := f32(232)
-	left_w := clamp(vp.width - stack_w - 3 * pad, 260, 380)
+	gap := f32(10)
+	inner_x := vp.x + pad
+	inner_y := vp.y + pad
+	inner_w := max(vp.width - 2 * pad, 240)
+	inner_h := max(vp.height - 2 * pad, 220)
+
+	right_w := clamp(inner_w * 0.30, 190, 260)
+	left_w := max(inner_w - right_w - gap, 220)
+	right_x := inner_x + inner_w - right_w
+
+	symbols_h := clamp(inner_h * 0.16, 96, 130)
+	main_h := clamp(inner_h * 0.34, 150, 230)
+	stack_h := clamp(inner_h * 0.42, 180, 300)
+	components_h := clamp(inner_h * 0.26, 130, 190)
+
+	main_y := inner_y + symbols_h + gap
+	lower_y := main_y + main_h + gap
+	lower_h := max(inner_h - (symbols_h + 2 * gap + main_h), 120)
+
 	switch name {
 	case ebk.TABLE_SYMBOLS:
-		return {vp.x + pad, vp.y + pad, left_w, 122}
+		return {inner_x, inner_y, left_w, symbols_h}
 	case ebk.TABLE_STACK:
-		return {vp.x + vp.width - stack_w - pad, vp.y + pad, stack_w, 276}
+		return {right_x, inner_y, right_w, stack_h}
 	case ebk.TABLE_TOPOLOGY, ebk.TABLE_GLUES, ebk.TABLE_HANDLE_S:
-		return {vp.x + pad, vp.y + 146, left_w, 186}
+		return {inner_x, main_y, left_w, main_h}
 	case ebk.TABLE_COMPONENTS:
-		return {vp.x + pad, vp.y + 344, left_w, 160}
+		return {right_x, inner_y + stack_h + gap, right_w, components_h}
 	case ebk.TABLE_HOLES:
-		return {vp.x + pad + left_w + pad, vp.y + 344, left_w, 160}
+		return {inner_x, lower_y, left_w, min(lower_h, 190)}
 	}
-	return {vp.x + pad, vp.y + pad, left_w, 220}
+	return {inner_x, inner_y, left_w, main_h}
 }
 
 ensure_alg_window :: proc(app: ^App, name: string) -> ^Alg_Window {
@@ -123,6 +148,30 @@ panel_content :: proc(p: ^Panel) -> rl.Rectangle {
 	}
 }
 
+panel_grip_rect :: proc(p: ^Panel) -> rl.Rectangle {
+	return {p.rect.x + p.rect.width - 20, p.rect.y + p.rect.height - 20, 18, 18}
+}
+
+// Visible resize affordance in the bottom-right corner. It is drawn after the
+// panel content so wide tables cannot hide it.
+draw_panel_grip :: proc(p: ^Panel) {
+	if p == nil || !p.open || p.minimized {
+		return
+	}
+	rect := panel_grip_rect(p)
+	rl.DrawRectangleRec(rect, TITLE_BG)
+	rl.DrawRectangleLinesEx(rect, 1, BORDER_COLOR)
+	for i in 0 ..< 3 {
+		inset := f32(5 + i * 4)
+		rl.DrawLineEx(
+			{rect.x + inset, rect.y + rect.height - 4},
+			{rect.x + rect.width - 4, rect.y + inset},
+			1,
+			GRIP_COLOR,
+		)
+	}
+}
+
 // Draws a movable, resizable, minimizable in-window panel.
 draw_panel :: proc(app: ^App, p: ^Panel, min_w, min_h: f32) -> bool {
 	if p == nil || !p.open {
@@ -134,7 +183,7 @@ draw_panel :: proc(app: ^App, p: ^Panel, min_w, min_h: f32) -> bool {
 	close_rect := rl.Rectangle{p.rect.x + p.rect.width - 33, p.rect.y + 5, 28, 24}
 	min_rect := rl.Rectangle{p.rect.x + p.rect.width - 65, p.rect.y + 5, 28, 24}
 	title_rect := rl.Rectangle{p.rect.x + 6, p.rect.y + 5, max(p.rect.width - 74, 1), TITLE_H - 10}
-	grip_rect := rl.Rectangle{p.rect.x + p.rect.width - 18, p.rect.y + p.rect.height - 18, 16, 16}
+	grip_rect := panel_grip_rect(p)
 
 	if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, title_rect) {
 		p.dragging = true
@@ -182,12 +231,15 @@ draw_vis :: proc(app: ^App) {
 	if draw_panel(app, &app.viewport, 320, 200) {
 		draw_viewport_content(app, panel_content(&app.viewport))
 	}
+	draw_panel_grip(&app.viewport)
 	if draw_panel(app, &app.playback, 280, 164) {
 		draw_playback_content(app, panel_content(&app.playback))
 	}
+	draw_panel_grip(&app.playback)
 	if app.dev_mode && draw_panel(app, &app.events, 280, 180) {
 		draw_events_content(app, panel_content(&app.events))
 	}
+	draw_panel_grip(&app.events)
 	for &window in app.alg_windows {
 		if !window.panel.open ||
 		   vis.find_table(&app.playback_state, window.name) == nil ||
@@ -197,6 +249,7 @@ draw_vis :: proc(app: ^App) {
 		if draw_panel(app, &window.panel, 240, 160) {
 			draw_alg_window_content(app, &window, panel_content(&window.panel))
 		}
+		draw_panel_grip(&window.panel)
 	}
 	draw_status(app, 8, f32(app.win_height) - 24, f32(app.win_width) - 16)
 }
@@ -215,23 +268,23 @@ draw_menu :: proc(app: ^App) {
 	if app.dev_mode {
 		menu_toggle(app, "Events", &app.events, &x)
 	}
-	if rl.GuiButton({x, 6, 112, 28}, "Tables") {
+	if rl.GuiButton({x, 6, 140, 28}, "Tables") {
 		open_curated_windows(app)
 	}
-	x += 120
+	x += 148
 
 	button_buf: [160]u8
-	colors_text := "Op colors: off" if !app.op_colors else "Op colors: on"
-	if rl.GuiButton({x, 6, 136, 28}, cstr(colors_text, button_buf[:])) {
+	colors_text := "Colors: off" if !app.op_colors else "Colors: on"
+	if rl.GuiButton({x, 6, 150, 28}, cstr(colors_text, button_buf[:])) {
 		app.op_colors = !app.op_colors
 	}
-	x += 144
-	camera_text := "Camera: orbit" if app.camera.mode == .ORBIT else "Camera: fly"
+	x += 158
+	camera_text := "Cam: orbit" if app.camera.mode == .ORBIT else "Cam: fly"
 	if rl.GuiButton({x, 6, 136, 28}, cstr(camera_text, button_buf[:])) {
 		toggle_camera_mode(&app.camera)
 	}
 	x += 144
-	if rl.GuiButton({x, 6, 52, 28}, "Fit") {
+	if rl.GuiButton({x, 6, 60, 28}, "Fit") {
 		frame_camera(&app.camera, current_result_mesh(app), viewport_aspect(app))
 	}
 
@@ -252,14 +305,14 @@ menu_toggle :: proc(app: ^App, label: string, panel: ^Panel, x: ^f32) {
 	_ = app
 	buf: [160]u8
 	_ = fmt.bprintf(buf[:], "%s %s", panel.open ? "[x]" : "[ ]", label)
-	if rl.GuiButton({x^, 6, 112, 28}, to_cstr(buf[:])) {
+	if rl.GuiButton({x^, 6, 140, 28}, to_cstr(buf[:])) {
 		panel.open = !panel.open
 		if panel.open {
 			panel.minimized = false
 			panel.rect.height = panel.full_h
 		}
 	}
-	x^ += 120
+	x^ += 148
 }
 
 draw_playback_content :: proc(app: ^App, rect: rl.Rectangle) {
@@ -362,6 +415,8 @@ draw_phase_timeline :: proc(app: ^App, pb: ^vis.Playback, rect: rl.Rectangle, to
 
 phase_color :: proc(phase: ebk.Trace_Phase) -> rl.Color {
 	switch phase {
+	case .MARKING:
+		return PHASE_MARKING_COLOR
 	case .CONNECTIVITY:
 		return PHASE_CONNECTIVITY_COLOR
 	case .GEOMETRY:
@@ -374,6 +429,8 @@ phase_color :: proc(phase: ebk.Trace_Phase) -> rl.Color {
 
 phase_name :: proc(phase: ebk.Trace_Phase) -> string {
 	switch phase {
+	case .MARKING:
+		return "marking"
 	case .CONNECTIVITY:
 		return "connectivity"
 	case .GEOMETRY:
@@ -469,15 +526,35 @@ CLERS history string, so the sequence reads like the algorithm does.
 */
 draw_symbol_history :: proc(app: ^App, rect: rl.Rectangle) {
 	pb := &app.playback_state
-	symbol_count := len(pb.symbol_text)
+	decoding := pb.mode == .DECOMPRESS
+	symbols: []u8
+	symbol_count := 0
+	if decoding {
+		symbols = vis.remaining_symbols(pb)
+		symbol_count = len(symbols)
+	} else {
+		symbols = pb.symbol_text[:]
+		symbol_count = len(symbols)
+	}
 	buf: [96]u8
 	y := rect.y + 2
-	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "CLERS history   %d symbols", symbol_count))
+	if decoding {
+		gui_label(
+			{rect.x, y, rect.width, 20},
+			fmt.bprintf(buf[:], "CLERS remaining   %d / %d", symbol_count, pb.symbol_total),
+		)
+	} else {
+		gui_label(
+			{rect.x, y, rect.width, 20},
+			fmt.bprintf(buf[:], "CLERS history   %d symbols", symbol_count),
+		)
+	}
 	y += 26
 
 	content := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, 18)}
 	if symbol_count == 0 {
-		gui_label({content.x + 4, content.y + 2, content.width - 8, 20}, "(no symbols yet)")
+		message := "(all symbols consumed)" if decoding else "(no symbols yet)"
+		gui_label({content.x + 4, content.y + 2, content.width - 8, 20}, message)
 		return
 	}
 
@@ -499,12 +576,14 @@ draw_symbol_history :: proc(app: ^App, rect: rl.Rectangle) {
 		end := min(start + per_line, symbol_count)
 		line_y := content.y + f32(line - first_line) * line_h
 		for i in start ..< end {
-			active := i == symbol_count - 1
+			// Compression grows a history and highlights the newest symbol.
+			// Decoding removes symbols, so there is nothing to highlight.
+			active := !decoding && i == symbol_count - 1
 			x := content.x + f32(i - start) * char_w
 			if active {
 				rl.DrawRectangleRec({x - 1, line_y - 2, char_w + 2, line_h}, HISTORY_ACTIVE_BG)
 			}
-			row_text[0] = pb.symbol_text[i]
+			row_text[0] = symbols[i]
 			row_text[1] = 0
 			color := CELL_TEXT if active else ROW_TEXT_COLOR
 			rl.DrawTextEx(font, to_cstr(row_text[:]), {x, line_y}, size, 1, color)
