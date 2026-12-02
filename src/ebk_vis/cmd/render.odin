@@ -11,8 +11,10 @@ import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
 
 FOVY :: f32(45)
-// Leave a little room around the bounding sphere instead of touching the edge.
-FRAME_MARGIN :: f32(1.12)
+// Leave room around the bounding sphere instead of touching the edge. The
+// margin also covers the largest vertex displacement produced by replay jitter,
+// so Fit still shows every vertex before decompression snaps them into place.
+FRAME_MARGIN :: f32(1.3)
 // Decompression replay starts from a small deterministic offset per vertex.
 DISPLAY_JITTER_FRACTION :: f32(0.08)
 

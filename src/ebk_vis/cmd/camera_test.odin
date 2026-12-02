@@ -83,6 +83,15 @@ test_fit_distance_uses_narrow_viewport_axis :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_frame_margin_covers_replay_jitter :: proc(t: ^testing.T) {
+	// A vertex can move by the per-axis jitter on all three axes at once.
+	max_offset := 2 * DISPLAY_JITTER_FRACTION
+	max_radius := 1 + math.sqrt(f32(3)) * max_offset
+	testing.expectf(t, FRAME_MARGIN >= max_radius,
+		"Fit can clip jittered vertices: margin %v, needed %v", FRAME_MARGIN, max_radius)
+}
+
+@(test)
 test_toggle_camera_mode_preserves_view :: proc(t: ^testing.T) {
 	c: Camera
 	init_camera(&c)
