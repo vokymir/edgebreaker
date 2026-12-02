@@ -22,12 +22,6 @@ Screen :: enum {
 	VIS,
 }
 
-Browser_Entry :: struct {
-	name:   string,
-	path:   string,
-	is_dir: bool,
-}
-
 Panel :: struct {
 	title:     string,
 	rect:      rl.Rectangle,
@@ -53,24 +47,17 @@ App :: struct {
 	win_width: i32,
 	win_height: i32,
 
-	browser_path: [PATH_CAP]u8,
-	output_dir:   [PATH_CAP]u8,
-	path_edit:    bool,
-	output_edit:  bool,
-
-	entries:       [dynamic]Browser_Entry,
-	list_text:     [LIST_TEXT_CAP]u8,
-	list_text_len: int,
-	list_scroll:   c.int,
-	list_active:   c.int,
-	list_scrolling: bool,
+	obj_path:    [PATH_CAP]u8,
+	output_dir:  [PATH_CAP]u8,
+	path_edit:   bool,
+	output_edit: bool,
 
 	event_scroll:      c.int,
 	event_cursor_seen: int,
 	event_focus:       bool,
 	event_scrolling:   bool,
+	dev_mode:          bool,
 
-	selected_obj:  string,
 	results:       vis.Results,
 	results_live:  bool,
 	has_results:   bool,
@@ -82,13 +69,14 @@ App :: struct {
 	viewport:   Panel,
 	playback:   Panel,
 	events:     Panel,
-	tables:     Panel,
-	table_scroll:    c.int,
-	table_scrolling: bool,
-	alg_windows:     [dynamic]Alg_Window,
+	alg_windows: [dynamic]Alg_Window,
 	playback_state: vis.Playback,
 	camera:     Camera,
 	op_colors:  bool,
+
+	show_triangle_ids: bool,
+	show_vertex_ids:   bool,
+	show_vertex_marks: bool,
 
 	status:     [STATUS_CAP]u8,
 	status_len: int,
@@ -96,7 +84,7 @@ App :: struct {
 	font: Ui_Font,
 }
 
-MENU_H :: 40
+MENU_H :: 46
 
 main :: proc() {
 	app: App
@@ -140,20 +128,10 @@ init_app :: proc(app: ^App) {
 	app.screen = .SETTINGS
 	app.win_width = 1280
 	app.win_height = 800
-	app.list_active = -1
 	app.event_cursor_seen = -1
 	app.result_index = -1
 	app.result_combo = -1
-
-	home, home_err := os.user_home_dir(context.allocator)
-	home_path := home
-	if home_err != nil || home == "" {
-		home_path = "."
-	}
-	_ = copy_text(app.browser_path[:], home_path)
-	if home_err == nil && home != "" {
-		delete(home)
-	}
+	app.show_vertex_marks = true
 
 	cache, cache_err := os.user_cache_dir(context.allocator)
 	out_path := "ebk-vis-out"
@@ -176,20 +154,13 @@ init_app :: proc(app: ^App) {
 	init_panel(&app.viewport, "Viewport", 16, MENU_H + 8, w * 0.56, h - MENU_H - 56)
 	init_panel(&app.playback, "Playback", w * 0.58, MENU_H + 8, w * 0.40, 158)
 	init_panel(&app.events, "Event log", app.playback.rect.x, app.playback.rect.y + 168, app.playback.rect.width, h * 0.42)
-	init_panel(&app.tables, "Replayed tables", app.playback.rect.x, app.events.rect.y + app.events.rect.height + 10, app.playback.rect.width, 220)
 
-	refresh_browser(app)
 	vis.init_playback(&app.playback_state)
 	init_camera(&app.camera)
-	set_status(app, "Select an .obj file, then run compression and both decoders.")
+	set_status(app, "Paste or drop an .obj file, then run compression and both decoders.")
 }
 
 cleanup_app :: proc(app: ^App) {
-	if app.selected_obj != "" {
-		delete(app.selected_obj)
-	}
-	clear_browser_entries(app)
-	delete(app.entries)
 	if app.results_live {
 		vis.destroy_results(&app.results)
 	}
@@ -202,27 +173,32 @@ cleanup_app :: proc(app: ^App) {
 
 apply_style :: proc(app: ^App) {
 	rl.GuiSetFont(ui_font(app))
-	rl.GuiSetStyle(.DEFAULT, c.int(rl.GuiDefaultProperty.TEXT_SIZE), 15)
+	rl.GuiSetStyle(.DEFAULT, c.int(rl.GuiDefaultProperty.TEXT_SIZE), UI_TEXT_SIZE)
 	rl.GuiSetStyle(.LISTVIEW, c.int(rl.GuiListViewProperty.LIST_ITEMS_HEIGHT), LIST_ROW_H)
 }
 
 handle_global_keys :: proc(app: ^App) {
 	if app.screen == .VIS && rl.IsKeyPressed(.ESCAPE) {
 		app.screen = .SETTINGS
-		refresh_browser(app)
 		return
+	}
+	if rl.IsKeyPressed(.F1) {
+		app.dev_mode = !app.dev_mode
+		if !app.dev_mode {
+			app.event_focus = false
+		}
 	}
 	if app.path_edit || app.output_edit {
 		return
 	}
 
 	if app.screen == .VIS && rl.IsKeyPressed(.R) {
-		frame_camera(&app.camera, current_result_mesh(app))
+		frame_camera(&app.camera, current_result_mesh(app), viewport_aspect(app))
 	}
 	if app.screen != .VIS || !app.has_results {
 		return
 	}
-	if !app.events.open || app.events.minimized {
+	if !app.dev_mode || !app.events.open || app.events.minimized {
 		app.event_focus = false
 	}
 	if app.event_focus {
@@ -308,21 +284,31 @@ select_result :: proc(app: ^App, index: int) {
 	vis.reset_playback(&app.playback_state, r.log)
 	app.event_scroll = 0
 	app.event_cursor_seen = -1
-	app.table_scroll = 0
-	frame_camera(&app.camera, &r.mesh)
+	open_curated_windows(app)
+	frame_camera(&app.camera, &r.mesh, viewport_aspect(app))
 	set_statusf(app, "Showing %s: %d events, %d issues.", r.label, len(r.log.events), len(r.log.issues))
 }
 
 run_all :: proc(app: ^App) {
-	if app.selected_obj == "" {
-		set_status(app, "Choose an .obj file first.")
+	source := buffer_string(app.obj_path[:])
+	if source == "" {
+		set_status(app, "Paste or drop an .obj file first.")
 		return
 	}
+	if !vis.is_obj_path(source) {
+		set_statusf(app, "Not an .obj file: %s", source)
+		return
+	}
+	if !os.is_file(source) {
+		set_statusf(app, "OBJ file not found: %s", source)
+		return
+	}
+	app.path_edit = false
 	app.output_edit = false
 	if app.results_live {
 		vis.destroy_results(&app.results)
 	}
-	app.results = vis.run(app.selected_obj, buffer_string(app.output_dir[:]))
+	app.results = vis.run(source, buffer_string(app.output_dir[:]))
 	app.results_live = true
 	app.has_results = len(app.results.results) > 0
 	build_result_text(app)
@@ -360,17 +346,9 @@ select_file :: proc(app: ^App, path: string) {
 		set_statusf(app, "OBJ file not found: %s", path)
 		return
 	}
-	if app.selected_obj != "" {
-		delete(app.selected_obj)
-	}
-	app.selected_obj = strings.clone(path, context.allocator) or_else ""
-	if dir := os.dir(path); dir != "" {
-		_ = copy_text(app.browser_path[:], dir)
-		refresh_browser(app)
-	}
-	// `path` may alias browser_path, which was just overwritten with its parent
-	// directory; report the cloned selection instead.
-	set_statusf(app, "Selected %s", app.selected_obj)
+	_ = copy_text(app.obj_path[:], path)
+	app.path_edit = false
+	set_statusf(app, "Selected %s", buffer_string(app.obj_path[:]))
 }
 
 set_status :: proc(app: ^App, message: string) {

@@ -2,7 +2,6 @@
 package ebk
 
 import ct "../corner_table"
-import "base:runtime"
 import "core:log"
 
 /******************************* TYPES ****************************************/
@@ -473,14 +472,14 @@ After c and b were linked, where to continue zipping?
 the free end on the other side of c
 */
 zip_next :: proc(t: ct.Corner_Table, b, c: ct.Corner) -> ct.Corner {
-	c := prev(c)
+	curr := prev(c)
 
-	for steps := 0; exist(t.op[c]) && c != b; steps += 1 {
+	for steps := 0; exist(t.op[curr]) && curr != b; steps += 1 {
 		assert(steps < len(t.op), "zip: endless walk (corrupted input?)")
-		c = prev(t.op[c])
+		curr = prev(t.op[curr])
 	}
 
-	return c
+	return curr
 }
 
 /******************************** CORNER TABLE ********************************/

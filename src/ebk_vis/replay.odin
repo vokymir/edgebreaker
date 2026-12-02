@@ -30,6 +30,15 @@ Alg_Table :: struct {
 	last_value: int,
 }
 
+// One contiguous run of trace events in the same phase. The playback timeline
+// draws these as colored segments so the setup/connectivity/geometry split is
+// visible without opening the raw event log.
+Phase_Segment :: struct {
+	start: int,
+	count: int,
+	phase: ebk.Trace_Phase,
+}
+
 /*
 Playback keeps a lightweight replay of the algorithm tables. It is driven only
 by events parsed from a trace file; it never calls back into the compression
@@ -46,6 +55,8 @@ Playback :: struct {
 	phase: ebk.Trace_Phase,
 	reverse: bool,
 	finished: bool,
+
+	phase_segments: [dynamic]Phase_Segment,
 
 	current_step: int,
 	current_symbol: u8,
@@ -102,6 +113,7 @@ destroy_playback :: proc(pb: ^Playback) {
 	delete(pb.zips)
 	delete(pb.holes)
 	delete(pb.hole_len)
+	delete(pb.phase_segments)
 	for &table in pb.tables {
 		delete(table.values)
 	}
@@ -130,6 +142,19 @@ prepare_playback :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 	resize_filled(&pb.vertex_done, n_vertices, false)
 	resize_filled(&pb.vid, n_vertices, -1)
 	pb.mode = log.mode
+	build_phase_segments(pb, log)
+}
+
+@(private)
+build_phase_segments :: proc(pb: ^Playback, log: ebk.Trace_Log) {
+	for ev, i in log.events {
+		last := len(pb.phase_segments) - 1
+		if last >= 0 && pb.phase_segments[last].phase == ev.phase {
+			pb.phase_segments[last].count += 1
+		} else {
+			append(&pb.phase_segments, Phase_Segment{start = i, count = 1, phase = ev.phase})
+		}
+	}
 }
 
 reset_playback :: proc(pb: ^Playback, log: ebk.Trace_Log) {
@@ -299,6 +324,23 @@ find_table :: proc(pb: ^Playback, name: string) -> ^Alg_Table {
 		}
 	}
 	return nil
+}
+
+/*
+The visualizer intentionally shows a small, mode-specific set of tables. Other
+trace tables still exist in `pb.tables` and remain available to code/tests; they
+are just not opened as windows.
+*/
+visible_table_name :: proc(mode: ebk.Trace_Mode, name: string) -> bool {
+	switch name {
+	case ebk.TABLE_SYMBOLS, ebk.TABLE_STACK, ebk.TABLE_COMPONENTS:
+		return true
+	case ebk.TABLE_TOPOLOGY:
+		return mode == .COMPRESS
+	case ebk.TABLE_GLUES, ebk.TABLE_HOLES, ebk.TABLE_HANDLE_S:
+		return mode == .DECOMPRESS
+	}
+	return false
 }
 
 ensure_table :: proc(pb: ^Playback, name: string, is_dynamic: bool) -> ^Alg_Table {

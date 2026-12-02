@@ -9,8 +9,21 @@ import "core:testing"
 
 @(test)
 test_run_builds_replayable_results :: proc(t: ^testing.T) {
-	dir := fmt.tprintf("/tmp/opencode/ebk_vis_test_%d", os.get_pid())
+	tmp_root, tmp_err := os.temp_dir(context.allocator)
+	if tmp_err != nil {
+		testing.expectf(t, false, "cannot locate temp directory: %v", tmp_err)
+		return
+	}
+	defer delete(tmp_root)
+
+	dir, dir_err := filepath.join({tmp_root, fmt.tprintf("ebk_vis_test_%d", os.get_pid())}, context.allocator)
+	if dir_err != nil {
+		testing.expectf(t, false, "cannot build temp dir: %v", dir_err)
+		return
+	}
+	defer delete(dir)
 	defer os.remove_all(dir)
+
 	if err := os.make_directory_all(dir); err != nil && err != .Exist {
 		testing.expectf(t, false, "cannot create temp dir: %v", err)
 		return
@@ -64,6 +77,35 @@ test_run_builds_replayable_results :: proc(t: ^testing.T) {
 		seek_playback(&pb, result.log, len(result.log.events) - 1)
 		testing.expectf(t, pb.mode == result.log.mode, "%s end lost its mode", result.label)
 	}
+}
+
+@(test)
+test_phase_segments_group_contiguous_events :: proc(t: ^testing.T) {
+	events := [?]ebk.Trace_Event {
+		{kind = .MODE, phase = .NONE},
+		{kind = .PHASE, phase = .NONE},
+		{kind = .T, phase = .CONNECTIVITY},
+		{kind = .T, phase = .CONNECTIVITY},
+		{kind = .V, phase = .GEOMETRY},
+		{kind = .V, phase = .GEOMETRY},
+		{kind = .V, phase = .GEOMETRY},
+	}
+	log := ebk.Trace_Log{events = events[:], mode = .COMPRESS, triangles = 1}
+
+	pb: Playback
+	reset_playback(&pb, log)
+	defer destroy_playback(&pb)
+
+	testing.expect_value(t, len(pb.phase_segments), 3)
+	if len(pb.phase_segments) != 3 {
+		return
+	}
+	testing.expect_value(t, pb.phase_segments[0].phase, ebk.Trace_Phase.NONE)
+	testing.expect_value(t, pb.phase_segments[0].count, 2)
+	testing.expect_value(t, pb.phase_segments[1].phase, ebk.Trace_Phase.CONNECTIVITY)
+	testing.expect_value(t, pb.phase_segments[1].count, 2)
+	testing.expect_value(t, pb.phase_segments[2].phase, ebk.Trace_Phase.GEOMETRY)
+	testing.expect_value(t, pb.phase_segments[2].count, 3)
 }
 
 @(test)

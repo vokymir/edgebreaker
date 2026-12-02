@@ -53,7 +53,7 @@ save_ct_to_obj :: proc(
 		fmt.sbprintln(&s, "f", t[0] + 1, t[1] + 1, t[2] + 1)
 	}
 
-	if _, err := os.write_string(f, strings.to_string(s)); err != os.ERROR_NONE {
+	if _, write_err := os.write_string(f, strings.to_string(s)); write_err != os.ERROR_NONE {
 		return
 	}
 
