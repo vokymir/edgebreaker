@@ -168,7 +168,6 @@ draw_menu :: proc(app: ^App) {
 	x := f32(8)
 	if rl.GuiButton({x, 6, 70, 28}, "Run") {
 		app.screen = .SETTINGS
-		refresh_browser(app)
 		return
 	}
 	x += 78
