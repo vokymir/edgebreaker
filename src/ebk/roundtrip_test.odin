@@ -4,6 +4,7 @@ import ct "../corner_table"
 import diag "../mesh_diagnose"
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:testing"
 
 @(test)
@@ -29,8 +30,32 @@ test_synthetic_roundtrip :: proc(t: ^testing.T) {
 		},
 	}
 
+	tmp_root, tmp_err := os.temp_dir(context.allocator)
+	if tmp_err != nil {
+		testing.expectf(t, false, "cannot locate temp directory: %v", tmp_err)
+		return
+	}
+	defer delete(tmp_root)
+	dir, dir_err := filepath.join({tmp_root, fmt.tprintf("ebk_test_%d", os.get_pid())}, context.allocator)
+	if dir_err != nil {
+		testing.expectf(t, false, "cannot build temp dir: %v", dir_err)
+		return
+	}
+	defer delete(dir)
+	defer os.remove_all(dir)
+	if err := os.make_directory_all(dir); err != nil && err != .Exist {
+		testing.expectf(t, false, "cannot create temp dir: %v", err)
+		return
+	}
+
 	for mesh in meshes {
-		path := fmt.tprintf("/tmp/opencode/ebk_%v_%v.obj", os.get_pid(), mesh.name)
+		name := fmt.tprintf("ebk_%v_%v.obj", os.get_pid(), mesh.name)
+		path, join_err := filepath.join({dir, name}, context.allocator)
+		if join_err != nil {
+			testing.expectf(t, false, "%v: cannot build fixture path: %v", mesh.name, join_err)
+			continue
+		}
+		defer delete(path)
 		defer os.remove(path)
 		if err := os.write_entire_file(path, mesh.obj); err != nil {
 			testing.expectf(t, false, "%v: cannot write fixture: %v", mesh.name, err)

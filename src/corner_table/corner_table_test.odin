@@ -2,6 +2,7 @@ package corner_table
 
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:slice"
 import "core:testing"
 
@@ -79,9 +80,33 @@ test_border_helpers :: proc(t: ^testing.T) {
 
 @(test)
 test_obj_load_save_roundtrip :: proc(t: ^testing.T) {
-	source := fmt.tprintf("/tmp/opencode/corner_table_%v.obj", os.get_pid())
-	output := fmt.tprintf("/tmp/opencode/corner_table_%v_out.obj", os.get_pid())
+	tmp_root, tmp_err := os.temp_dir(context.allocator)
+	if tmp_err != nil {
+		testing.expectf(t, false, "cannot locate temp directory: %v", tmp_err)
+		return
+	}
+	defer delete(tmp_root)
+
+	source, source_err := filepath.join(
+		{tmp_root, fmt.tprintf("corner_table_%v.obj", os.get_pid())},
+		context.allocator,
+	)
+	if source_err != nil {
+		testing.expectf(t, false, "cannot build source path: %v", source_err)
+		return
+	}
+	defer delete(source)
 	defer os.remove(source)
+
+	output, output_err := filepath.join(
+		{tmp_root, fmt.tprintf("corner_table_%v_out.obj", os.get_pid())},
+		context.allocator,
+	)
+	if output_err != nil {
+		testing.expectf(t, false, "cannot build output path: %v", output_err)
+		return
+	}
+	defer delete(output)
 	defer os.remove(output)
 
 	obj := "v 0 0 0\n" +
