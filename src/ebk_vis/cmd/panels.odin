@@ -343,7 +343,6 @@ draw_events_content :: proc(app: ^App, rect: rl.Rectangle) {
 
 draw_tables_content :: proc(app: ^App, rect: rl.Rectangle) {
 	pb := &app.playback_state
-	log := current_log(app)
 
 	buf: [512]u8
 	y := rect.y + 2
