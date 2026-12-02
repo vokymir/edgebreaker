@@ -10,9 +10,16 @@ import rl "vendor:raylib"
 
 TITLE_H :: 34
 EVENT_ROW_H :: LIST_ROW_H
+STACK_CELL_H :: 30
 PANEL_BG :: rl.Color{24, 30, 42, 245}
 TITLE_BG :: rl.Color{38, 48, 66, 255}
 BORDER_COLOR :: rl.Color{70, 86, 110, 255}
+ROW_TEXT_COLOR :: rl.Color{205, 215, 230, 255}
+CELL_BG :: rl.Color{248, 248, 245, 255}
+CELL_ACTIVE_BG :: rl.Color{250, 214, 236, 255}
+CELL_BORDER :: rl.Color{90, 96, 108, 255}
+CELL_TEXT :: rl.Color{28, 30, 34, 255}
+HISTORY_ACTIVE_BG :: rl.Color{255, 224, 96, 255}
 
 init_panel :: proc(p: ^Panel, title: string, x, y, width, height: f32) {
 	p^ = {
@@ -378,6 +385,106 @@ draw_alg_window_content :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectang
 		return
 	}
 
+	switch window.name {
+	case ebk.TABLE_SYMBOLS:
+		draw_symbol_history(app, rect)
+	case ebk.TABLE_STACK:
+		draw_stack_cells(app, window, table, rect)
+	case:
+		draw_table_rows(app, window, table, rect)
+	}
+}
+
+/*
+The symbol table is deliberately not a list of (index, value) rows. It is one
+CLERS history string, so the sequence reads like the algorithm does.
+*/
+draw_symbol_history :: proc(app: ^App, rect: rl.Rectangle) {
+	pb := &app.playback_state
+	buf: [96]u8
+	y := rect.y + 2
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "CLERS history   %d symbols", pb.symbol_len))
+	y += 26
+
+	content := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, 18)}
+	if pb.symbol_len == 0 {
+		gui_label({content.x + 4, content.y + 2, content.width - 8, 20}, "(no symbols yet)")
+		return
+	}
+
+	font := ui_font(app)
+	size := f32(UI_TEXT_SIZE)
+	line_h := size + 6
+	char_w := max(rl.MeasureTextEx(font, "C", size, 1).x, 1)
+	per_line := max(int(content.width / char_w), 1)
+	total_lines := (pb.symbol_len + per_line - 1) / per_line
+	visible_lines := max(int(content.height / line_h), 1)
+	first_line := max(total_lines - visible_lines, 0)
+
+	rl.BeginScissorMode(i32(content.x), i32(content.y), i32(content.width), i32(content.height))
+	defer rl.EndScissorMode()
+
+	row_text: [2]u8
+	for line in first_line ..< total_lines {
+		start := line * per_line
+		end := min(start + per_line, pb.symbol_len)
+		line_y := content.y + f32(line - first_line) * line_h
+		for i in start ..< end {
+			active := i == pb.symbol_len - 1
+			x := content.x + f32(i - start) * char_w
+			if active {
+				rl.DrawRectangleRec({x - 1, line_y - 2, char_w + 2, line_h}, HISTORY_ACTIVE_BG)
+			}
+			row_text[0] = pb.symbol_text[i]
+			row_text[1] = 0
+			color := CELL_TEXT if active else ROW_TEXT_COLOR
+			rl.DrawTextEx(font, to_cstr(row_text[:]), {x, line_y}, size, 1, color)
+		}
+	}
+}
+
+/*
+The stack is shown as vertical cells, newest cell first, matching the diagram
+where the active gate is at the top of a stack drawn on the right.
+*/
+draw_stack_cells :: proc(app: ^App, window: ^Alg_Window, table: ^vis.Alg_Table, rect: rl.Rectangle) {
+	buf: [96]u8
+	y := rect.y + 2
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "STACK   %d cells", len(table.values)))
+	y += 26
+
+	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, 20)}
+	if len(table.values) == 0 {
+		gui_label({list_rect.x + 4, list_rect.y + 2, list_rect.width - 8, 20}, "(empty)")
+		return
+	}
+
+	layout := list_layout(list_rect, len(table.values), STACK_CELL_H, &window.scroll, &window.scrolling)
+	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
+	defer rl.EndScissorMode()
+
+	font := ui_font(app)
+	cell_buf: [64]u8
+	idx_text: [32]u8
+	idx_cstr: [32]u8
+	for row in 0 ..< layout.visible {
+		index := len(table.values) - 1 - (layout.scroll + row)
+		if index < 0 {
+			break
+		}
+		cell := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * STACK_CELL_H, layout.rect.width, STACK_CELL_H - 3}
+		active := index == table.last_index
+		rl.DrawRectangleRec(cell, active ? CELL_ACTIVE_BG : CELL_BG)
+		rl.DrawRectangleLinesEx(cell, 1, CELL_BORDER)
+		_ = fmt.bprintf(cell_buf[:], "%d", table.values[index])
+		rl.DrawTextEx(font, to_cstr(cell_buf[:]), {cell.x + 10, cell.y + 4}, UI_TEXT_SIZE, 1, CELL_TEXT)
+		_ = fmt.bprintf(idx_text[:], "[%d]", index)
+		rl.DrawTextEx(font, cstr(buffer_string(idx_text[:]), idx_cstr[:]), {cell.x + cell.width - 54, cell.y + 5}, UI_SMALL_TEXT_SIZE, 1, rl.Color{110, 116, 126, 255})
+	}
+	draw_vscrollbar(layout, len(table.values))
+}
+
+draw_table_rows :: proc(app: ^App, window: ^Alg_Window, table: ^vis.Alg_Table, rect: rl.Rectangle) {
 	// Separate buffers: a formatted string may alias its buffer, so reusing one
 	// here would make the second label overwrite the first.
 	kind_buf: [64]u8
@@ -417,7 +524,7 @@ draw_alg_window_content :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectang
 			rl.DrawRectangleRec(row_rect, rl.Color{28, 35, 48, 255})
 		}
 		_ = fmt.bprintf(row_text[:], "%6d   %d", index, table.values[index])
-		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_TEXT_SIZE, 0, rl.Color{205, 215, 230, 255})
+		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_TEXT_SIZE, 0, ROW_TEXT_COLOR)
 	}
 	rl.EndScissorMode()
 	draw_vscrollbar(layout, len(table.values))
