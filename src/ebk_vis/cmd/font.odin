@@ -17,11 +17,18 @@ Ui_Font :: struct {
 }
 
 init_font :: proc(f: ^Ui_Font) {
-	// Latin-1 covers the accented characters that commonly appear in file
-	// paths; characters outside it still work as input, they just render as '?'.
-	codepoints: [224]rune
-	for i in 0 ..< len(codepoints) {
-		codepoints[i] = rune(32 + i)
+	// Printable ASCII plus Latin-1 covers the accented characters that commonly
+	// appear in file paths. The C1 control block (127..160) is skipped because
+	// the font has no glyphs there and Raylib warns about every miss.
+	codepoints: [190]rune
+	n := 0
+	for cp in 32 ..= 126 {
+		codepoints[n] = rune(cp)
+		n += 1
+	}
+	for cp in 161 ..= 255 {
+		codepoints[n] = rune(cp)
+		n += 1
 	}
 
 	f.font = rl.LoadFontFromMemory(
