@@ -3,6 +3,7 @@ package main
 import vis "../"
 import ct "../../corner_table"
 
+import "core:c"
 import "core:fmt"
 import "core:math"
 import "core:math/linalg"
@@ -12,14 +13,19 @@ import rlgl "vendor:raylib/rlgl"
 FOVY :: f32(45)
 // Leave a little room around the bounding sphere instead of touching the edge.
 FRAME_MARGIN :: f32(1.12)
+// Decompression replay starts from a small deterministic offset per vertex.
+DISPLAY_JITTER_FRACTION :: f32(0.08)
 
-FACE_COLOR :: rl.Color{64, 104, 168, 255}
-EDGE_COLOR :: rl.Color{170, 195, 225, 255}
-BACK_COLOR :: rl.Color{28, 36, 52, 255}
-HILITE_FACE :: rl.Color{255, 205, 64, 255}
-HILITE_EDGE :: rl.Color{255, 235, 120, 255}
-VERTEX_COLOR :: rl.Color{90, 235, 180, 255}
-CORNER_COLOR :: rl.Color{255, 120, 190, 255}
+FACE_COLOR :: rl.Color{220, 222, 226, 255}
+EDGE_COLOR :: rl.Color{145, 148, 155, 255}
+BOUNDARY_EDGE :: rl.Color{16, 16, 16, 255}
+BACK_COLOR :: rl.Color{247, 247, 243, 255}
+HILITE_FACE :: rl.Color{255, 216, 76, 255}
+MAGENTA_EDGE :: rl.Color{228, 20, 150, 255}
+VERTEX_COLOR :: rl.Color{16, 16, 16, 255}
+CORNER_COLOR :: rl.Color{228, 20, 150, 255}
+LABEL_TEXT :: rl.Color{12, 12, 14, 255}
+LABEL_BG :: rl.Color{255, 255, 255, 225}
 
 Camera_Mode :: enum u8 {
 	ORBIT,
@@ -165,11 +171,11 @@ viewport_aspect :: proc(app: ^App) -> f32 {
 	return f32(app.win_width) / max(f32(app.win_height), 1)
 }
 
-update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool) {
+update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool, mouse_ok := true) {
 	mouse := rl.GetMousePosition()
 	delta := rl.GetMouseDelta()
 	wheel := rl.GetMouseWheelMove()
-	if rl.CheckCollisionPointRec(mouse, viewport) {
+	if mouse_ok && rl.CheckCollisionPointRec(mouse, viewport) {
 		if c.mode == .ORBIT {
 			if rl.IsMouseButtonDown(.LEFT) {
 				// Grab-style orbit: the mesh follows the drag, so the camera
@@ -238,17 +244,40 @@ update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool) {
 	c.speed = clamp(c.speed, 0.05, 100)
 }
 
+Viewport_Overlays :: struct {
+	tri:   rl.Rectangle,
+	vert:  rl.Rectangle,
+	marks: rl.Rectangle,
+}
+
+viewport_overlay_rects :: proc(rect: rl.Rectangle) -> Viewport_Overlays {
+	gap := f32(6)
+	width := min(f32(98), max((rect.width - 36 - 2 * gap) / 3, 64))
+	x := rect.x + rect.width - width * 3 - 2 * gap - 12
+	y := rect.y + 8
+	return {
+		tri   = {x, y, width, 28},
+		vert  = {x + width + gap, y, width, 28},
+		marks = {x + 2 * (width + gap), y, width, 28},
+	}
+}
+
 draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 	r := current_result(app)
 	if r == nil {
 		rl.DrawRectangleRec(rect, BACK_COLOR)
 		text := "No mesh yet. Run compression and both decoders first."
 		text_buf: [128]u8
-		rl.DrawTextEx(ui_font(app), cstr(text, text_buf[:]), {rect.x + 14, rect.y + 14}, UI_TEXT_SIZE, 1, rl.WHITE)
+		rl.DrawTextEx(ui_font(app), cstr(text, text_buf[:]), {rect.x + 14, rect.y + 14}, UI_TEXT_SIZE, 1, LABEL_TEXT)
 		return
 	}
 
-	update_camera(&app.camera, rect, !app.path_edit && !app.output_edit && !app.event_focus)
+	overlays := viewport_overlay_rects(rect)
+	mouse := rl.GetMousePosition()
+	over_overlay := rl.CheckCollisionPointRec(mouse, overlays.tri) ||
+		rl.CheckCollisionPointRec(mouse, overlays.vert) ||
+		rl.CheckCollisionPointRec(mouse, overlays.marks)
+	update_camera(&app.camera, rect, !app.path_edit && !app.output_edit && !app.event_focus, !over_overlay)
 	rl.DrawRectangleRec(rect, BACK_COLOR)
 	rl.BeginScissorMode(i32(rect.x), i32(rect.y), i32(rect.width), i32(rect.height))
 	defer rl.EndScissorMode()
@@ -256,6 +285,7 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 	cam := camera3d(app.camera)
 	near, far := camera_clip_planes(app.camera)
 	aspect := max(rect.width, 1) / max(rect.height, 1)
+	pb := &app.playback_state
 
 	// Render into the floating viewport instead of the whole window. Raylib's
 	// BeginMode3D always uses the window aspect, so the projection is replaced
@@ -266,49 +296,53 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 	rl.BeginMode3D(cam)
 	rlgl.SetMatrixProjection(rl.MatrixPerspective(FOVY * math.RAD_PER_DEG, aspect, near, far))
 
+	jitter := max(app.camera.scene_radius, 0.001) * 2 * DISPLAY_JITTER_FRACTION
 	view_dist := max(linalg.length(camera_pos(app.camera) - app.camera.target), 0.1)
-	rl.DrawGrid(20, max(view_dist * 0.18, 0.25))
 
 	n_tri := len(r.mesh.c2v) / 3
 	for ti in 0 ..< n_tri {
-		if !vis.visible_triangle(&app.playback_state, ti) {
+		if !vis.visible_triangle(pb, ti) {
 			continue
 		}
-		a, b, c, ok := triangle_positions(&r.mesh, ti)
+		a, b, c, ok := triangle_positions(pb, &r.mesh, ti, jitter)
 		if !ok {
 			continue
 		}
 
-		current := ti == app.playback_state.current_triangle
+		current := ti == pb.current_triangle
 		face := FACE_COLOR
 		if app.op_colors {
-			if color, has := operation_color(vis.operation_symbol(&app.playback_state, ti)); has {
+			if color, has := operation_color(vis.operation_symbol(pb, ti)); has {
 				face = color
 			}
 		}
-		a2, b2, c2 := shrink_triangle(a, b, c, 0.96)
+		a2, b2, c2 := shrink_triangle(a, b, c, 0.965)
 		rl.DrawTriangle3D(a2, b2, c2, current ? HILITE_FACE : face)
-
-		edge := current ? HILITE_EDGE : EDGE_COLOR
-		rl.DrawLine3D(a, b, edge)
-		rl.DrawLine3D(b, c, edge)
-		rl.DrawLine3D(c, a, edge)
+		draw_triangle_edges(pb, &r.mesh, ti, jitter)
 	}
 
-	dot_radius := max(view_dist * 0.012, 0.015)
-	pb := &app.playback_state
+	draw_current_edge(pb, &r.mesh, pb.current_corner, view_dist, jitter)
+
+	dot_radius := max(view_dist * 0.009, 0.012)
 	if pb.current_vertex >= 0 && pb.current_vertex < len(r.mesh.pos) {
-		rl.DrawSphere(r.mesh.pos[pb.current_vertex], dot_radius, VERTEX_COLOR)
+		rl.DrawSphere(display_position(pb, &r.mesh, pb.current_vertex, jitter), dot_radius * 1.2, VERTEX_COLOR)
 	}
 	if pb.current_corner >= 0 && pb.current_corner < len(r.mesh.c2v) {
 		v := r.mesh.c2v[pb.current_corner]
 		if int(v) >= 0 && int(v) < len(r.mesh.pos) {
-			rl.DrawSphere(r.mesh.pos[v], dot_radius * 0.75, CORNER_COLOR)
+			rl.DrawSphere(display_position(pb, &r.mesh, int(v), jitter), dot_radius, CORNER_COLOR)
 		}
 	}
 
 	rl.EndMode3D()
 	rlgl.Viewport(0, 0, i32(rl.GetScreenWidth()), i32(rl.GetScreenHeight()))
+
+	// The overlays are drawn in 2D so dots, crosses and labels stay crisp at any
+	// zoom level. Projection still uses the same viewport-relative camera.
+	draw_vertex_marks(app, rect, cam, &r.mesh, jitter)
+	draw_triangle_ids(app, rect, cam, &r.mesh, jitter)
+	draw_vertex_ids(app, rect, cam, &r.mesh, jitter)
+
 	rlgl.SetClipPlanes(0.05, 4000.0)
 
 	info := fmt.tprintf(
@@ -320,12 +354,228 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 		pb.current_symbol == 0 ? '?' : rune(pb.current_symbol),
 	)
 	info_buf: [256]u8
-	rl.DrawTextEx(ui_font(app), cstr(info, info_buf[:]), {rect.x + 12, rect.y + 10}, UI_TEXT_SIZE, 1, rl.WHITE)
+	rl.DrawTextEx(ui_font(app), cstr(info, info_buf[:]), {rect.x + 12, rect.y + 10}, UI_TEXT_SIZE, 1, LABEL_TEXT)
+
+	_ = rl.GuiToggle(overlays.tri, "Tri IDs", &app.show_triangle_ids)
+	_ = rl.GuiToggle(overlays.vert, "Vert IDs", &app.show_vertex_ids)
+	_ = rl.GuiToggle(overlays.marks, "Marks", &app.show_vertex_marks)
+
 	hint := "orbit: drag | pan: right-drag | zoom: wheel | arrows: orbit | R: reset" if app.camera.mode == .ORBIT && !app.event_focus else
 		"events: up/down navigate | click viewport to release focus" if app.event_focus else
 		"fly: WASD/QE | look: drag | speed: wheel | Shift: fast | R: reset"
 	hint_buf: [256]u8
-	rl.DrawTextEx(ui_font(app), cstr(hint, hint_buf[:]), {rect.x + 12, rect.y + rect.height - 28}, UI_SMALL_TEXT_SIZE, 1, rl.Color{190, 200, 215, 255})
+	rl.DrawTextEx(ui_font(app), cstr(hint, hint_buf[:]), {rect.x + 12, rect.y + rect.height - 28}, UI_SMALL_TEXT_SIZE, 1, rl.Color{70, 74, 82, 255})
+}
+
+/*
+Draw the three edges of a triangle, marking mesh-boundary edges with a thicker
+black line so the outline of the surface reads immediately.
+*/
+draw_triangle_edges :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, ti: int, jitter: f32) {
+	for e in 0 ..< 3 {
+		c := ct.Corner(3 * ti + e)
+		if int(c) >= len(t.op) {
+			continue
+		}
+		a := display_position(pb, t, int(t.c2v[ct.next(c)]), jitter)
+		b := display_position(pb, t, int(t.c2v[ct.prev(c)]), jitter)
+		boundary := t.op[c] == ct.INVALID_CORNER
+		rlgl.SetLineWidth(boundary ? 2.5 : 1)
+		rl.DrawLine3D(a, b, boundary ? BOUNDARY_EDGE : EDGE_COLOR)
+	}
+	rlgl.SetLineWidth(1)
+}
+
+/*
+The gate edge is the current corner's opposite edge; the dashed magenta line is
+the neighbouring gate across it. Both are intentionally louder than the mesh.
+*/
+draw_current_edge :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, corner: int, view_dist: f32, jitter: f32) {
+	if corner < 0 || corner >= len(t.c2v) || corner >= len(t.op) {
+		return
+	}
+	c := ct.Corner(corner)
+	a := display_position(pb, t, int(t.c2v[ct.next(c)]), jitter)
+	b := display_position(pb, t, int(t.c2v[ct.prev(c)]), jitter)
+	rlgl.SetLineWidth(4)
+	rl.DrawLine3D(a, b, MAGENTA_EDGE)
+	rlgl.SetLineWidth(1)
+
+	o := t.op[c]
+	if o < 0 || int(o) >= len(t.c2v) {
+		return
+	}
+	oa := display_position(pb, t, int(t.c2v[ct.next(o)]), jitter)
+	ob := display_position(pb, t, int(t.c2v[ct.prev(o)]), jitter)
+	draw_dashed_line_3d(oa, ob, MAGENTA_EDGE, max(view_dist * 0.025, 0.01))
+}
+
+draw_dashed_line_3d :: proc(a, b: ct.Vec3, color: rl.Color, dash: f32) {
+	length := linalg.length(b - a)
+	if length <= 0.0001 {
+		return
+	}
+	step := max(dash, 0.0001)
+	for s := f32(0); s < length; s += step * 2 {
+		e := min(s + step, length)
+		rl.DrawLine3D(a + (b - a) * (s / length), a + (b - a) * (e / length), color)
+	}
+}
+
+project_to_viewport :: proc(rect: rl.Rectangle, cam: rl.Camera3D, p: ct.Vec3) -> (rl.Vector2, bool) {
+	// Points behind the camera project to mirrored coordinates, so reject them
+	// before accepting the screen-space result.
+	eye := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
+	forward := linalg.normalize(ct.Vec3{cam.target.x, cam.target.y, cam.target.z} - eye)
+	if linalg.dot(p - eye, forward) <= 0.001 {
+		return {}, false
+	}
+
+	screen := rl.GetWorldToScreenEx(p, cam, c.int(rect.width), c.int(rect.height))
+	screen.x += rect.x
+	screen.y += rect.y
+	inside := screen.x >= rect.x && screen.x <= rect.x + rect.width &&
+		screen.y >= rect.y && screen.y <= rect.y + rect.height
+	return screen, inside
+}
+
+draw_vertex_marks :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^ct.Corner_Table, jitter: f32) {
+	if !app.show_vertex_marks {
+		return
+	}
+	pb := &app.playback_state
+	for v in 0 ..< len(mesh.pos) {
+		screen, ok := project_to_viewport(rect, cam, display_position(pb, mesh, v, jitter))
+		if !ok {
+			continue
+		}
+		mark := 0
+		if v < len(pb.marks) {
+			mark = pb.marks[v]
+		}
+		if mark == 0 {
+			rl.DrawCircleV(screen, 2.6, VERTEX_COLOR)
+		} else {
+			color := VERTEX_COLOR if mark == 1 else MAGENTA_EDGE
+			rl.DrawLineEx({screen.x - 5, screen.y - 5}, {screen.x + 5, screen.y + 5}, 2, color)
+			rl.DrawLineEx({screen.x - 5, screen.y + 5}, {screen.x + 5, screen.y - 5}, 2, color)
+		}
+	}
+}
+
+draw_triangle_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^ct.Corner_Table, jitter: f32) {
+	if !app.show_triangle_ids {
+		return
+	}
+	pb := &app.playback_state
+	current := pb.current_triangle
+	if current < 0 || current >= len(mesh.c2v) / 3 {
+		return
+	}
+
+	indices: [4]int
+	count := 0
+	add_unique(indices[:], &count, current)
+	for e in 0 ..< 3 {
+		c := ct.Corner(3 * current + e)
+		if int(c) >= len(mesh.op) {
+			continue
+		}
+		o := mesh.op[c]
+		if o >= 0 {
+			add_unique(indices[:], &count, int(o) / 3)
+		}
+	}
+
+	label_buf: [32]u8
+	for ti in indices[:count] {
+		a, b, c, ok := triangle_positions(pb, mesh, ti, jitter)
+		if !ok {
+			continue
+		}
+		screen, visible := project_to_viewport(rect, cam, (a + b + c) / 3)
+		if !visible {
+			continue
+		}
+		_ = fmt.bprintf(label_buf[:], "T%d", ti)
+		draw_tag(app, screen, buffer_string(label_buf[:]))
+	}
+}
+
+draw_vertex_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^ct.Corner_Table, jitter: f32) {
+	if !app.show_vertex_ids {
+		return
+	}
+	pb := &app.playback_state
+	indices: [24]int
+	count := 0
+	if pb.current_vertex >= 0 {
+		add_unique(indices[:], &count, pb.current_vertex)
+	}
+	if pb.current_triangle >= 0 && pb.current_triangle < len(mesh.c2v) / 3 {
+		for e in 0 ..< 3 {
+			add_unique(indices[:], &count, int(mesh.c2v[3 * pb.current_triangle + e]))
+		}
+		for e in 0 ..< 3 {
+			c := ct.Corner(3 * pb.current_triangle + e)
+			if int(c) >= len(mesh.op) {
+				continue
+			}
+			o := mesh.op[c]
+			if o < 0 || int(o) >= len(mesh.c2v) {
+				continue
+			}
+			oti := int(o) / 3
+			for k in 0 ..< 3 {
+				add_unique(indices[:], &count, int(mesh.c2v[3 * oti + k]))
+			}
+		}
+	} else if pb.current_vertex >= 0 && pb.current_vertex < len(mesh.v2c) {
+		c := mesh.v2c[pb.current_vertex]
+		if c >= 0 && int(c) < len(mesh.c2v) {
+			add_unique(indices[:], &count, int(mesh.c2v[ct.next(c)]))
+			add_unique(indices[:], &count, int(mesh.c2v[ct.prev(c)]))
+		}
+	}
+
+	label_buf: [32]u8
+	for v in indices[:count] {
+		if v < 0 || v >= len(mesh.pos) {
+			continue
+		}
+		screen, visible := project_to_viewport(rect, cam, display_position(pb, mesh, v, jitter))
+		if !visible {
+			continue
+		}
+		_ = fmt.bprintf(label_buf[:], "V%d", v)
+		draw_tag(app, {screen.x + 7, screen.y - 16}, buffer_string(label_buf[:]))
+	}
+}
+
+add_unique :: proc(values: []int, count: ^int, value: int) {
+	if value < 0 {
+		return
+	}
+	for i in 0 ..< count^ {
+		if values[i] == value {
+			return
+		}
+	}
+	if count^ < len(values) {
+		values[count^] = value
+		count^ += 1
+	}
+}
+
+draw_tag :: proc(app: ^App, pos: rl.Vector2, text: string) {
+	font := ui_font(app)
+	size := f32(UI_SMALL_TEXT_SIZE)
+	text_buf: [64]u8
+	cs := cstr(text, text_buf[:])
+	measure := rl.MeasureTextEx(font, cs, size, 1)
+	rect := rl.Rectangle{pos.x - 2, pos.y - 1, measure.x + 4, measure.y + 2}
+	rl.DrawRectangleRec(rect, LABEL_BG)
+	rl.DrawTextEx(font, cs, pos, size, 1, LABEL_TEXT)
 }
 
 operation_color :: proc(symbol: u8) -> (rl.Color, bool) {
@@ -345,9 +595,17 @@ operation_color :: proc(symbol: u8) -> (rl.Color, bool) {
 	}
 }
 
-triangle_positions :: proc(t: ^ct.Corner_Table, ti: int) -> (a, b, c: ct.Vec3, ok: bool) {
+triangle_positions :: proc(
+	pb: ^vis.Playback,
+	t: ^ct.Corner_Table,
+	ti: int,
+	jitter: f32,
+) -> (
+	a, b, c: ct.Vec3,
+	ok: bool,
+) {
 	c0 := 3 * ti
-	if c0 + 2 >= len(t.c2v) {
+	if ti < 0 || c0 + 2 >= len(t.c2v) {
 		return
 	}
 	va, vb, vc := t.c2v[c0], t.c2v[c0 + 1], t.c2v[c0 + 2]
@@ -355,7 +613,53 @@ triangle_positions :: proc(t: ^ct.Corner_Table, ti: int) -> (a, b, c: ct.Vec3, o
 	   int(va) >= len(t.pos) || int(vb) >= len(t.pos) || int(vc) >= len(t.pos) {
 		return
 	}
-	return t.pos[va], t.pos[vb], t.pos[vc], true
+	return display_position(pb, t, int(va), jitter),
+		display_position(pb, t, int(vb), jitter),
+		display_position(pb, t, int(vc), jitter),
+		true
+}
+
+/*
+During decompression replay the final mesh already contains the decoded
+positions, so no second geometry store is needed. A vertex is drawn at its
+decoded position once its V event has been replayed; before that it keeps a
+deterministic offset derived from its index. This makes the geometry phase read
+as vertices snapping into place instead of the completed model appearing all at
+once.
+*/
+display_position :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, v: int, jitter: f32) -> ct.Vec3 {
+	if v < 0 || v >= len(t.pos) {
+		return {}
+	}
+	if pb == nil || pb.mode != .DECOMPRESS {
+		return t.pos[v]
+	}
+	if v < len(pb.vertex_done) && pb.vertex_done[v] {
+		return t.pos[v]
+	}
+	return t.pos[v] + jitter_offset(v, jitter)
+}
+
+jitter_offset :: proc(v: int, amount: f32) -> ct.Vec3 {
+	if amount <= 0 || v < 0 {
+		return {}
+	}
+	seed := u32(v) * 3 + 1
+	return {
+		jitter_noise(seed) * amount,
+		jitter_noise(seed + 1) * amount,
+		jitter_noise(seed + 2) * amount,
+	}
+}
+
+// Deterministic 32-bit hash -> [-1, 1]. No random state means seeking to the
+// same event always produces exactly the same starting geometry.
+jitter_noise :: proc(seed: u32) -> f32 {
+	x := seed
+	x = (x ~ (x >> 16)) * u32(0x7feb352d)
+	x = (x ~ (x >> 15)) * u32(0x846ca68b)
+	x = x ~ (x >> 16)
+	return f32(x & 0xffff) / 65535.0 * 2 - 1
 }
 
 shrink_triangle :: proc(a, b, c: ct.Vec3, k: f32) -> (ct.Vec3, ct.Vec3, ct.Vec3) {

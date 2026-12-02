@@ -73,6 +73,10 @@ App :: struct {
 	camera:     Camera,
 	op_colors:  bool,
 
+	show_triangle_ids: bool,
+	show_vertex_ids:   bool,
+	show_vertex_marks: bool,
+
 	status:     [STATUS_CAP]u8,
 	status_len: int,
 
@@ -126,6 +130,7 @@ init_app :: proc(app: ^App) {
 	app.event_cursor_seen = -1
 	app.result_index = -1
 	app.result_combo = -1
+	app.show_vertex_marks = true
 
 	cache, cache_err := os.user_cache_dir(context.allocator)
 	out_path := "ebk-vis-out"
