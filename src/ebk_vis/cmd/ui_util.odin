@@ -6,7 +6,6 @@ import "core:c"
 import rl "vendor:raylib"
 
 PATH_CAP :: 1024
-LIST_TEXT_CAP :: 32768
 STATUS_CAP :: 512
 COMBO_CAP :: 1024
 
