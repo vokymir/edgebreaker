@@ -68,10 +68,7 @@ App :: struct {
 	viewport:   Panel,
 	playback:   Panel,
 	events:     Panel,
-	tables:     Panel,
-	table_scroll:    c.int,
-	table_scrolling: bool,
-	alg_windows:     [dynamic]Alg_Window,
+	alg_windows: [dynamic]Alg_Window,
 	playback_state: vis.Playback,
 	camera:     Camera,
 	op_colors:  bool,
@@ -151,7 +148,6 @@ init_app :: proc(app: ^App) {
 	init_panel(&app.viewport, "Viewport", 16, MENU_H + 8, w * 0.56, h - MENU_H - 56)
 	init_panel(&app.playback, "Playback", w * 0.58, MENU_H + 8, w * 0.40, 158)
 	init_panel(&app.events, "Event log", app.playback.rect.x, app.playback.rect.y + 168, app.playback.rect.width, h * 0.42)
-	init_panel(&app.tables, "Replayed tables", app.playback.rect.x, app.events.rect.y + app.events.rect.height + 10, app.playback.rect.width, 220)
 
 	vis.init_playback(&app.playback_state)
 	init_camera(&app.camera)
@@ -276,7 +272,7 @@ select_result :: proc(app: ^App, index: int) {
 	vis.reset_playback(&app.playback_state, r.log)
 	app.event_scroll = 0
 	app.event_cursor_seen = -1
-	app.table_scroll = 0
+	open_curated_windows(app)
 	frame_camera(&app.camera, &r.mesh)
 	set_statusf(app, "Showing %s: %d events, %d issues.", r.label, len(r.log.events), len(r.log.issues))
 }

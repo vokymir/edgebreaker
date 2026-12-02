@@ -27,10 +27,29 @@ clamp_all_panels :: proc(app: ^App) {
 	clamp_panel(app, &app.viewport)
 	clamp_panel(app, &app.playback)
 	clamp_panel(app, &app.events)
-	clamp_panel(app, &app.tables)
 	for &window in app.alg_windows {
 		clamp_panel(app, &window.panel)
 	}
+}
+
+default_alg_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
+	vp := app.viewport.rect
+	pad := f32(12)
+	stack_w := f32(232)
+	left_w := clamp(vp.width - stack_w - 3 * pad, 260, 380)
+	switch name {
+	case ebk.TABLE_SYMBOLS:
+		return {vp.x + pad, vp.y + pad, left_w, 122}
+	case ebk.TABLE_STACK:
+		return {vp.x + vp.width - stack_w - pad, vp.y + pad, stack_w, 276}
+	case ebk.TABLE_TOPOLOGY, ebk.TABLE_GLUES, ebk.TABLE_HANDLE_S:
+		return {vp.x + pad, vp.y + 146, left_w, 186}
+	case ebk.TABLE_COMPONENTS:
+		return {vp.x + pad, vp.y + 344, left_w, 160}
+	case ebk.TABLE_HOLES:
+		return {vp.x + pad + left_w + pad, vp.y + 344, left_w, 160}
+	}
+	return {vp.x + pad, vp.y + pad, left_w, 220}
 }
 
 ensure_alg_window :: proc(app: ^App, name: string) -> ^Alg_Window {
@@ -44,18 +63,29 @@ ensure_alg_window :: proc(app: ^App, name: string) -> ^Alg_Window {
 	append(&app.alg_windows, Alg_Window{})
 	window := &app.alg_windows[index]
 	window.name = owned
-	x := 150 + f32((index % 6) * 26)
-	y := 120 + f32((index % 6) * 26)
-	init_panel(&window.panel, owned, x, y, 300, 220)
-	// Tables start closed; the manager panel is the entry point so a trace does
-	// not immediately bury the viewport under a dozen windows.
-	window.panel.open = false
+	rect := default_alg_window_rect(app, name)
+	init_panel(&window.panel, owned, rect.x, rect.y, rect.width, rect.height)
+	window.panel.open = vis.visible_table_name(app.playback_state.mode, name)
 	return window
 }
 
 sync_alg_windows :: proc(app: ^App) {
 	for &table in app.playback_state.tables {
-		_ = ensure_alg_window(app, table.name)
+		if vis.visible_table_name(app.playback_state.mode, table.name) {
+			_ = ensure_alg_window(app, table.name)
+		}
+	}
+}
+
+open_curated_windows :: proc(app: ^App) {
+	for &table in app.playback_state.tables {
+		if !vis.visible_table_name(app.playback_state.mode, table.name) {
+			continue
+		}
+		window := ensure_alg_window(app, table.name)
+		window.panel.open = true
+		window.panel.minimized = false
+		window.panel.rect.height = window.panel.full_h
 	}
 }
 
@@ -148,11 +178,10 @@ draw_vis :: proc(app: ^App) {
 	if draw_panel(app, &app.events, 280, 180) {
 		draw_events_content(app, panel_content(&app.events))
 	}
-	if draw_panel(app, &app.tables, 280, 180) {
-		draw_tables_content(app, panel_content(&app.tables))
-	}
 	for &window in app.alg_windows {
-		if !window.panel.open || vis.find_table(&app.playback_state, window.name) == nil {
+		if !window.panel.open ||
+		   vis.find_table(&app.playback_state, window.name) == nil ||
+		   !vis.visible_table_name(app.playback_state.mode, window.name) {
 			continue
 		}
 		if draw_panel(app, &window.panel, 240, 160) {
@@ -174,7 +203,10 @@ draw_menu :: proc(app: ^App) {
 	menu_toggle(app, "Viewport", &app.viewport, &x)
 	menu_toggle(app, "Playback", &app.playback, &x)
 	menu_toggle(app, "Events", &app.events, &x)
-	menu_toggle(app, "Tables", &app.tables, &x)
+	if rl.GuiButton({x, 6, 112, 28}, "Tables") {
+		open_curated_windows(app)
+	}
+	x += 120
 
 	button_buf: [160]u8
 	colors_text := "Op colors: off" if !app.op_colors else "Op colors: on"
@@ -338,72 +370,6 @@ draw_events_content :: proc(app: ^App, rect: rl.Rectangle) {
 	if app.event_focus {
 		rl.DrawRectangleLinesEx(list_rect, 1, rl.Color{96, 154, 236, 255})
 	}
-}
-
-draw_tables_content :: proc(app: ^App, rect: rl.Rectangle) {
-	pb := &app.playback_state
-
-	buf: [512]u8
-	y := rect.y + 2
-	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "mode %s   phase %s", ebk.trace_mode_name(pb.mode), ebk.trace_phase_name(pb.phase)))
-	y += 19
-	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "event: %s", string(pb.status[:pb.status_len])))
-	y += 19
-	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:],
-		"step %d   tri %d   vertex %d   symbol %c",
-		pb.current_step,
-		pb.current_triangle,
-		pb.current_vertex,
-		pb.current_symbol == 0 ? '?' : rune(pb.current_symbol),
-	))
-	y += 24
-
-	if len(pb.tables) > 0 {
-		if rl.GuiButton({rect.x, y, 76, 22}, "Show all") {
-			for &table in pb.tables {
-				window := ensure_alg_window(app, table.name)
-				window.panel.open = true
-			}
-		}
-		if rl.GuiButton({rect.x + 82, y, 76, 22}, "Hide all") {
-			for &table in pb.tables {
-				window := ensure_alg_window(app, table.name)
-				window.panel.open = false
-			}
-		}
-		y += 28
-	}
-
-	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, 24)}
-	if len(pb.tables) == 0 {
-		gui_label({list_rect.x + 4, list_rect.y + 2, list_rect.width - 8, 20}, "(no tables yet)")
-		return
-	}
-
-	layout := list_layout(list_rect, len(pb.tables), LIST_ROW_H, &app.table_scroll, &app.table_scrolling)
-	row_text: [PATH_CAP]u8
-	for row in 0 ..< layout.visible {
-		index := layout.scroll + row
-		if index >= len(pb.tables) {
-			break
-		}
-		table := &pb.tables[index]
-		window := ensure_alg_window(app, table.name)
-		row_rect := rl.Rectangle{list_rect.x, list_rect.y + f32(row) * LIST_ROW_H, layout.rect.width, LIST_ROW_H}
-		checked := window.panel.open
-		if rl.GuiCheckBox({row_rect.x, row_rect.y + 2, 20, 20}, "", &checked) {
-			window.panel.open = checked
-		} else if window.panel.open != checked {
-			window.panel.open = checked
-		}
-		_ = fmt.bprintf(row_text[:], "%s   %s   %d values",
-			table.name,
-			table.is_dynamic ? "dynamic" : "fixed",
-			len(table.values),
-		)
-		gui_label({row_rect.x + 28, row_rect.y + 2, row_rect.width - 32, 20}, buffer_string(row_text[:]))
-	}
-	draw_vscrollbar(layout, len(pb.tables))
 }
 
 draw_alg_window_content :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle) {

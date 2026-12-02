@@ -301,6 +301,23 @@ find_table :: proc(pb: ^Playback, name: string) -> ^Alg_Table {
 	return nil
 }
 
+/*
+The visualizer intentionally shows a small, mode-specific set of tables. Other
+trace tables still exist in `pb.tables` and remain available to code/tests; they
+are just not opened as windows.
+*/
+visible_table_name :: proc(mode: ebk.Trace_Mode, name: string) -> bool {
+	switch name {
+	case ebk.TABLE_SYMBOLS, ebk.TABLE_STACK, ebk.TABLE_COMPONENTS:
+		return true
+	case ebk.TABLE_TOPOLOGY:
+		return mode == .COMPRESS
+	case ebk.TABLE_GLUES, ebk.TABLE_HOLES, ebk.TABLE_HANDLE_S:
+		return mode == .DECOMPRESS
+	}
+	return false
+}
+
 ensure_table :: proc(pb: ^Playback, name: string, is_dynamic: bool) -> ^Alg_Table {
 	if table := find_table(pb, name); table != nil {
 		return table
