@@ -368,7 +368,9 @@ select_file :: proc(app: ^App, path: string) {
 		_ = copy_text(app.browser_path[:], dir)
 		refresh_browser(app)
 	}
-	set_statusf(app, "Selected %s", path)
+	// `path` may alias browser_path, which was just overwritten with its parent
+	// directory; report the cloned selection instead.
+	set_statusf(app, "Selected %s", app.selected_obj)
 }
 
 set_status :: proc(app: ^App, message: string) {
