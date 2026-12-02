@@ -316,7 +316,7 @@ draw_events_content :: proc(app: ^App, rect: rl.Rectangle) {
 
 	list_rect := layout.rect
 	rl.BeginScissorMode(i32(list_rect.x), i32(list_rect.y), i32(list_rect.width), i32(list_rect.height))
-	font := rl.GetFontDefault()
+	font := ui_font(app)
 	row_text: [768]u8
 	for row in 0 ..< layout.visible {
 		index := layout.scroll + row
@@ -437,7 +437,7 @@ draw_alg_window_content :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectang
 
 	layout := list_layout(list_rect, len(table.values), 20, &window.scroll, &window.scrolling)
 	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
-	font := rl.GetFontDefault()
+	font := ui_font(app)
 	row_text: [128]u8
 	for row in 0 ..< layout.visible {
 		index := layout.scroll + row

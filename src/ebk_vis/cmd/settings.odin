@@ -37,8 +37,11 @@ draw_browser :: proc(app: ^App, panel: rl.Rectangle) {
 	y := panel.y + 40
 	width := panel.width - 36
 
-	rl.GuiLabel({x, y, 90, 22}, "Directory")
-	path_rect := rl.Rectangle{x + 92, y, width - 92, 28}
+	rl.GuiLabel({x, y, 132, 22}, "Directory / OBJ path")
+	path_rect := rl.Rectangle{x + 138, y, width - 138, 28}
+	if app.path_edit {
+		_ = paste_clipboard(app.browser_path[:])
+	}
 	if rl.GuiTextBox(path_rect, to_cstr(app.browser_path[:]), c.int(len(app.browser_path) - 1), app.path_edit) {
 		app.path_edit = !app.path_edit
 	}
@@ -86,7 +89,7 @@ draw_browser :: proc(app: ^App, panel: rl.Rectangle) {
 		}
 
 		rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
-		font := rl.GetFontDefault()
+		font := ui_font(app)
 		row_text: [PATH_CAP]u8
 		for row in 0 ..< layout.visible {
 			index := layout.scroll + row
@@ -127,9 +130,15 @@ draw_run_panel :: proc(app: ^App, panel: rl.Rectangle) {
 	}
 	gui_label({x, y, width, 24}, selected)
 
-	y += 34
+	y += 32
+	draw_drop_zone(app, {x, y, width, 58})
+	y += 70
+
 	gui_label({x, y, 140, 22}, "Output directory")
 	output_rect := rl.Rectangle{x + 146, y, width - 146, 28}
+	if app.output_edit {
+		_ = paste_clipboard(app.output_dir[:])
+	}
 	if rl.GuiTextBox(output_rect, to_cstr(app.output_dir[:]), c.int(len(app.output_dir) - 1), app.output_edit) {
 		app.output_edit = !app.output_edit
 	}
@@ -180,7 +189,7 @@ draw_status :: proc(app: ^App, x, y, width: f32) {
 	if app.status_len == 0 {
 		return
 	}
-	rl.DrawTextEx(rl.GetFontDefault(), to_cstr(app.status[:]), {x, y}, 14, 1, rl.Color{190, 215, 235, 255})
+	rl.DrawTextEx(ui_font(app), to_cstr(app.status[:]), {x, y}, 14, 1, rl.Color{190, 215, 235, 255})
 }
 
 clear_browser_entries :: proc(app: ^App) {
@@ -245,6 +254,52 @@ refresh_browser :: proc(app: ^App) {
 	app.list_scroll = 0
 }
 
+draw_drop_zone :: proc(app: ^App, rect: rl.Rectangle) {
+	mouse := rl.GetMousePosition()
+	hover := rl.CheckCollisionPointRec(mouse, rect)
+	bg := rl.Color{34, 46, 64, 255} if !hover else rl.Color{46, 66, 92, 255}
+	border := rl.Color{86, 110, 142, 255} if !hover else rl.Color{110, 170, 240, 255}
+	rl.DrawRectangleRec(rect, bg)
+	rl.DrawRectangleLinesEx(rect, 1, border)
+
+	font := ui_font(app)
+	title_buf: [64]u8
+	hint_buf: [64]u8
+	title := cstr("Drop .obj here", title_buf[:])
+	hint := cstr("or paste a full path above", hint_buf[:])
+	title_size := f32(16)
+	hint_size := f32(13)
+	title_w := rl.MeasureTextEx(font, title, title_size, 0).x
+	hint_w := rl.MeasureTextEx(font, hint, hint_size, 0).x
+	rl.DrawTextEx(font, title, {rect.x + (rect.width - title_w) / 2, rect.y + 12}, title_size, 0, rl.WHITE)
+	rl.DrawTextEx(font, hint, {rect.x + (rect.width - hint_w) / 2, rect.y + 33}, hint_size, 0, rl.Color{170, 190, 215, 255})
+}
+
+// Raygui's text box consumes typed characters but not the clipboard, so paste
+// is handled explicitly for the two path fields.
+paste_clipboard :: proc(buf: []u8) -> bool {
+	ctrl := rl.IsKeyDown(.LEFT_CONTROL) || rl.IsKeyDown(.RIGHT_CONTROL) ||
+		rl.IsKeyDown(.LEFT_SUPER) || rl.IsKeyDown(.RIGHT_SUPER)
+	if !ctrl || !rl.IsKeyPressed(.V) {
+		return false
+	}
+	clip := rl.GetClipboardText()
+	if clip == nil {
+		return false
+	}
+	text, err := strings.clone_from_cstring(clip)
+	if err != nil {
+		return false
+	}
+	defer delete(text)
+	trimmed := strings.trim_space(text)
+	if trimmed == "" {
+		return false
+	}
+	_ = copy_text(buf, trimmed)
+	return true
+}
+
 commit_browser_path :: proc(app: ^App) {
 	path := buffer_string(app.browser_path[:])
 	if os.is_directory(path) {
@@ -252,11 +307,15 @@ commit_browser_path :: proc(app: ^App) {
 		refresh_browser(app)
 		return
 	}
-	if os.is_file(path) && vis.is_obj_path(path) {
-		select_file(app, path)
+	if os.is_file(path) {
+		if vis.is_obj_path(path) {
+			select_file(app, path)
+		} else {
+			set_statusf(app, "Not an .obj file: %s", path)
+		}
 		return
 	}
-	set_status(app, "Path is neither a directory nor an .obj file.")
+	set_statusf(app, "Path not found: %s", path)
 }
 
 open_browser_entry :: proc(app: ^App) {

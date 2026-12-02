@@ -174,7 +174,7 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 		rl.DrawRectangleRec(rect, BACK_COLOR)
 		text := "No mesh yet. Run compression and both decoders first."
 		text_buf: [128]u8
-		rl.DrawTextEx(rl.GetFontDefault(), cstr(text, text_buf[:]), {rect.x + 14, rect.y + 14}, 15, 1, rl.WHITE)
+		rl.DrawTextEx(ui_font(app), cstr(text, text_buf[:]), {rect.x + 14, rect.y + 14}, 15, 1, rl.WHITE)
 		return
 	}
 
@@ -237,12 +237,12 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 		pb.current_symbol == 0 ? '?' : rune(pb.current_symbol),
 	)
 	info_buf: [256]u8
-	rl.DrawTextEx(rl.GetFontDefault(), cstr(info, info_buf[:]), {rect.x + 12, rect.y + 10}, 15, 1, rl.WHITE)
+	rl.DrawTextEx(ui_font(app), cstr(info, info_buf[:]), {rect.x + 12, rect.y + 10}, 15, 1, rl.WHITE)
 	hint := "orbit: drag | pan: right-drag | zoom: wheel | arrows: orbit | R: reset" if app.camera.mode == .ORBIT && !app.event_focus else
 		"events: up/down navigate | click viewport to release focus" if app.event_focus else
 		"fly: WASD/QE | look: drag | speed: wheel | Shift: fast | R: reset"
 	hint_buf: [256]u8
-	rl.DrawTextEx(rl.GetFontDefault(), cstr(hint, hint_buf[:]), {rect.x + 12, rect.y + rect.height - 24}, 13, 1, rl.Color{190, 200, 215, 255})
+	rl.DrawTextEx(ui_font(app), cstr(hint, hint_buf[:]), {rect.x + 12, rect.y + rect.height - 24}, 13, 1, rl.Color{190, 200, 215, 255})
 }
 
 operation_color :: proc(symbol: u8) -> (rl.Color, bool) {

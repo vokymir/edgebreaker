@@ -92,6 +92,8 @@ App :: struct {
 
 	status:     [STATUS_CAP]u8,
 	status_len: int,
+
+	font: Ui_Font,
 }
 
 MENU_H :: 40
@@ -102,10 +104,12 @@ main :: proc() {
 	defer cleanup_app(&app)
 
 	rl.InitWindow(app.win_width, app.win_height, "Edgebreaker Visualizer")
+	defer rl.CloseWindow()
+	init_font(&app.font)
+	defer destroy_font(&app.font)
 	rl.SetWindowState(rl.ConfigFlags{.WINDOW_RESIZABLE})
 	rl.SetTargetFPS(60)
-	defer rl.CloseWindow()
-	apply_style()
+	apply_style(&app)
 
 	for !rl.WindowShouldClose() {
 		if rl.IsWindowResized() {
@@ -196,7 +200,8 @@ cleanup_app :: proc(app: ^App) {
 	vis.destroy_playback(&app.playback_state)
 }
 
-apply_style :: proc() {
+apply_style :: proc(app: ^App) {
+	rl.GuiSetFont(ui_font(app))
 	rl.GuiSetStyle(.DEFAULT, c.int(rl.GuiDefaultProperty.TEXT_SIZE), 15)
 	rl.GuiSetStyle(.LISTVIEW, c.int(rl.GuiListViewProperty.LIST_ITEMS_HEIGHT), LIST_ROW_H)
 }
@@ -254,11 +259,22 @@ handle_dropped_files :: proc(app: ^App) {
 	if int(files.count) == 0 || files.paths == nil {
 		return
 	}
-	path, err := strings.clone_from_cstring(files.paths[0])
-	if err == nil {
-		select_file(app, path)
+	for i in 0 ..< int(files.count) {
+		path, err := strings.clone_from_cstring(files.paths[i])
+		if err != nil {
+			continue
+		}
+		if vis.is_obj_path(path) && os.is_file(path) {
+			select_file(app, path)
+			if int(files.count) > 1 {
+				set_statusf(app, "Selected %s (first .obj of %d dropped files).", path, files.count)
+			}
+			delete(path)
+			return
+		}
 		delete(path)
 	}
+	set_status(app, "Dropped item is not an existing .obj file.")
 }
 
 current_result :: proc(app: ^App) -> ^vis.Result {
@@ -337,7 +353,11 @@ build_result_text :: proc(app: ^App) {
 
 select_file :: proc(app: ^App, path: string) {
 	if !vis.is_obj_path(path) {
-		set_status(app, "Only .obj files can be visualized.")
+		set_statusf(app, "Not an .obj file: %s", path)
+		return
+	}
+	if !os.is_file(path) {
+		set_statusf(app, "OBJ file not found: %s", path)
 		return
 	}
 	if app.selected_obj != "" {
