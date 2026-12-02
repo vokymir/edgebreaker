@@ -65,6 +65,7 @@ App :: struct {
 	results_live:  bool,
 	has_results:   bool,
 	result_index:  int,
+	result_combo:  c.int,
 	result_text:   [COMBO_CAP]u8,
 	result_text_len: int,
 
@@ -125,6 +126,7 @@ init_app :: proc(app: ^App) {
 	app.list_active = -1
 	app.event_active = -1
 	app.result_index = -1
+	app.result_combo = -1
 
 	home, home_err := os.user_home_dir(context.allocator)
 	home_path := home
@@ -253,6 +255,7 @@ select_result :: proc(app: ^App, index: int) {
 		return
 	}
 	app.result_index = index
+	app.result_combo = c.int(index)
 	r := &app.results.results[index]
 	vis.reset_playback(&app.playback_state, r.log)
 	frame_camera(&app.camera, &r.mesh)
@@ -273,13 +276,7 @@ run_all :: proc(app: ^App) {
 	app.has_results = len(app.results.results) > 0
 	build_result_text(app)
 
-	chosen := -1
-	for r, i in app.results.results {
-		if r.ok && len(r.log.events) > 0 {
-			chosen = i
-			break
-		}
-	}
+	chosen := vis.default_result_index(app.results)
 	if chosen < 0 {
 		message := app.results.error_message
 		if message == "" {

@@ -157,10 +157,13 @@ draw_menu :: proc(app: ^App) {
 
 	if len(app.results.results) > 0 {
 		rl.GuiLabel({w - 330, 10, 70, 20}, "Trace:")
-		active := c.int(max(app.result_index, 0))
-		chosen := rl.GuiComboBox({w - 258, 6, 250, 28}, to_cstr(app.result_text[:]), &active)
-		if chosen >= 0 && int(chosen) != app.result_index {
-			select_result(app, int(chosen))
+		// Keep the combo's own active index; reconstructing it each frame makes
+		// the selection snap back while the dropdown is open.
+		_ = rl.GuiComboBox({w - 258, 6, 250, 28}, to_cstr(app.result_text[:]), &app.result_combo)
+		if app.result_combo >= 0 &&
+		   int(app.result_combo) < len(app.results.results) &&
+		   int(app.result_combo) != app.result_index {
+			select_result(app, int(app.result_combo))
 		}
 	}
 }

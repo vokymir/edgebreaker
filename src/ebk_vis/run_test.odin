@@ -49,6 +49,25 @@ test_run_builds_replayable_results :: proc(t: ^testing.T) {
 	testing.expectf(t, results.results[0].log.mode == .COMPRESS, "compression trace has wrong mode")
 	testing.expectf(t, results.results[1].log.decoder == "WRAP_AND_ZIP", "wrap-and-zip trace has wrong decoder")
 	testing.expectf(t, results.results[2].log.decoder == "SPIRALE_REVERSI", "spirale-reversi trace has wrong decoder")
+	testing.expectf(t, default_result_index(results) == 1, "default result should be a decoder")
+}
+
+@(test)
+test_default_result_falls_back_to_compression :: proc(t: ^testing.T) {
+	results: Results
+	results.results = make([dynamic]Result, 3)
+	defer delete(results.results)
+
+	results.results[0] = {kind = .COMPRESS, ok = true}
+	results.results[1] = {kind = .WRAP_AND_ZIP, ok = false}
+	results.results[2] = {kind = .SPIRALE_REVERSI, ok = true}
+
+	testing.expect_value(t, default_result_index(results), 2)
+	results.results[1].ok = true
+	testing.expect_value(t, default_result_index(results), 1)
+	results.results[1].ok = false
+	results.results[2].ok = false
+	testing.expect_value(t, default_result_index(results), 0)
 }
 
 @(test)

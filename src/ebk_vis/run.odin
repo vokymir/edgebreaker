@@ -45,6 +45,21 @@ Result :: struct {
 	ok:            bool,
 }
 
+// Decoder traces are the useful default: they show how the mesh is rebuilt.
+default_result_index :: proc(results: Results) -> int {
+	for r, i in results.results {
+		if r.ok && r.kind != .COMPRESS {
+			return i
+		}
+	}
+	for r, i in results.results {
+		if r.ok {
+			return i
+		}
+	}
+	return -1
+}
+
 Results :: struct {
 	results:       [dynamic]Result,
 	source_path:   string,
