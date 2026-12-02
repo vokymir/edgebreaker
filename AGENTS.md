@@ -16,8 +16,11 @@ Run from the repository root. Windows uses the Odin installation on `PATH`.
 ```sh
 odin build src/ebk_vis/cmd -define:TRACE=true -strict-style -vet
 odin test src/ebk_vis -define:TRACE=true -strict-style -vet
-odin test src/ebk -define:TRACE=true -strict-style -vet
+(cd src/ebk && odin test . -define:TRACE=true -strict-style -vet)
 ```
+
+`src/ebk` round-trip tests load assets with paths relative to the package directory,
+so run them from `src/ebk`, not the repository root.
 
 The visualizer requires a `TRACE=true` build. Do not add trace calls that run in
 normal release builds.

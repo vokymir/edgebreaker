@@ -9,8 +9,21 @@ import "core:testing"
 
 @(test)
 test_run_builds_replayable_results :: proc(t: ^testing.T) {
-	dir := fmt.tprintf("/tmp/opencode/ebk_vis_test_%d", os.get_pid())
+	tmp_root, tmp_err := os.temp_dir(context.allocator)
+	if tmp_err != nil {
+		testing.expectf(t, false, "cannot locate temp directory: %v", tmp_err)
+		return
+	}
+	defer delete(tmp_root)
+
+	dir, dir_err := filepath.join({tmp_root, fmt.tprintf("ebk_vis_test_%d", os.get_pid())}, context.allocator)
+	if dir_err != nil {
+		testing.expectf(t, false, "cannot build temp dir: %v", dir_err)
+		return
+	}
+	defer delete(dir)
 	defer os.remove_all(dir)
+
 	if err := os.make_directory_all(dir); err != nil && err != .Exist {
 		testing.expectf(t, false, "cannot create temp dir: %v", err)
 		return
