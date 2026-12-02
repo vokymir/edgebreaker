@@ -415,14 +415,17 @@ draw_alg_window_content :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectang
 		return
 	}
 
-	buf: [256]u8
+	// Separate buffers: a formatted string may alias its buffer, so reusing one
+	// here would make the second label overwrite the first.
+	kind_buf: [64]u8
+	last_buf: [64]u8
 	y := rect.y + 2
 	kind := table.is_dynamic ? "dynamic" : "fixed"
 	last := ""
 	if table.last_index >= 0 {
-		last = fmt.bprintf(buf[:], "last [%d] = %d", table.last_index, table.last_value)
+		last = fmt.bprintf(last_buf[:], "last [%d] = %d", table.last_index, table.last_value)
 	}
-	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "%s   %d values", kind, len(table.values)))
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(kind_buf[:], "%s   %d values", kind, len(table.values)))
 	y += 19
 	if last != "" {
 		gui_label({rect.x, y, rect.width, 20}, last)

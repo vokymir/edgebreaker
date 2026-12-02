@@ -203,12 +203,17 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 			tri := int(ev.b / 3)
 			set_at(&pb.tri_of_step, ev.a, tri, -1)
 			set_at(&pb.step_of_tri, tri, ev.a, -1)
+			// SET TABLE TRI_STEP is 1-based; mirror it for traces that only emit
+			// the semantic event.
+			update_named_table(pb, ebk.TABLE_TRI_STEP, tri, ev.a + 1)
+			update_named_table(pb, ebk.TABLE_TRI_DONE, tri, 1)
 		}
 
 	case .T:
 		pb.current_step = ev.a
 		pb.current_symbol = ev.symbol
 		set_at(&pb.symbols, ev.a, ev.symbol, '?')
+		update_named_table(pb, ebk.TABLE_SYMBOLS, ev.a, int(ev.symbol))
 		pb.current_triangle = -1
 		if ev.a >= 0 && ev.a < len(pb.tri_of_step) {
 			pb.current_triangle = pb.tri_of_step[ev.a]
@@ -223,16 +228,16 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		pb.current_vertex = ev.a
 		resize_filled(&pb.vid, ev.a + 1, -1)
 		set_at(&pb.vertex_done, ev.a, true, false)
+		update_named_table(pb, ebk.TABLE_VERTEX_DONE, ev.a, 1)
 
 	case .MARK:
 		mark := mark_value(ev.text)
 		set_at(&pb.marks, ev.a, mark, 0)
-		set_named_table(pb, ebk.TABLE_VERTEX_MARKS, ev.a, mark)
+		update_named_table(pb, ebk.TABLE_VERTEX_MARKS, ev.a, mark)
 		pb.current_vertex = ev.a
 
 	case .VID:
 		set_at(&pb.vid, ev.a, ev.b, -1)
-		set_named_table(pb, "VID", ev.a, ev.b)
 
 	case .SET_TABLE:
 		set_named_table(pb, ev.text, ev.a, ev.b)
@@ -251,18 +256,23 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 
 	case .GLUE:
 		set_at(&pb.glues, ev.a, ev.b, -1)
-		set_named_table(pb, ebk.TABLE_GLUES, ev.a, ev.b)
+		update_named_table(pb, ebk.TABLE_GLUES, ev.a, ev.b)
 		pb.current_corner = ev.a
 
 	case .ZIP:
 		set_at(&pb.zips, ev.a, ev.c, -1)
-		set_named_table(pb, "ZIPS", ev.a, ev.c)
 		pb.current_corner = ev.a
 
 	case .HOLE:
 		set_at(&pb.holes, ev.a, ev.b, 0)
-		set_named_table(pb, ebk.TABLE_HOLES, ev.a, ev.b)
+		update_named_table(pb, ebk.TABLE_HOLES, ev.a, ev.b)
 		pb.current_corner = ev.a
+
+	case .COMPONENT:
+		update_named_table(pb, ebk.TABLE_COMPONENTS, ev.a, ev.b)
+
+	case .TOPOLOGY:
+		update_named_table(pb, ebk.TABLE_TOPOLOGY, ev.a, ev.b)
 
 	case .GATE:
 		pb.current_corner = ev.b
@@ -272,7 +282,7 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		pb.finished = true
 		pb.playing = false
 
-	case .HEADER, .SOURCE, .CODEC, .TRIANGLES, .COMPONENTS, .COMPONENT, .TOPOLOGY, .NOTE:
+	case .HEADER, .SOURCE, .CODEC, .TRIANGLES, .COMPONENTS, .NOTE:
 		// Kept in the raw log and table views; no extra state to replay.
 
 	case:
@@ -301,6 +311,19 @@ ensure_table :: proc(pb: ^Playback, name: string, is_dynamic: bool) -> ^Alg_Tabl
 
 set_named_table :: proc(pb: ^Playback, name: string, index, value: int) {
 	table := ensure_table(pb, name, true)
+	set_at(&table.values, index, value, -1)
+	table.last_index = index
+	table.last_value = value
+}
+
+// Semantic events only update tables the trace declared. That keeps the table
+// manager faithful to DEF TABLE while still filling tables whose values are
+// implied by T/TRI/V/... events instead of explicit SET TABLE lines.
+update_named_table :: proc(pb: ^Playback, name: string, index, value: int) {
+	table := find_table(pb, name)
+	if table == nil {
+		return
+	}
 	set_at(&table.values, index, value, -1)
 	table.last_index = index
 	table.last_value = value

@@ -112,6 +112,57 @@ test_generic_tables_follow_trace_events :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_semantic_events_update_declared_tables :: proc(t: ^testing.T) {
+	events := [?]ebk.Trace_Event {
+		{kind = .DEF_TABLE, text = "SYMBOLS", extra = "N", a = 1},
+		{kind = .DEF_TABLE, text = "TRI_STEP", extra = "N", a = 1},
+		{kind = .DEF_TABLE, text = "TRI_DONE", extra = "N", a = 1},
+		{kind = .DEF_TABLE, text = "VERTEX_DONE", extra = "N", a = 3},
+		{kind = .DEF_TABLE, text = "VERTEX_MARKS", extra = "N", a = 3},
+		{kind = .DEF_TABLE, text = "COMPONENTS", extra = "DYN"},
+		{kind = .DEF_TABLE, text = "TOPOLOGY", extra = "DYN"},
+		{kind = .TRI, a = 0, b = 0},
+		{kind = .T, a = 0, symbol = 'C'},
+		{kind = .V, a = 2},
+		{kind = .MARK, a = 1, text = "HOLE"},
+		{kind = .COMPONENT, a = 0, b = 2},
+		{kind = .TOPOLOGY, a = 0, b = 1},
+		{kind = .VID, a = 0, b = 5},
+		{kind = .ZIP, a = 0, b = 1, c = 2},
+	}
+	log := ebk.Trace_Log{events = events[:], triangles = 1}
+
+	pb: Playback
+	seek_playback(&pb, log, len(events) - 1)
+	defer destroy_playback(&pb)
+
+	testing.expect_value(t, len(pb.tables), 7)
+	if symbols := find_table(&pb, "SYMBOLS"); testing.expectf(t, symbols != nil, "SYMBOLS table is missing") {
+		testing.expect_value(t, symbols.values[0], int('C'))
+	}
+	if steps := find_table(&pb, "TRI_STEP"); testing.expectf(t, steps != nil, "TRI_STEP table is missing") {
+		testing.expect_value(t, steps.values[0], 1)
+	}
+	if done := find_table(&pb, "TRI_DONE"); testing.expectf(t, done != nil, "TRI_DONE table is missing") {
+		testing.expect_value(t, done.values[0], 1)
+	}
+	if done := find_table(&pb, "VERTEX_DONE"); testing.expectf(t, done != nil, "VERTEX_DONE table is missing") {
+		testing.expect_value(t, done.values[2], 1)
+	}
+	if marks := find_table(&pb, "VERTEX_MARKS"); testing.expectf(t, marks != nil, "VERTEX_MARKS table is missing") {
+		testing.expect_value(t, marks.values[1], 2)
+	}
+	if comps := find_table(&pb, "COMPONENTS"); testing.expectf(t, comps != nil, "COMPONENTS table is missing") {
+		testing.expect_value(t, comps.values[0], 2)
+	}
+	if topology := find_table(&pb, "TOPOLOGY"); testing.expectf(t, topology != nil, "TOPOLOGY table is missing") {
+		testing.expect_value(t, topology.values[0], 1)
+	}
+	testing.expectf(t, find_table(&pb, "VID") == nil, "VID semantic event created an undeclared table")
+	testing.expectf(t, find_table(&pb, "ZIPS") == nil, "ZIP semantic event created an undeclared table")
+}
+
+@(test)
 test_operation_color_waits_for_event :: proc(t: ^testing.T) {
 	events := [?]ebk.Trace_Event {
 		{kind = .MODE, text = "COMPRESS"},
