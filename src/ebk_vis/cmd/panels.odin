@@ -20,6 +20,9 @@ CELL_ACTIVE_BG :: rl.Color{250, 214, 236, 255}
 CELL_BORDER :: rl.Color{90, 96, 108, 255}
 CELL_TEXT :: rl.Color{28, 30, 34, 255}
 HISTORY_ACTIVE_BG :: rl.Color{255, 224, 96, 255}
+PHASE_INIT_COLOR :: rl.Color{120, 132, 150, 255}
+PHASE_CONNECTIVITY_COLOR :: rl.Color{226, 154, 60, 255}
+PHASE_GEOMETRY_COLOR :: rl.Color{78, 176, 118, 255}
 
 init_panel :: proc(p: ^Panel, title: string, x, y, width, height: f32) {
 	p^ = {
@@ -179,10 +182,10 @@ draw_vis :: proc(app: ^App) {
 	if draw_panel(app, &app.viewport, 320, 200) {
 		draw_viewport_content(app, panel_content(&app.viewport))
 	}
-	if draw_panel(app, &app.playback, 280, 148) {
+	if draw_panel(app, &app.playback, 280, 164) {
 		draw_playback_content(app, panel_content(&app.playback))
 	}
-	if draw_panel(app, &app.events, 280, 180) {
+	if app.dev_mode && draw_panel(app, &app.events, 280, 180) {
 		draw_events_content(app, panel_content(&app.events))
 	}
 	for &window in app.alg_windows {
@@ -209,7 +212,9 @@ draw_menu :: proc(app: ^App) {
 	x += 78
 	menu_toggle(app, "Viewport", &app.viewport, &x)
 	menu_toggle(app, "Playback", &app.playback, &x)
-	menu_toggle(app, "Events", &app.events, &x)
+	if app.dev_mode {
+		menu_toggle(app, "Events", &app.events, &x)
+	}
 	if rl.GuiButton({x, 6, 112, 28}, "Tables") {
 		open_curated_windows(app)
 	}
@@ -294,6 +299,9 @@ draw_playback_content :: proc(app: ^App, rect: rl.Rectangle) {
 	}
 
 	y += 36
+	draw_phase_timeline(app, pb, {rect.x + 8, y, rect.width - 16, 20}, len(log.events))
+	y += 24
+
 	progress := f32(pb.cursor + 1)
 	progress_buf: [64]u8
 	if rl.GuiSlider(
@@ -314,6 +322,66 @@ draw_playback_content :: proc(app: ^App, rect: rl.Rectangle) {
 	if rl.GuiSliderBar({rect.x + 8, y, rect.width - 16, 18}, "slow", cstr(fmt.tprintf("x%g", speed), speed_buf[:]), &speed, 1, 60) != 0 {
 		pb.speed = clamp(speed, 1, 60)
 	}
+}
+
+/*
+Phase bar: setup/connectivity/geometry as one contiguous strip. Segment widths
+follow event counts, and the current cursor gets a bright marker so scrubbing
+stays readable without the developer event log.
+*/
+draw_phase_timeline :: proc(app: ^App, pb: ^vis.Playback, rect: rl.Rectangle, total: int) {
+	if total <= 0 || rect.width <= 0 || rect.height <= 0 {
+		return
+	}
+	rl.DrawRectangleRec(rect, PHASE_INIT_COLOR)
+	font := ui_font(app)
+	text_buf: [32]u8
+	for segment in pb.phase_segments {
+		if segment.count <= 0 {
+			continue
+		}
+		x := rect.x + rect.width * f32(segment.start) / f32(total)
+		w := rect.width * f32(segment.count) / f32(total)
+		color := phase_color(segment.phase)
+		rl.DrawRectangleRec({x, rect.y, max(w, 1), rect.height}, color)
+
+		label := phase_name(segment.phase)
+		label_cstr := cstr(label, text_buf[:])
+		label_w := rl.MeasureTextEx(font, label_cstr, UI_SMALL_TEXT_SIZE, 0).x
+		if w > label_w + 8 {
+			text_x := x + (w - label_w) / 2
+			rl.DrawTextEx(font, label_cstr, {text_x, rect.y + 1}, UI_SMALL_TEXT_SIZE, 0, rl.WHITE)
+		}
+	}
+	rl.DrawRectangleLinesEx(rect, 1, BORDER_COLOR)
+	if pb.cursor >= 0 {
+		cursor_x := rect.x + rect.width * f32(min(pb.cursor + 1, total)) / f32(total)
+		rl.DrawRectangleRec({cursor_x - 1, rect.y - 2, 2, rect.height + 4}, rl.Color{255, 255, 255, 255})
+	}
+}
+
+phase_color :: proc(phase: ebk.Trace_Phase) -> rl.Color {
+	switch phase {
+	case .CONNECTIVITY:
+		return PHASE_CONNECTIVITY_COLOR
+	case .GEOMETRY:
+		return PHASE_GEOMETRY_COLOR
+	case .NONE:
+		return PHASE_INIT_COLOR
+	}
+	return PHASE_INIT_COLOR
+}
+
+phase_name :: proc(phase: ebk.Trace_Phase) -> string {
+	switch phase {
+	case .CONNECTIVITY:
+		return "connectivity"
+	case .GEOMETRY:
+		return "geometry"
+	case .NONE:
+		return "initial"
+	}
+	return "initial"
 }
 
 draw_events_content :: proc(app: ^App, rect: rl.Rectangle) {

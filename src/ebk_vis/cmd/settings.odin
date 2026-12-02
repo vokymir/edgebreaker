@@ -80,6 +80,12 @@ draw_run_panel :: proc(app: ^App, panel: rl.Rectangle) {
 	}
 	y += 46
 
+	_ = rl.GuiCheckBox({x, y, width, 24}, "Developer mode (event log, F1)", &app.dev_mode)
+	if !app.dev_mode {
+		app.event_focus = false
+	}
+	y += 32
+
 	if rl.GuiButton({x, y, width, 40}, "Run compression + both decoders") {
 		run_all(app)
 		return

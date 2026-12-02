@@ -56,6 +56,7 @@ App :: struct {
 	event_cursor_seen: int,
 	event_focus:       bool,
 	event_scrolling:   bool,
+	dev_mode:          bool,
 
 	results:       vis.Results,
 	results_live:  bool,
@@ -181,6 +182,12 @@ handle_global_keys :: proc(app: ^App) {
 		app.screen = .SETTINGS
 		return
 	}
+	if rl.IsKeyPressed(.F1) {
+		app.dev_mode = !app.dev_mode
+		if !app.dev_mode {
+			app.event_focus = false
+		}
+	}
 	if app.path_edit || app.output_edit {
 		return
 	}
@@ -191,7 +198,7 @@ handle_global_keys :: proc(app: ^App) {
 	if app.screen != .VIS || !app.has_results {
 		return
 	}
-	if !app.events.open || app.events.minimized {
+	if !app.dev_mode || !app.events.open || app.events.minimized {
 		app.event_focus = false
 	}
 	if app.event_focus {

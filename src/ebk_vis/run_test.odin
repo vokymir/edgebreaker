@@ -80,6 +80,35 @@ test_run_builds_replayable_results :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_phase_segments_group_contiguous_events :: proc(t: ^testing.T) {
+	events := [?]ebk.Trace_Event {
+		{kind = .MODE, phase = .NONE},
+		{kind = .PHASE, phase = .NONE},
+		{kind = .T, phase = .CONNECTIVITY},
+		{kind = .T, phase = .CONNECTIVITY},
+		{kind = .V, phase = .GEOMETRY},
+		{kind = .V, phase = .GEOMETRY},
+		{kind = .V, phase = .GEOMETRY},
+	}
+	log := ebk.Trace_Log{events = events[:], mode = .COMPRESS, triangles = 1}
+
+	pb: Playback
+	reset_playback(&pb, log)
+	defer destroy_playback(&pb)
+
+	testing.expect_value(t, len(pb.phase_segments), 3)
+	if len(pb.phase_segments) != 3 {
+		return
+	}
+	testing.expect_value(t, pb.phase_segments[0].phase, ebk.Trace_Phase.NONE)
+	testing.expect_value(t, pb.phase_segments[0].count, 2)
+	testing.expect_value(t, pb.phase_segments[1].phase, ebk.Trace_Phase.CONNECTIVITY)
+	testing.expect_value(t, pb.phase_segments[1].count, 2)
+	testing.expect_value(t, pb.phase_segments[2].phase, ebk.Trace_Phase.GEOMETRY)
+	testing.expect_value(t, pb.phase_segments[2].count, 3)
+}
+
+@(test)
 test_default_result_falls_back_to_compression :: proc(t: ^testing.T) {
 	results: Results
 	results.results = make([dynamic]Result, 3)
