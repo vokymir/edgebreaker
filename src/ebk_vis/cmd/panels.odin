@@ -220,7 +220,7 @@ draw_menu :: proc(app: ^App) {
 	}
 	x += 144
 	if rl.GuiButton({x, 6, 52, 28}, "Fit") {
-		frame_camera(&app.camera, current_result_mesh(app))
+		frame_camera(&app.camera, current_result_mesh(app), viewport_aspect(app))
 	}
 
 	if len(app.results.results) > 0 {

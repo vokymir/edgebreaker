@@ -181,7 +181,7 @@ handle_global_keys :: proc(app: ^App) {
 	}
 
 	if app.screen == .VIS && rl.IsKeyPressed(.R) {
-		frame_camera(&app.camera, current_result_mesh(app))
+		frame_camera(&app.camera, current_result_mesh(app), viewport_aspect(app))
 	}
 	if app.screen != .VIS || !app.has_results {
 		return
@@ -273,7 +273,7 @@ select_result :: proc(app: ^App, index: int) {
 	app.event_scroll = 0
 	app.event_cursor_seen = -1
 	open_curated_windows(app)
-	frame_camera(&app.camera, &r.mesh)
+	frame_camera(&app.camera, &r.mesh, viewport_aspect(app))
 	set_statusf(app, "Showing %s: %d events, %d issues.", r.label, len(r.log.events), len(r.log.issues))
 }
 

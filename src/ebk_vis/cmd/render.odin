@@ -7,8 +7,11 @@ import "core:fmt"
 import "core:math"
 import "core:math/linalg"
 import rl "vendor:raylib"
+import rlgl "vendor:raylib/rlgl"
 
 FOVY :: f32(45)
+// Leave a little room around the bounding sphere instead of touching the edge.
+FRAME_MARGIN :: f32(1.12)
 
 FACE_COLOR :: rl.Color{64, 104, 168, 255}
 EDGE_COLOR :: rl.Color{170, 195, 225, 255}
@@ -31,15 +34,18 @@ Camera :: struct {
 	pitch: f32,
 	dist:  f32,
 	speed: f32,
+	// Radius of the framed mesh in world units; used for clip planes.
+	scene_radius: f32,
 }
 
 init_camera :: proc(c: ^Camera) {
 	c^ = {
-		mode  = .ORBIT,
-		yaw   = 0.55,
-		pitch = 0.42,
-		dist  = 6,
-		speed = 2,
+		mode         = .ORBIT,
+		yaw          = 0.55,
+		pitch        = 0.42,
+		dist         = 6,
+		speed        = 2,
+		scene_radius = 1,
 	}
 }
 
@@ -55,9 +61,16 @@ camera_pos :: proc(c: Camera) -> ct.Vec3 {
 	return c.pos if c.mode == .FLY else c.target + camera_dir(c) * c.dist
 }
 
-// Screen-space right for the current view direction.
+// Direction the camera looks along. Orbit places the eye on +dir and looks
+// back at the target; fly stores the view direction directly in dir.
+camera_forward :: proc(c: Camera) -> ct.Vec3 {
+	return camera_dir(c) if c.mode == .FLY else -camera_dir(c)
+}
+
+// Screen-space right for the current view direction. Keeping this tied to the
+// view direction (not to camera_dir) makes orbit pan and fly strafe agree.
 camera_right :: proc(c: Camera) -> ct.Vec3 {
-	return linalg.normalize(linalg.cross(ct.Vec3{0, 1, 0}, camera_dir(c)))
+	return linalg.normalize(linalg.cross(camera_forward(c), ct.Vec3{0, 1, 0}))
 }
 
 camera3d :: proc(c: Camera) -> rl.Camera3D {
@@ -90,7 +103,20 @@ toggle_camera_mode :: proc(c: ^Camera) {
 	}
 }
 
-frame_camera :: proc(c: ^Camera, mesh: ^ct.Corner_Table) {
+/*
+Fit a bounding sphere in the current viewport. The horizontal field of view is
+narrower than the vertical one on tall viewports, so the limiting half-angle
+must be used; otherwise a Fit that looks correct on a wide window clips the mesh
+after the viewport panel is resized.
+*/
+fit_distance :: proc(radius: f32, aspect: f32) -> f32 {
+	half_v := FOVY * math.RAD_PER_DEG / 2
+	half_h := math.atan(math.tan(half_v) * max(aspect, 0.01))
+	half := min(half_v, half_h)
+	return FRAME_MARGIN * max(radius, 0.001) / max(math.sin(half), 0.001)
+}
+
+frame_camera :: proc(c: ^Camera, mesh: ^ct.Corner_Table, aspect := f32(16) / 9) {
 	if c == nil {
 		return
 	}
@@ -108,13 +134,35 @@ frame_camera :: proc(c: ^Camera, mesh: ^ct.Corner_Table) {
 	}
 
 	c.target = (lo + hi) / 2
-	radius := max(linalg.length(hi - lo) / 2, 0.001)
-	c.dist = 1.6 * radius / math.tan(FOVY * math.RAD_PER_DEG / 2)
+	c.scene_radius = max(linalg.length(hi - lo) / 2, 0.001)
+	c.dist = fit_distance(c.scene_radius, aspect)
 	c.yaw = 0.55
 	c.pitch = 0.42
 	// Orbit keeps the mesh in front along +dir; fly looks along +dir from pos.
 	c.pos = c.target + camera_dir(c^) * c.dist if c.mode == .ORBIT else
 		c.target - camera_dir(c^) * c.dist
+}
+
+/*
+Clip planes follow the framed scene instead of raylib's default 0.05..4000
+range. Without this, meshes with large coordinates disappear entirely after a
+Fit because their distance exceeds the fixed far plane.
+*/
+camera_clip_planes :: proc(c: Camera) -> (near, far: f32) {
+	view_dist := max(linalg.length(camera_pos(c) - c.target), 0.001)
+	radius := max(c.scene_radius, 0.001)
+	near = max(min(view_dist * 0.01, radius * 0.5), 0.001)
+	far = max(view_dist + radius * 4, view_dist * 2)
+	return
+}
+
+// Aspect of the floating viewport, falling back to the window before results
+// exist. Fit uses it so tall/narrow panels do not clip the model sideways.
+viewport_aspect :: proc(app: ^App) -> f32 {
+	if app.viewport.rect.width > 1 && app.viewport.rect.height > 1 {
+		return app.viewport.rect.width / app.viewport.rect.height
+	}
+	return f32(app.win_width) / max(f32(app.win_height), 1)
 }
 
 update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool) {
@@ -161,7 +209,7 @@ update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool) {
 				c.pitch += 1.5 * dt
 			}
 		} else {
-			forward := camera_dir(c^)
+			forward := camera_forward(c^)
 			right := camera_right(c^)
 			step := c.speed * dt * (rl.IsKeyDown(.LEFT_SHIFT) ? 3 : 1)
 			if rl.IsKeyDown(.W) {
@@ -205,7 +253,18 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 	rl.BeginScissorMode(i32(rect.x), i32(rect.y), i32(rect.width), i32(rect.height))
 	defer rl.EndScissorMode()
 
-	rl.BeginMode3D(camera3d(app.camera))
+	cam := camera3d(app.camera)
+	near, far := camera_clip_planes(app.camera)
+	aspect := max(rect.width, 1) / max(rect.height, 1)
+
+	// Render into the floating viewport instead of the whole window. Raylib's
+	// BeginMode3D always uses the window aspect, so the projection is replaced
+	// explicitly with one matching the panel.
+	win_h := f32(rl.GetScreenHeight())
+	rlgl.SetClipPlanes(f64(near), f64(far))
+	rlgl.Viewport(i32(rect.x), i32(win_h - rect.y - rect.height), i32(rect.width), i32(rect.height))
+	rl.BeginMode3D(cam)
+	rlgl.SetMatrixProjection(rl.MatrixPerspective(FOVY * math.RAD_PER_DEG, aspect, near, far))
 
 	view_dist := max(linalg.length(camera_pos(app.camera) - app.camera.target), 0.1)
 	rl.DrawGrid(20, max(view_dist * 0.18, 0.25))
@@ -249,6 +308,8 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 	}
 
 	rl.EndMode3D()
+	rlgl.Viewport(0, 0, i32(rl.GetScreenWidth()), i32(rl.GetScreenHeight()))
+	rlgl.SetClipPlanes(0.05, 4000.0)
 
 	info := fmt.tprintf(
 		"step %d/%d   triangle %d/%d   symbol %c",

@@ -36,6 +36,53 @@ test_frame_camera_centers_orbit_target :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_camera_right_matches_view_direction :: proc(t: ^testing.T) {
+	for mode in ([]Camera_Mode{.ORBIT, .FLY}) {
+		c: Camera
+		init_camera(&c)
+		c.mode = mode
+		c.yaw = 0.3
+		c.pitch = 0.2
+
+		forward := view_forward(c)
+		expected := linalg.normalize(linalg.cross(forward, ct.Vec3{0, 1, 0}))
+		right := camera_right(c)
+		testing.expectf(t, vec_close(right, expected),
+			"%v camera right %v does not match screen right %v", mode, right, expected)
+	}
+}
+
+@(test)
+test_frame_camera_handles_large_offset_meshes :: proc(t: ^testing.T) {
+	mesh: ct.Corner_Table
+	mesh.pos = make([dynamic]ct.Vec3, 2)
+	defer delete(mesh.pos)
+	mesh.pos[0] = {1e6 - 4e5, -2e6, 3e6}
+	mesh.pos[1] = {1e6 + 4e5, -2e6 + 2e5, 3e6 + 2e5}
+
+	c: Camera
+	init_camera(&c)
+	frame_camera(&c, &mesh, 0.4)
+
+	testing.expectf(t, vec_close(c.target, {1e6, -2e6 + 1e5, 3e6 + 1e5}),
+		"large-mesh target is wrong: %v", c.target)
+	testing.expectf(t, c.scene_radius > 3e5, "scene radius was not recorded: %v", c.scene_radius)
+	testing.expectf(t, c.dist > c.scene_radius, "camera is inside the large mesh: %v", c.dist)
+	testing.expectf(t, !math.is_nan(c.dist) && c.dist < 1e9, "camera distance is invalid: %v", c.dist)
+
+	near, far := camera_clip_planes(c)
+	testing.expectf(t, near > 0 && near < far && far > c.dist,
+		"clip planes do not contain the large mesh: near %v far %v dist %v", near, far, c.dist)
+}
+
+@(test)
+test_fit_distance_uses_narrow_viewport_axis :: proc(t: ^testing.T) {
+	wide := fit_distance(10, 2.0)
+	tall := fit_distance(10, 0.4)
+	testing.expectf(t, tall > wide, "a tall viewport needs more distance: wide %v tall %v", wide, tall)
+}
+
+@(test)
 test_toggle_camera_mode_preserves_view :: proc(t: ^testing.T) {
 	c: Camera
 	init_camera(&c)
