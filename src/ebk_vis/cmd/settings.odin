@@ -102,7 +102,7 @@ draw_browser :: proc(app: ^App, panel: rl.Rectangle) {
 			}
 			entry := app.entries[index]
 			_ = fmt.bprintf(row_text[:], "%s %s", entry.is_dir ? "[DIR]" : "[OBJ]", entry.name)
-			rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 2}, 14, 0, rl.Color{205, 215, 230, 255})
+			rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, rl.Color{205, 215, 230, 255})
 		}
 		rl.EndScissorMode()
 		draw_vscrollbar(layout, len(app.entries))
@@ -189,7 +189,7 @@ draw_status :: proc(app: ^App, x, y, width: f32) {
 	if app.status_len == 0 {
 		return
 	}
-	rl.DrawTextEx(ui_font(app), to_cstr(app.status[:]), {x, y}, 14, 1, rl.Color{190, 215, 235, 255})
+	rl.DrawTextEx(ui_font(app), to_cstr(app.status[:]), {x, y}, UI_SMALL_TEXT_SIZE, 1, rl.Color{190, 215, 235, 255})
 }
 
 clear_browser_entries :: proc(app: ^App) {
@@ -267,12 +267,12 @@ draw_drop_zone :: proc(app: ^App, rect: rl.Rectangle) {
 	hint_buf: [64]u8
 	title := cstr("Drop .obj here", title_buf[:])
 	hint := cstr("or paste a full path above", hint_buf[:])
-	title_size := f32(16)
-	hint_size := f32(13)
+	title_size := f32(UI_TEXT_SIZE)
+	hint_size := f32(UI_SMALL_TEXT_SIZE)
 	title_w := rl.MeasureTextEx(font, title, title_size, 0).x
 	hint_w := rl.MeasureTextEx(font, hint, hint_size, 0).x
-	rl.DrawTextEx(font, title, {rect.x + (rect.width - title_w) / 2, rect.y + 12}, title_size, 0, rl.WHITE)
-	rl.DrawTextEx(font, hint, {rect.x + (rect.width - hint_w) / 2, rect.y + 33}, hint_size, 0, rl.Color{170, 190, 215, 255})
+	rl.DrawTextEx(font, title, {rect.x + (rect.width - title_w) / 2, rect.y + 10}, title_size, 0, rl.WHITE)
+	rl.DrawTextEx(font, hint, {rect.x + (rect.width - hint_w) / 2, rect.y + 34}, hint_size, 0, rl.Color{170, 190, 215, 255})
 }
 
 // Raygui's text box consumes typed characters but not the clipboard, so paste

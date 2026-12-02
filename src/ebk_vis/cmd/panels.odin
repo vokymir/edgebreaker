@@ -8,7 +8,7 @@ import "core:fmt"
 import "core:strings"
 import rl "vendor:raylib"
 
-TITLE_H :: 28
+TITLE_H :: 34
 EVENT_ROW_H :: LIST_ROW_H
 PANEL_BG :: rl.Color{24, 30, 42, 245}
 TITLE_BG :: rl.Color{38, 48, 66, 255}
@@ -91,9 +91,9 @@ draw_panel :: proc(app: ^App, p: ^Panel, min_w, min_h: f32) -> bool {
 	clamp_panel(app, p)
 
 	mouse := rl.GetMousePosition()
-	close_rect := rl.Rectangle{p.rect.x + p.rect.width - 31, p.rect.y + 4, 26, 20}
-	min_rect := rl.Rectangle{p.rect.x + p.rect.width - 62, p.rect.y + 4, 26, 20}
-	title_rect := rl.Rectangle{p.rect.x + 4, p.rect.y + 4, max(p.rect.width - 70, 1), TITLE_H - 8}
+	close_rect := rl.Rectangle{p.rect.x + p.rect.width - 33, p.rect.y + 5, 28, 24}
+	min_rect := rl.Rectangle{p.rect.x + p.rect.width - 65, p.rect.y + 5, 28, 24}
+	title_rect := rl.Rectangle{p.rect.x + 6, p.rect.y + 5, max(p.rect.width - 74, 1), TITLE_H - 10}
 	grip_rect := rl.Rectangle{p.rect.x + p.rect.width - 18, p.rect.y + p.rect.height - 18, 16, 16}
 
 	if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, title_rect) {
@@ -121,7 +121,7 @@ draw_panel :: proc(app: ^App, p: ^Panel, min_w, min_h: f32) -> bool {
 	rl.DrawRectangleRec(p.rect, PANEL_BG)
 	rl.DrawRectangleLinesEx(p.rect, 1, BORDER_COLOR)
 	rl.DrawRectangleRec({p.rect.x, p.rect.y, p.rect.width, TITLE_H}, TITLE_BG)
-	gui_label({p.rect.x + 8, p.rect.y + 3, p.rect.width - 78, TITLE_H - 5}, p.title)
+	gui_label({p.rect.x + 8, p.rect.y + 6, p.rect.width - 80, TITLE_H - 10}, p.title)
 
 	if rl.GuiButton(min_rect, p.minimized ? "+" : "-") {
 		p.minimized = !p.minimized
@@ -331,7 +331,7 @@ draw_events_content :: proc(app: ^App, rect: rl.Rectangle) {
 		}
 		ev := log.events[index]
 		_ = fmt.bprintf(row_text[:], "%5d  %s", ev.line, ebk.trace_format(ev))
-		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, 14, 0, rl.Color{205, 215, 230, 255})
+		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_TEXT_SIZE, 0, rl.Color{205, 215, 230, 255})
 	}
 	rl.EndScissorMode()
 
@@ -381,7 +381,7 @@ draw_tables_content :: proc(app: ^App, rect: rl.Rectangle) {
 		return
 	}
 
-	layout := list_layout(list_rect, len(pb.tables), 24, &app.table_scroll, &app.table_scrolling)
+	layout := list_layout(list_rect, len(pb.tables), LIST_ROW_H, &app.table_scroll, &app.table_scrolling)
 	row_text: [PATH_CAP]u8
 	for row in 0 ..< layout.visible {
 		index := layout.scroll + row
@@ -390,7 +390,7 @@ draw_tables_content :: proc(app: ^App, rect: rl.Rectangle) {
 		}
 		table := &pb.tables[index]
 		window := ensure_alg_window(app, table.name)
-		row_rect := rl.Rectangle{list_rect.x, list_rect.y + f32(row) * 24, layout.rect.width, 24}
+		row_rect := rl.Rectangle{list_rect.x, list_rect.y + f32(row) * LIST_ROW_H, layout.rect.width, LIST_ROW_H}
 		checked := window.panel.open
 		if rl.GuiCheckBox({row_rect.x, row_rect.y + 2, 20, 20}, "", &checked) {
 			window.panel.open = checked
@@ -436,7 +436,7 @@ draw_alg_window_content :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectang
 		return
 	}
 
-	layout := list_layout(list_rect, len(table.values), 20, &window.scroll, &window.scrolling)
+	layout := list_layout(list_rect, len(table.values), LIST_ROW_H, &window.scroll, &window.scrolling)
 	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
 	font := ui_font(app)
 	row_text: [128]u8
@@ -445,14 +445,14 @@ draw_alg_window_content :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectang
 		if index >= len(table.values) {
 			break
 		}
-		row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * 20, layout.rect.width, 20}
+		row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * LIST_ROW_H, layout.rect.width, LIST_ROW_H}
 		if index == table.last_index {
 			rl.DrawRectangleRec(row_rect, rl.Color{62, 84, 118, 255})
 		} else if row % 2 == 1 {
 			rl.DrawRectangleRec(row_rect, rl.Color{28, 35, 48, 255})
 		}
 		_ = fmt.bprintf(row_text[:], "%6d   %d", index, table.values[index])
-		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 2}, 14, 0, rl.Color{205, 215, 230, 255})
+		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_TEXT_SIZE, 0, rl.Color{205, 215, 230, 255})
 	}
 	rl.EndScissorMode()
 	draw_vscrollbar(layout, len(table.values))

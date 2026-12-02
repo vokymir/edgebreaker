@@ -96,7 +96,7 @@ App :: struct {
 	font: Ui_Font,
 }
 
-MENU_H :: 40
+MENU_H :: 46
 
 main :: proc() {
 	app: App
@@ -202,7 +202,7 @@ cleanup_app :: proc(app: ^App) {
 
 apply_style :: proc(app: ^App) {
 	rl.GuiSetFont(ui_font(app))
-	rl.GuiSetStyle(.DEFAULT, c.int(rl.GuiDefaultProperty.TEXT_SIZE), 15)
+	rl.GuiSetStyle(.DEFAULT, c.int(rl.GuiDefaultProperty.TEXT_SIZE), UI_TEXT_SIZE)
 	rl.GuiSetStyle(.LISTVIEW, c.int(rl.GuiListViewProperty.LIST_ITEMS_HEIGHT), LIST_ROW_H)
 }
 
