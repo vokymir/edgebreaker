@@ -54,11 +54,12 @@ App :: struct {
 	list_text_len: int,
 	list_scroll:   c.int,
 	list_active:   c.int,
+	list_scrolling: bool,
 
-	event_text:     [LIST_TEXT_CAP]u8,
-	event_text_len: int,
-	event_scroll:   c.int,
-	event_active:   c.int,
+	event_scroll:      c.int,
+	event_cursor_seen: int,
+	event_focus:       bool,
+	event_scrolling:   bool,
 
 	selected_obj:  string,
 	results:       vis.Results,
@@ -124,7 +125,7 @@ init_app :: proc(app: ^App) {
 	app.win_width = 1280
 	app.win_height = 800
 	app.list_active = -1
-	app.event_active = -1
+	app.event_cursor_seen = -1
 	app.result_index = -1
 	app.result_combo = -1
 
@@ -200,6 +201,21 @@ handle_global_keys :: proc(app: ^App) {
 	if app.screen != .VIS || !app.has_results {
 		return
 	}
+	if !app.events.open || app.events.minimized {
+		app.event_focus = false
+	}
+	if app.event_focus {
+		// Up/Down walk the trace while the event list has focus; the camera
+		// arrows stay out of the way until focus moves elsewhere.
+		if rl.IsKeyPressed(.UP) {
+			app.playback_state.playing = false
+			vis.seek_playback(&app.playback_state, current_log(app), app.playback_state.cursor - 1)
+		}
+		if rl.IsKeyPressed(.DOWN) {
+			app.playback_state.playing = false
+			vis.seek_playback(&app.playback_state, current_log(app), app.playback_state.cursor + 1)
+		}
+	}
 	if rl.IsKeyPressed(.SPACE) {
 		app.playback_state.playing = !app.playback_state.playing
 	}
@@ -258,6 +274,8 @@ select_result :: proc(app: ^App, index: int) {
 	app.result_combo = c.int(index)
 	r := &app.results.results[index]
 	vis.reset_playback(&app.playback_state, r.log)
+	app.event_scroll = 0
+	app.event_cursor_seen = -1
 	frame_camera(&app.camera, &r.mesh)
 	set_statusf(app, "Showing %s: %d events, %d issues.", r.label, len(r.log.events), len(r.log.issues))
 }

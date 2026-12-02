@@ -178,7 +178,7 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 		return
 	}
 
-	update_camera(&app.camera, rect, !app.path_edit && !app.output_edit)
+	update_camera(&app.camera, rect, !app.path_edit && !app.output_edit && !app.event_focus)
 	rl.DrawRectangleRec(rect, BACK_COLOR)
 	rl.BeginScissorMode(i32(rect.x), i32(rect.y), i32(rect.width), i32(rect.height))
 	defer rl.EndScissorMode()
@@ -238,7 +238,8 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 	)
 	info_buf: [256]u8
 	rl.DrawTextEx(rl.GetFontDefault(), cstr(info, info_buf[:]), {rect.x + 12, rect.y + 10}, 15, 1, rl.WHITE)
-	hint := "orbit: drag | pan: right-drag | zoom: wheel | arrows: orbit | R: reset" if app.camera.mode == .ORBIT else
+	hint := "orbit: drag | pan: right-drag | zoom: wheel | arrows: orbit | R: reset" if app.camera.mode == .ORBIT && !app.event_focus else
+		"events: up/down navigate | click viewport to release focus" if app.event_focus else
 		"fly: WASD/QE | look: drag | speed: wheel | Shift: fast | R: reset"
 	hint_buf: [256]u8
 	rl.DrawTextEx(rl.GetFontDefault(), cstr(hint, hint_buf[:]), {rect.x + 12, rect.y + rect.height - 24}, 13, 1, rl.Color{190, 200, 215, 255})

@@ -50,6 +50,19 @@ test_run_builds_replayable_results :: proc(t: ^testing.T) {
 	testing.expectf(t, results.results[1].log.decoder == "WRAP_AND_ZIP", "wrap-and-zip trace has wrong decoder")
 	testing.expectf(t, results.results[2].log.decoder == "SPIRALE_REVERSI", "spirale-reversi trace has wrong decoder")
 	testing.expectf(t, default_result_index(results) == 1, "default result should be a decoder")
+
+	// Switching results must not let one trace leak into another, at reset,
+	// mid-seek, or after playback reaches the end.
+	pb: Playback
+	defer destroy_playback(&pb)
+	for result in results.results {
+		reset_playback(&pb, result.log)
+		testing.expectf(t, pb.mode == result.log.mode, "%s reset lost its mode", result.label)
+		seek_playback(&pb, result.log, len(result.log.events) / 2)
+		testing.expectf(t, pb.mode == result.log.mode, "%s seek lost its mode", result.label)
+		seek_playback(&pb, result.log, len(result.log.events) - 1)
+		testing.expectf(t, pb.mode == result.log.mode, "%s end lost its mode", result.label)
+	}
 }
 
 @(test)

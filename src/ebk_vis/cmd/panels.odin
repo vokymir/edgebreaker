@@ -243,42 +243,65 @@ draw_playback_content :: proc(app: ^App, rect: rl.Rectangle) {
 
 draw_events_content :: proc(app: ^App, rect: rl.Rectangle) {
 	log := current_log(app)
-	app.event_text_len = 0
-	app.event_text[0] = 0
 	if len(log.events) == 0 {
-		append_text(app.event_text[:], &app.event_text_len, "(empty trace)")
-	} else {
-		for ev in log.events {
-			if app.event_text_len >= len(app.event_text) - 128 {
-				append_text(app.event_text[:], &app.event_text_len, ";... truncated ...")
-				break
+		rl.GuiLabel({rect.x + 8, rect.y + 8, rect.width - 16, 24}, "(empty trace)")
+		return
+	}
+
+	// The list is virtualized: only visible rows are formatted, so a trace of
+	// any size stays reachable and the scrollbar always has the right range.
+	cursor := app.playback_state.cursor
+	if cursor != app.event_cursor_seen {
+		visible := max(int(rect.height / EVENT_ROW_H), 1)
+		if cursor >= 0 {
+			if cursor < int(app.event_scroll) {
+				app.event_scroll = c.int(cursor)
+			} else if cursor >= int(app.event_scroll) + visible {
+				app.event_scroll = c.int(cursor - visible + 1)
 			}
-			append_text(app.event_text[:], &app.event_text_len, fmt.tprintf("%4d  %s;", ev.line, ebk.trace_format(ev)))
 		}
+		app.event_cursor_seen = cursor
 	}
 
-	app.event_active = c.int(clamp(app.playback_state.cursor, 0, max(len(log.events) - 1, 0)))
-	visible_rows := max(int(rect.height / EVENT_ROW_H), 1)
-	if app.event_scroll > app.event_active {
-		app.event_scroll = app.event_active
-	} else if app.event_active >= app.event_scroll + c.int(visible_rows) {
-		app.event_scroll = app.event_active - c.int(visible_rows) + 1
-	}
-	app.event_scroll = max(app.event_scroll, 0)
-
-	_ = rl.GuiListView(rect, to_cstr(app.event_text[:]), &app.event_scroll, &app.event_active)
+	layout := list_layout(rect, len(log.events), EVENT_ROW_H, &app.event_scroll, &app.event_scrolling)
 	mouse := rl.GetMousePosition()
-	if list_clicked(rect, mouse) {
-		row := row_at(rect, mouse, app.event_scroll, EVENT_ROW_H)
-		if row >= int(app.event_scroll) && row < int(app.event_scroll) + visible_rows && row < len(log.events) {
-			if row != app.playback_state.cursor {
-				app.playback_state.playing = false
-				vis.seek_playback(&app.playback_state, log, row)
-			}
+	if layout.clicked >= 0 {
+		app.event_focus = true
+		app.playback_state.playing = false
+		if layout.clicked != cursor {
+			vis.seek_playback(&app.playback_state, log, layout.clicked)
 		}
+		cursor = app.playback_state.cursor
+	} else if rl.IsMouseButtonPressed(.LEFT) && !rl.CheckCollisionPointRec(mouse, app.events.rect) {
+		app.event_focus = false
 	}
-	// GuiListView normalizes its active row while drawing; playback stays authoritative.
-	app.event_active = c.int(clamp(app.playback_state.cursor, 0, max(len(log.events) - 1, 0)))
+
+	list_rect := layout.rect
+	rl.BeginScissorMode(i32(list_rect.x), i32(list_rect.y), i32(list_rect.width), i32(list_rect.height))
+	font := rl.GetFontDefault()
+	row_text: [768]u8
+	for row in 0 ..< layout.visible {
+		index := layout.scroll + row
+		if index >= len(log.events) {
+			break
+		}
+		row_rect := rl.Rectangle{list_rect.x, list_rect.y + f32(row) * EVENT_ROW_H, list_rect.width, EVENT_ROW_H}
+		switch {
+		case index == cursor:
+			rl.DrawRectangleRec(row_rect, rl.Color{62, 84, 118, 255})
+		case row % 2 == 1:
+			rl.DrawRectangleRec(row_rect, rl.Color{28, 35, 48, 255})
+		}
+		ev := log.events[index]
+		_ = fmt.bprintf(row_text[:], "%5d  %s", ev.line, ebk.trace_format(ev))
+		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, 14, 0, rl.Color{205, 215, 230, 255})
+	}
+	rl.EndScissorMode()
+
+	draw_vscrollbar(layout, len(log.events))
+	if app.event_focus {
+		rl.DrawRectangleLinesEx(list_rect, 1, rl.Color{96, 154, 236, 255})
+	}
 }
 
 draw_tables_content :: proc(app: ^App, rect: rl.Rectangle) {

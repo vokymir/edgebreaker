@@ -74,13 +74,35 @@ draw_browser :: proc(app: ^App, panel: rl.Rectangle) {
 	y += 38
 	list_h := max(panel.height - (y - panel.y) - 76, 80)
 	list_rect := rl.Rectangle{x, y, width, list_h}
-	_ = rl.GuiListView(list_rect, to_cstr(app.list_text[:]), &app.list_scroll, &app.list_active)
-	if list_clicked(list_rect, mouse) {
-		row := row_at(list_rect, mouse, app.list_scroll, LIST_ROW_H)
-		if row >= 0 && row < len(app.entries) {
-			app.list_active = c.int(row)
+	if len(app.entries) == 0 {
+		label := "Cannot read directory" if app.list_text_len > 0 else "(no .obj files or folders)"
+		gui_label({list_rect.x + 6, list_rect.y + 4, list_rect.width - 12, 22}, label)
+	} else {
+		layout := list_layout(list_rect, len(app.entries), LIST_ROW_H, &app.list_scroll, &app.list_scrolling)
+		if layout.clicked >= 0 {
+			app.list_active = c.int(layout.clicked)
 			open_browser_entry(app)
+			return
 		}
+
+		rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
+		font := rl.GetFontDefault()
+		row_text: [PATH_CAP]u8
+		for row in 0 ..< layout.visible {
+			index := layout.scroll + row
+			if index >= len(app.entries) {
+				break
+			}
+			row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * LIST_ROW_H, layout.rect.width, LIST_ROW_H}
+			if index == int(app.list_active) {
+				rl.DrawRectangleRec(row_rect, rl.Color{62, 84, 118, 255})
+			}
+			entry := app.entries[index]
+			_ = fmt.bprintf(row_text[:], "%s %s", entry.is_dir ? "[DIR]" : "[OBJ]", entry.name)
+			rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 2}, 14, 0, rl.Color{205, 215, 230, 255})
+		}
+		rl.EndScissorMode()
+		draw_vscrollbar(layout, len(app.entries))
 	}
 
 	y += list_h + 10
