@@ -179,15 +179,15 @@ draw_menu :: proc(app: ^App) {
 
 	button_buf: [160]u8
 	colors_text := "Op colors: off" if !app.op_colors else "Op colors: on"
-	if rl.GuiButton({x, 6, 120, 28}, cstr(colors_text, button_buf[:])) {
+	if rl.GuiButton({x, 6, 136, 28}, cstr(colors_text, button_buf[:])) {
 		app.op_colors = !app.op_colors
 	}
-	x += 128
+	x += 144
 	camera_text := "Camera: orbit" if app.camera.mode == .ORBIT else "Camera: fly"
-	if rl.GuiButton({x, 6, 116, 28}, cstr(camera_text, button_buf[:])) {
+	if rl.GuiButton({x, 6, 136, 28}, cstr(camera_text, button_buf[:])) {
 		toggle_camera_mode(&app.camera)
 	}
-	x += 124
+	x += 144
 	if rl.GuiButton({x, 6, 52, 28}, "Fit") {
 		frame_camera(&app.camera, current_result_mesh(app))
 	}

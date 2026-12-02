@@ -37,8 +37,8 @@ draw_browser :: proc(app: ^App, panel: rl.Rectangle) {
 	y := panel.y + 40
 	width := panel.width - 36
 
-	rl.GuiLabel({x, y, 132, 22}, "Directory / OBJ path")
-	path_rect := rl.Rectangle{x + 138, y, width - 138, 28}
+	rl.GuiLabel({x, y, 190, 22}, "Directory / OBJ path")
+	path_rect := rl.Rectangle{x + 196, y, width - 196, 28}
 	if app.path_edit {
 		_ = paste_clipboard(app.browser_path[:])
 	}
@@ -134,8 +134,8 @@ draw_run_panel :: proc(app: ^App, panel: rl.Rectangle) {
 	draw_drop_zone(app, {x, y, width, 58})
 	y += 70
 
-	gui_label({x, y, 140, 22}, "Output directory")
-	output_rect := rl.Rectangle{x + 146, y, width - 146, 28}
+	gui_label({x, y, 150, 22}, "Output directory")
+	output_rect := rl.Rectangle{x + 156, y, width - 156, 28}
 	if app.output_edit {
 		_ = paste_clipboard(app.output_dir[:])
 	}
