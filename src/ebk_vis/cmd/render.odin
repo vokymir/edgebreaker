@@ -55,11 +55,16 @@ camera_pos :: proc(c: Camera) -> ct.Vec3 {
 	return c.pos if c.mode == .FLY else c.target + camera_dir(c) * c.dist
 }
 
+// Screen-space right for the current view direction.
+camera_right :: proc(c: Camera) -> ct.Vec3 {
+	return linalg.normalize(linalg.cross(ct.Vec3{0, 1, 0}, camera_dir(c)))
+}
+
 camera3d :: proc(c: Camera) -> rl.Camera3D {
 	pos := camera_pos(c)
 	return {
 		position   = pos,
-		target     = pos + camera_dir(c),
+		target     = pos + camera_dir(c) if c.mode == .FLY else c.target,
 		up         = {0, 1, 0},
 		fovy       = FOVY,
 		projection = .PERSPECTIVE,
@@ -75,30 +80,22 @@ frame_camera :: proc(c: ^Camera, mesh: ^ct.Corner_Table) {
 		return
 	}
 
-	lo := ct.Vec3{math.F32_MAX, math.F32_MAX, math.F32_MAX}
-	hi := -lo
-	for corner in mesh.c2v {
-		v := int(corner)
-		if v < 0 || v >= len(mesh.pos) {
-			continue
-		}
-		p := mesh.pos[v]
+	lo, hi := mesh.pos[0], mesh.pos[0]
+	for p in mesh.pos[1:] {
 		for i in 0 ..< 3 {
 			lo[i] = min(lo[i], p[i])
 			hi[i] = max(hi[i], p[i])
 		}
 	}
-	if lo.x > hi.x {
-		init_camera(c)
-		return
-	}
 
 	c.target = (lo + hi) / 2
 	radius := max(linalg.length(hi - lo) / 2, 0.001)
-	c.dist = 1.45 * radius / math.tan(FOVY * math.RAD_PER_DEG / 2)
+	c.dist = 1.6 * radius / math.tan(FOVY * math.RAD_PER_DEG / 2)
 	c.yaw = 0.55
 	c.pitch = 0.42
-	c.pos = c.target + camera_dir(c^) * c.dist
+	// Orbit keeps the mesh in front along +dir; fly looks along +dir from pos.
+	c.pos = c.target + camera_dir(c^) * c.dist if c.mode == .ORBIT else
+		c.target - camera_dir(c^) * c.dist
 }
 
 update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool) {
@@ -108,19 +105,19 @@ update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool) {
 	if rl.CheckCollisionPointRec(mouse, viewport) {
 		if c.mode == .ORBIT {
 			if rl.IsMouseButtonDown(.LEFT) {
-				c.yaw -= delta.x * 0.008
-				c.pitch += delta.y * 0.008
+				c.yaw += delta.x * 0.008
+				c.pitch -= delta.y * 0.008
 			}
 			if rl.IsMouseButtonDown(.RIGHT) {
-				right := linalg.normalize(linalg.cross(camera_dir(c^), ct.Vec3{0, 1, 0}))
+				right := camera_right(c^)
 				k := max(c.dist, 0.1) * 0.002
 				c.target = c.target - right * delta.x * k + ct.Vec3{0, delta.y * k, 0}
 			}
 			c.dist *= math.pow(f32(0.9), wheel)
 		} else {
 			if rl.IsMouseButtonDown(.LEFT) || rl.IsMouseButtonDown(.RIGHT) {
-				c.yaw -= delta.x * 0.006
-				c.pitch += delta.y * 0.006
+				c.yaw += delta.x * 0.006
+				c.pitch -= delta.y * 0.006
 			}
 			c.speed *= math.pow(f32(1.1), wheel)
 		}
@@ -143,7 +140,7 @@ update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool) {
 			}
 		} else {
 			forward := camera_dir(c^)
-			right := linalg.normalize(linalg.cross(forward, ct.Vec3{0, 1, 0}))
+			right := camera_right(c^)
 			step := c.speed * dt * (rl.IsKeyDown(.LEFT_SHIFT) ? 3 : 1)
 			if rl.IsKeyDown(.W) {
 				c.pos = c.pos + forward * step
