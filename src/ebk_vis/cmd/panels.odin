@@ -5,11 +5,11 @@ import ebk "../../ebk"
 
 import "core:c"
 import "core:fmt"
+import "core:strings"
 import rl "vendor:raylib"
 
 TITLE_H :: 28
 EVENT_ROW_H :: LIST_ROW_H
-TABLE_FONT_SIZE :: 14
 PANEL_BG :: rl.Color{24, 30, 42, 245}
 TITLE_BG :: rl.Color{38, 48, 66, 255}
 BORDER_COLOR :: rl.Color{70, 86, 110, 255}
@@ -28,6 +28,35 @@ clamp_all_panels :: proc(app: ^App) {
 	clamp_panel(app, &app.playback)
 	clamp_panel(app, &app.events)
 	clamp_panel(app, &app.tables)
+	for &window in app.alg_windows {
+		clamp_panel(app, &window.panel)
+	}
+}
+
+ensure_alg_window :: proc(app: ^App, name: string) -> ^Alg_Window {
+	for &window in app.alg_windows {
+		if window.name == name {
+			return &window
+		}
+	}
+	owned := strings.clone(name, context.allocator) or_else ""
+	index := len(app.alg_windows)
+	append(&app.alg_windows, Alg_Window{})
+	window := &app.alg_windows[index]
+	window.name = owned
+	x := 150 + f32((index % 6) * 26)
+	y := 120 + f32((index % 6) * 26)
+	init_panel(&window.panel, owned, x, y, 300, 220)
+	// Tables start closed; the manager panel is the entry point so a trace does
+	// not immediately bury the viewport under a dozen windows.
+	window.panel.open = false
+	return window
+}
+
+sync_alg_windows :: proc(app: ^App) {
+	for &table in app.playback_state.tables {
+		_ = ensure_alg_window(app, table.name)
+	}
 }
 
 clamp_panel :: proc(app: ^App, p: ^Panel) {
@@ -109,6 +138,7 @@ draw_panel :: proc(app: ^App, p: ^Panel, min_w, min_h: f32) -> bool {
 
 draw_vis :: proc(app: ^App) {
 	draw_menu(app)
+	sync_alg_windows(app)
 	if draw_panel(app, &app.viewport, 320, 200) {
 		draw_viewport_content(app, panel_content(&app.viewport))
 	}
@@ -120,6 +150,14 @@ draw_vis :: proc(app: ^App) {
 	}
 	if draw_panel(app, &app.tables, 280, 180) {
 		draw_tables_content(app, panel_content(&app.tables))
+	}
+	for &window in app.alg_windows {
+		if !window.panel.open || vis.find_table(&app.playback_state, window.name) == nil {
+			continue
+		}
+		if draw_panel(app, &window.panel, 240, 160) {
+			draw_alg_window_content(app, &window, panel_content(&window.panel))
+		}
 	}
 	draw_status(app, 8, f32(app.win_height) - 24, f32(app.win_width) - 16)
 }
@@ -308,154 +346,113 @@ draw_tables_content :: proc(app: ^App, rect: rl.Rectangle) {
 	pb := &app.playback_state
 	log := current_log(app)
 
-	buf: [8192]u8
-	used := 0
-	append_fmt_line(buf[:], &used, "mode %s   phase %s", ebk.trace_mode_name(pb.mode), ebk.trace_phase_name(pb.phase))
-	append_fmt_line(buf[:], &used, "source %s", log.source)
-	append_fmt_line(buf[:], &used, "event: %s", string(pb.status[:pb.status_len]))
-	symbols_line(buf[:], &used, pb)
-	append_fmt_line(buf[:], &used,
-		"step=%d  tri=%d  vertex=%d  corner=%d  symbol=%c",
+	buf: [512]u8
+	y := rect.y + 2
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "mode %s   phase %s", ebk.trace_mode_name(pb.mode), ebk.trace_phase_name(pb.phase)))
+	y += 19
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "event: %s", string(pb.status[:pb.status_len])))
+	y += 19
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:],
+		"step %d   tri %d   vertex %d   symbol %c",
 		pb.current_step,
 		pb.current_triangle,
 		pb.current_vertex,
-		pb.current_corner,
 		pb.current_symbol == 0 ? '?' : rune(pb.current_symbol),
-	)
-	append_line(buf[:], &used, "")
-	int_pairs_line(buf[:], &used, "tri<-step", pb.step_of_tri[:], 10)
-	int_pairs_line(buf[:], &used, "step<-tri", pb.tri_of_step[:], 10)
-	append_fmt_line(buf[:], &used,
-		"marks: visited=%d hole=%d plain=%d",
-		vis.count_marks(pb, 1),
-		vis.count_marks(pb, 2),
-		vis.count_marks(pb, 0),
-	)
-	int_line(buf[:], &used, "stack", pb.stack[:])
-	int_line(buf[:], &used, "glues", pb.glues[:])
-	int_line(buf[:], &used, "zips", pb.zips[:])
-	int_line(buf[:], &used, "holes", pb.holes[:])
-	int_line(buf[:], &used, "hole_len", pb.hole_len[:])
-	corner_vertex_line(buf[:], &used, pb.vid[:], 10)
+	))
+	y += 24
 
-	draw_text_lines(rect, buf[:], used)
-}
-
-symbols_line :: proc(buf: []u8, used: ^int, pb: ^vis.Playback) {
-	append_text(buf, used, "symbols ")
-	for i in 0 ..< min(len(pb.symbols), 96) {
-		c := pb.symbols[i]
-		append_byte(buf, used, c == 0 ? u8('?') : c)
+	if len(pb.tables) > 0 {
+		if rl.GuiButton({rect.x, y, 76, 22}, "Show all") {
+			for &table in pb.tables {
+				window := ensure_alg_window(app, table.name)
+				window.panel.open = true
+			}
+		}
+		if rl.GuiButton({rect.x + 82, y, 76, 22}, "Hide all") {
+			for &table in pb.tables {
+				window := ensure_alg_window(app, table.name)
+				window.panel.open = false
+			}
+		}
+		y += 28
 	}
-	append_byte(buf, used, '\n')
-}
 
-int_line :: proc(buf: []u8, used: ^int, label: string, values: []int) {
-	append_text(buf, used, label)
-	append_byte(buf, used, '[')
-	count := 0
-	for v in values {
-		if v < 0 {
-			continue
-		}
-		if count > 0 {
-			append_text(buf, used, ", ")
-		}
-		append_int(buf, used, v)
-		count += 1
-		if count >= 16 {
-			append_text(buf, used, ", ...")
-			break
-		}
-	}
-	append_byte(buf, used, ']')
-	append_byte(buf, used, '\n')
-}
-
-int_pairs_line :: proc(buf: []u8, used: ^int, label: string, values: []int, limit: int) {
-	append_text(buf, used, label)
-	append_byte(buf, used, ' ')
-	count := 0
-	for v, i in values {
-		if v < 0 {
-			continue
-		}
-		if count > 0 {
-			append_text(buf, used, "  ")
-		}
-		append_int(buf, used, i)
-		append_byte(buf, used, ':')
-		append_int(buf, used, v)
-		count += 1
-		if count >= limit {
-			break
-		}
-	}
-	if count == 0 {
-		append_byte(buf, used, '-')
-	}
-	append_byte(buf, used, '\n')
-}
-
-corner_vertex_line :: proc(buf: []u8, used: ^int, values: []int, limit: int) {
-	append_text(buf, used, "VID ")
-	count := 0
-	for v, corner in values {
-		if v < 0 {
-			continue
-		}
-		if count > 0 {
-			append_text(buf, used, "  ")
-		}
-		append_int(buf, used, corner)
-		append_text(buf, used, "->")
-		append_int(buf, used, v)
-		count += 1
-		if count >= limit {
-			break
-		}
-	}
-	if count == 0 {
-		append_byte(buf, used, '-')
-	}
-	append_byte(buf, used, '\n')
-}
-
-append_line :: proc(buf: []u8, used: ^int, text: string) {
-	append_text(buf, used, text)
-	append_text(buf, used, "\n")
-}
-
-append_fmt_line :: proc(buf: []u8, used: ^int, format: string, args: ..any) {
-	tmp: [PATH_CAP]u8
-	append_line(buf, used, fmt.bprintf(tmp[:], format, args))
-}
-
-draw_text_lines :: proc(rect: rl.Rectangle, buf: []u8, used: int) {
-	if used <= 0 || used > len(buf) || rect.width <= 1 || rect.height <= 1 {
+	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, 24)}
+	if len(pb.tables) == 0 {
+		gui_label({list_rect.x + 4, list_rect.y + 2, list_rect.width - 8, 20}, "(no tables yet)")
 		return
 	}
-	rl.BeginScissorMode(i32(rect.x), i32(rect.y), i32(rect.width), i32(rect.height))
-	defer rl.EndScissorMode()
 
+	layout := list_layout(list_rect, len(pb.tables), 24, &app.table_scroll, &app.table_scrolling)
+	row_text: [PATH_CAP]u8
+	for row in 0 ..< layout.visible {
+		index := layout.scroll + row
+		if index >= len(pb.tables) {
+			break
+		}
+		table := &pb.tables[index]
+		window := ensure_alg_window(app, table.name)
+		row_rect := rl.Rectangle{list_rect.x, list_rect.y + f32(row) * 24, layout.rect.width, 24}
+		checked := window.panel.open
+		if rl.GuiCheckBox({row_rect.x, row_rect.y + 2, 20, 20}, "", &checked) {
+			window.panel.open = checked
+		} else if window.panel.open != checked {
+			window.panel.open = checked
+		}
+		_ = fmt.bprintf(row_text[:], "%s   %s   %d values",
+			table.name,
+			table.is_dynamic ? "dynamic" : "fixed",
+			len(table.values),
+		)
+		gui_label({row_rect.x + 28, row_rect.y + 2, row_rect.width - 32, 20}, buffer_string(row_text[:]))
+	}
+	draw_vscrollbar(layout, len(pb.tables))
+}
+
+draw_alg_window_content :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle) {
+	table := vis.find_table(&app.playback_state, window.name)
+	if table == nil {
+		return
+	}
+
+	buf: [256]u8
+	y := rect.y + 2
+	kind := table.is_dynamic ? "dynamic" : "fixed"
+	last := ""
+	if table.last_index >= 0 {
+		last = fmt.bprintf(buf[:], "last [%d] = %d", table.last_index, table.last_value)
+	}
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "%s   %d values", kind, len(table.values)))
+	y += 19
+	if last != "" {
+		gui_label({rect.x, y, rect.width, 20}, last)
+	}
+	y += 24
+
+	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, 20)}
+	if len(table.values) == 0 {
+		gui_label({list_rect.x + 4, list_rect.y + 2, list_rect.width - 8, 20}, "(empty)")
+		return
+	}
+
+	layout := list_layout(list_rect, len(table.values), 20, &window.scroll, &window.scrolling)
+	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
 	font := rl.GetFontDefault()
-	y := rect.y
-	start := 0
-	max_lines := int(rect.height / TABLE_FONT_SIZE) + 1
-	line := 0
-	for i in 0 ..< used {
-		if buf[i] != '\n' {
-			continue
+	row_text: [128]u8
+	for row in 0 ..< layout.visible {
+		index := layout.scroll + row
+		if index >= len(table.values) {
+			break
 		}
-		buf[i] = 0
-		if line < max_lines && start < i {
-			rl.DrawTextEx(font, cstring(&buf[start]), {rect.x + 2, y}, TABLE_FONT_SIZE, 1, rl.Color{205, 215, 230, 255})
-			y += TABLE_FONT_SIZE
+		row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * 20, layout.rect.width, 20}
+		if index == table.last_index {
+			rl.DrawRectangleRec(row_rect, rl.Color{62, 84, 118, 255})
+		} else if row % 2 == 1 {
+			rl.DrawRectangleRec(row_rect, rl.Color{28, 35, 48, 255})
 		}
-		line += 1
-		start = i + 1
+		_ = fmt.bprintf(row_text[:], "%6d   %d", index, table.values[index])
+		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 2}, 14, 0, rl.Color{205, 215, 230, 255})
 	}
-	if line < max_lines && start < used {
-		rl.DrawTextEx(font, cstring(&buf[start]), {rect.x + 2, y}, TABLE_FONT_SIZE, 1, rl.Color{205, 215, 230, 255})
-	}
+	rl.EndScissorMode()
+	draw_vscrollbar(layout, len(table.values))
 }

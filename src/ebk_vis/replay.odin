@@ -18,6 +18,19 @@ copy_text :: proc(dst: []u8, s: string) -> int {
 }
 
 /*
+A generic algorithm table reconstructed from DEF TABLE / SET TABLE and the
+matching semantic events. Values are stored as plain ints: a visualizer table is
+not interpreted, it is only displayed.
+*/
+Alg_Table :: struct {
+	name:       string,
+	is_dynamic: bool,
+	values:     [dynamic]int,
+	last_index: int,
+	last_value: int,
+}
+
+/*
 Playback keeps a lightweight replay of the algorithm tables. It is driven only
 by events parsed from a trace file; it never calls back into the compression
 algorithms. That keeps the visualizer deterministic and lets a user scrub to
@@ -57,6 +70,8 @@ Playback :: struct {
 	holes: [dynamic]int,
 	hole_len: [dynamic]int,
 
+	tables: [dynamic]Alg_Table,
+
 	status: [256]u8,
 	status_len: int,
 	scroll: int,
@@ -87,6 +102,10 @@ destroy_playback :: proc(pb: ^Playback) {
 	delete(pb.zips)
 	delete(pb.holes)
 	delete(pb.hole_len)
+	for &table in pb.tables {
+		delete(table.values)
+	}
+	delete(pb.tables)
 	pb^ = {}
 }
 
@@ -172,6 +191,13 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 	case .PHASE:
 		pb.phase = ebk.trace_phase_from_string(ev.text)
 
+	case .DEF_TABLE:
+		table := ensure_table(pb, ev.text, ev.extra == "DYN")
+		table.is_dynamic = ev.extra == "DYN"
+		if !table.is_dynamic && ev.a > len(table.values) {
+			resize_filled(&table.values, ev.a, -1)
+		}
+
 	case .TRI:
 		if ev.b >= 0 {
 			tri := int(ev.b / 3)
@@ -199,34 +225,43 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		set_at(&pb.vertex_done, ev.a, true, false)
 
 	case .MARK:
-		set_at(&pb.marks, ev.a, mark_value(ev.text), 0)
+		mark := mark_value(ev.text)
+		set_at(&pb.marks, ev.a, mark, 0)
+		set_named_table(pb, ebk.TABLE_VERTEX_MARKS, ev.a, mark)
 		pb.current_vertex = ev.a
 
 	case .VID:
 		set_at(&pb.vid, ev.a, ev.b, -1)
+		set_named_table(pb, "VID", ev.a, ev.b)
 
 	case .SET_TABLE:
+		set_named_table(pb, ev.text, ev.a, ev.b)
 		apply_table_set(pb, ev)
 
 	case .PUSH:
 		append(&pb.stack, ev.a)
+		push_table(pb, ev.text, ev.a)
 		pb.current_corner = ev.a
 
 	case .POP:
 		if len(pb.stack) > 0 {
 			pb.current_corner = pop(&pb.stack)
 		}
+		pop_table(pb, ev.text)
 
 	case .GLUE:
 		set_at(&pb.glues, ev.a, ev.b, -1)
+		set_named_table(pb, ebk.TABLE_GLUES, ev.a, ev.b)
 		pb.current_corner = ev.a
 
 	case .ZIP:
 		set_at(&pb.zips, ev.a, ev.c, -1)
+		set_named_table(pb, "ZIPS", ev.a, ev.c)
 		pb.current_corner = ev.a
 
 	case .HOLE:
 		set_at(&pb.holes, ev.a, ev.b, 0)
+		set_named_table(pb, ebk.TABLE_HOLES, ev.a, ev.b)
 		pb.current_corner = ev.a
 
 	case .GATE:
@@ -237,7 +272,7 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		pb.finished = true
 		pb.playing = false
 
-	case .HEADER, .SOURCE, .CODEC, .TRIANGLES, .COMPONENTS, .DEF_TABLE, .COMPONENT, .TOPOLOGY, .NOTE:
+	case .HEADER, .SOURCE, .CODEC, .TRIANGLES, .COMPONENTS, .COMPONENT, .TOPOLOGY, .NOTE:
 		// Kept in the raw log and table views; no extra state to replay.
 
 	case:
@@ -245,6 +280,47 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 	}
 
 	set_playback_status(pb, ebk.trace_summary(ev))
+}
+
+find_table :: proc(pb: ^Playback, name: string) -> ^Alg_Table {
+	for &table in pb.tables {
+		if table.name == name {
+			return &table
+		}
+	}
+	return nil
+}
+
+ensure_table :: proc(pb: ^Playback, name: string, is_dynamic: bool) -> ^Alg_Table {
+	if table := find_table(pb, name); table != nil {
+		return table
+	}
+	append(&pb.tables, Alg_Table{name = name, is_dynamic = is_dynamic, last_index = -1})
+	return &pb.tables[len(pb.tables) - 1]
+}
+
+set_named_table :: proc(pb: ^Playback, name: string, index, value: int) {
+	table := ensure_table(pb, name, true)
+	set_at(&table.values, index, value, -1)
+	table.last_index = index
+	table.last_value = value
+}
+
+push_table :: proc(pb: ^Playback, name: string, value: int) {
+	table := ensure_table(pb, name, true)
+	append(&table.values, value)
+	table.last_index = len(table.values) - 1
+	table.last_value = value
+}
+
+pop_table :: proc(pb: ^Playback, name: string) {
+	table := ensure_table(pb, name, true)
+	if len(table.values) == 0 {
+		return
+	}
+	value := pop(&table.values)
+	table.last_index = len(table.values)
+	table.last_value = value
 }
 
 apply_table_set :: proc(pb: ^Playback, ev: ebk.Trace_Event) {

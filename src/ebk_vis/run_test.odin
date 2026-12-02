@@ -58,6 +58,7 @@ test_run_builds_replayable_results :: proc(t: ^testing.T) {
 	for result in results.results {
 		reset_playback(&pb, result.log)
 		testing.expectf(t, pb.mode == result.log.mode, "%s reset lost its mode", result.label)
+		testing.expectf(t, len(pb.tables) > 0, "%s reset produced no algorithm tables", result.label)
 		seek_playback(&pb, result.log, len(result.log.events) / 2)
 		testing.expectf(t, pb.mode == result.log.mode, "%s seek lost its mode", result.label)
 		seek_playback(&pb, result.log, len(result.log.events) - 1)
@@ -81,6 +82,33 @@ test_default_result_falls_back_to_compression :: proc(t: ^testing.T) {
 	results.results[1].ok = false
 	results.results[2].ok = false
 	testing.expect_value(t, default_result_index(results), 0)
+}
+
+@(test)
+test_generic_tables_follow_trace_events :: proc(t: ^testing.T) {
+	events := [?]ebk.Trace_Event {
+		{kind = .DEF_TABLE, text = "STACK", extra = "DYN"},
+		{kind = .DEF_TABLE, text = "TRI_STEP", extra = "N", a = 2},
+		{kind = .PUSH, text = "STACK", a = 7},
+		{kind = .SET_TABLE, text = "TRI_STEP", a = 1, b = 4},
+		{kind = .POP, text = "STACK", a = 7},
+	}
+	log := ebk.Trace_Log{events = events[:]}
+
+	pb: Playback
+	reset_playback(&pb, log)
+	defer destroy_playback(&pb)
+
+	testing.expect_value(t, len(pb.tables), 2)
+	stack := find_table(&pb, "STACK")
+	testing.expectf(t, stack != nil && stack.is_dynamic, "PUSH did not create a dynamic STACK table")
+	testing.expectf(t, stack != nil && len(stack.values) == 0, "POP did not remove the stack entry")
+
+	steps := find_table(&pb, "TRI_STEP")
+	testing.expectf(t, steps != nil && !steps.is_dynamic, "fixed TRI_STEP table is missing")
+	testing.expectf(t, steps != nil && len(steps.values) == 2, "fixed table length was not reserved")
+	testing.expectf(t, steps != nil && steps.values[1] == 4, "SET TABLE did not update TRI_STEP")
+	testing.expectf(t, steps != nil && steps.last_index == 1, "last changed table cell was not recorded")
 }
 
 @(test)

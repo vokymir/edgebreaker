@@ -39,6 +39,15 @@ Panel :: struct {
 	drag_off:  rl.Vector2,
 }
 
+// One floating window per algorithm table. Values live in Playback::tables;
+// only geometry and scroll state live here.
+Alg_Window :: struct {
+	name:      string,
+	panel:     Panel,
+	scroll:    c.int,
+	scrolling: bool,
+}
+
 App :: struct {
 	screen:    Screen,
 	win_width: i32,
@@ -74,6 +83,9 @@ App :: struct {
 	playback:   Panel,
 	events:     Panel,
 	tables:     Panel,
+	table_scroll:    c.int,
+	table_scrolling: bool,
+	alg_windows:     [dynamic]Alg_Window,
 	playback_state: vis.Playback,
 	camera:     Camera,
 	op_colors:  bool,
@@ -177,6 +189,10 @@ cleanup_app :: proc(app: ^App) {
 	if app.results_live {
 		vis.destroy_results(&app.results)
 	}
+	for &window in app.alg_windows {
+		delete(window.name)
+	}
+	delete(app.alg_windows)
 	vis.destroy_playback(&app.playback_state)
 }
 
@@ -276,6 +292,7 @@ select_result :: proc(app: ^App, index: int) {
 	vis.reset_playback(&app.playback_state, r.log)
 	app.event_scroll = 0
 	app.event_cursor_seen = -1
+	app.table_scroll = 0
 	frame_camera(&app.camera, &r.mesh)
 	set_statusf(app, "Showing %s: %d events, %d issues.", r.label, len(r.log.events), len(r.log.issues))
 }

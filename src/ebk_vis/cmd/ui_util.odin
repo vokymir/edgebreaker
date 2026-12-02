@@ -3,7 +3,6 @@ package main
 import vis "../"
 
 import "core:c"
-import "core:fmt"
 import rl "vendor:raylib"
 
 PATH_CAP :: 1024
@@ -41,28 +40,6 @@ append_text :: proc(buf: []u8, used: ^int, s: string) {
 		used^ += n
 	}
 	buf[used^] = 0
-}
-
-append_byte :: proc(buf: []u8, used: ^int, b: u8) {
-	if len(buf) == 0 {
-		return
-	}
-	if used^ < 0 {
-		used^ = 0
-	}
-	if used^ >= len(buf) - 1 {
-		used^ = len(buf) - 1
-		buf[used^] = 0
-		return
-	}
-	buf[used^] = b
-	used^ += 1
-	buf[used^] = 0
-}
-
-append_int :: proc(buf: []u8, used: ^int, v: int) {
-	tmp: [32]u8
-	append_text(buf, used, fmt.bprintf(tmp[:], "%d", v))
 }
 
 buffer_string :: proc(buf: []u8) -> string {
