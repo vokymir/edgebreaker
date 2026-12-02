@@ -124,7 +124,8 @@ update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool) {
 	if rl.CheckCollisionPointRec(mouse, viewport) {
 		if c.mode == .ORBIT {
 			if rl.IsMouseButtonDown(.LEFT) {
-				// Tracking the model: drag right/up turns the view right/up.
+				// Grab-style orbit: the mesh follows the drag, so the camera
+				// moves in the opposite direction.
 				c.yaw -= delta.x * 0.008
 				c.pitch += delta.y * 0.008
 			}
@@ -136,7 +137,7 @@ update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool) {
 			c.dist *= math.pow(f32(0.9), wheel)
 		} else {
 			if rl.IsMouseButtonDown(.LEFT) || rl.IsMouseButtonDown(.RIGHT) {
-				// Look direction follows the drag.
+				// FPS-style look: the view follows the drag.
 				c.yaw += delta.x * 0.006
 				c.pitch -= delta.y * 0.006
 			}
