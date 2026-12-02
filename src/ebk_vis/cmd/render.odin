@@ -105,8 +105,9 @@ update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool) {
 	if rl.CheckCollisionPointRec(mouse, viewport) {
 		if c.mode == .ORBIT {
 			if rl.IsMouseButtonDown(.LEFT) {
-				c.yaw += delta.x * 0.008
-				c.pitch -= delta.y * 0.008
+				// Tracking the model: drag right/up turns the view right/up.
+				c.yaw -= delta.x * 0.008
+				c.pitch += delta.y * 0.008
 			}
 			if rl.IsMouseButtonDown(.RIGHT) {
 				right := camera_right(c^)
@@ -116,6 +117,7 @@ update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool) {
 			c.dist *= math.pow(f32(0.9), wheel)
 		} else {
 			if rl.IsMouseButtonDown(.LEFT) || rl.IsMouseButtonDown(.RIGHT) {
+				// Look direction follows the drag.
 				c.yaw += delta.x * 0.006
 				c.pitch -= delta.y * 0.006
 			}
@@ -127,16 +129,16 @@ update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool) {
 		dt := rl.GetFrameTime()
 		if c.mode == .ORBIT {
 			if rl.IsKeyDown(.LEFT) {
-				c.yaw -= 1.5 * dt
-			}
-			if rl.IsKeyDown(.RIGHT) {
 				c.yaw += 1.5 * dt
 			}
+			if rl.IsKeyDown(.RIGHT) {
+				c.yaw -= 1.5 * dt
+			}
 			if rl.IsKeyDown(.UP) {
-				c.pitch += 1.5 * dt
+				c.pitch -= 1.5 * dt
 			}
 			if rl.IsKeyDown(.DOWN) {
-				c.pitch -= 1.5 * dt
+				c.pitch += 1.5 * dt
 			}
 		} else {
 			forward := camera_dir(c^)
