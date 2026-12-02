@@ -469,13 +469,14 @@ CLERS history string, so the sequence reads like the algorithm does.
 */
 draw_symbol_history :: proc(app: ^App, rect: rl.Rectangle) {
 	pb := &app.playback_state
+	symbol_count := len(pb.symbol_text)
 	buf: [96]u8
 	y := rect.y + 2
-	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "CLERS history   %d symbols", pb.symbol_len))
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "CLERS history   %d symbols", symbol_count))
 	y += 26
 
 	content := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, 18)}
-	if pb.symbol_len == 0 {
+	if symbol_count == 0 {
 		gui_label({content.x + 4, content.y + 2, content.width - 8, 20}, "(no symbols yet)")
 		return
 	}
@@ -485,7 +486,7 @@ draw_symbol_history :: proc(app: ^App, rect: rl.Rectangle) {
 	line_h := size + 6
 	char_w := max(rl.MeasureTextEx(font, "C", size, 1).x, 1)
 	per_line := max(int(content.width / char_w), 1)
-	total_lines := (pb.symbol_len + per_line - 1) / per_line
+	total_lines := (symbol_count + per_line - 1) / per_line
 	visible_lines := max(int(content.height / line_h), 1)
 	first_line := max(total_lines - visible_lines, 0)
 
@@ -495,10 +496,10 @@ draw_symbol_history :: proc(app: ^App, rect: rl.Rectangle) {
 	row_text: [2]u8
 	for line in first_line ..< total_lines {
 		start := line * per_line
-		end := min(start + per_line, pb.symbol_len)
+		end := min(start + per_line, symbol_count)
 		line_y := content.y + f32(line - first_line) * line_h
 		for i in start ..< end {
-			active := i == pb.symbol_len - 1
+			active := i == symbol_count - 1
 			x := content.x + f32(i - start) * char_w
 			if active {
 				rl.DrawRectangleRec({x - 1, line_y - 2, char_w + 2, line_h}, HISTORY_ACTIVE_BG)

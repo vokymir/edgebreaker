@@ -67,10 +67,9 @@ Playback :: struct {
 	// triangle -> step and step -> triangle (corner/3) mappings
 	step_of_tri: [dynamic]int,
 	tri_of_step: [dynamic]int,
-	// CLERS symbols by step
-	symbols: [dynamic]u8,
-	symbol_text: [256]u8,
-	symbol_len: int,
+	// CLERS symbols by step, plus the applied history shown as one string.
+	symbols:     [dynamic]u8,
+	symbol_text: [dynamic]u8,
 
 	marks: [dynamic]int,
 	vertex_done: [dynamic]bool,
@@ -105,6 +104,7 @@ destroy_playback :: proc(pb: ^Playback) {
 	delete(pb.step_of_tri)
 	delete(pb.tri_of_step)
 	delete(pb.symbols)
+	delete(pb.symbol_text)
 	delete(pb.marks)
 	delete(pb.vertex_done)
 	delete(pb.vid)
@@ -138,6 +138,7 @@ prepare_playback :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 	resize_filled(&pb.step_of_tri, n_triangles, -1)
 	resize_filled(&pb.tri_of_step, n_triangles, -1)
 	resize_filled(&pb.symbols, n_triangles, '?')
+	reserve(&pb.symbol_text, n_triangles)
 	resize_filled(&pb.marks, n_vertices, 0)
 	resize_filled(&pb.vertex_done, n_vertices, false)
 	resize_filled(&pb.vid, n_vertices, -1)
@@ -243,11 +244,7 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		if ev.a >= 0 && ev.a < len(pb.tri_of_step) {
 			pb.current_triangle = pb.tri_of_step[ev.a]
 		}
-		if pb.symbol_len < len(pb.symbol_text) - 1 {
-			pb.symbol_text[pb.symbol_len] = ev.symbol
-			pb.symbol_len += 1
-			pb.symbol_text[pb.symbol_len] = 0
-		}
+		append(&pb.symbol_text, ev.symbol)
 
 	case .V:
 		pb.current_vertex = ev.a

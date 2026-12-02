@@ -109,6 +109,28 @@ test_phase_segments_group_contiguous_events :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_symbol_history_grows_past_display_buffers :: proc(t: ^testing.T) {
+	// The history used to live in a fixed 256-byte buffer, so large meshes
+	// silently stopped adding symbols. It must now follow every T event.
+	events: [320]ebk.Trace_Event
+	for &event, i in events {
+		event = {kind = .T, a = i, symbol = 'C'}
+	}
+	log := ebk.Trace_Log{events = events[:], mode = .COMPRESS, triangles = len(events)}
+
+	pb: Playback
+	seek_playback(&pb, log, len(events) - 1)
+	defer destroy_playback(&pb)
+
+	testing.expect_value(t, len(pb.symbol_text), len(events))
+	if len(pb.symbol_text) != len(events) {
+		return
+	}
+	testing.expect_value(t, pb.symbol_text[0], 'C')
+	testing.expect_value(t, pb.symbol_text[len(events) - 1], 'C')
+}
+
+@(test)
 test_default_result_falls_back_to_compression :: proc(t: ^testing.T) {
 	results: Results
 	results.results = make([dynamic]Result, 3)
