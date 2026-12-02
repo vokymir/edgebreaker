@@ -17,6 +17,8 @@ assets/*
 ebk/ebk
 ebk-vis/ebk-vis
 vibed-vis/vibed-vis
+# `odin build src/ebk_vis/cmd` defaults to this name in the repo root
+/cmd.exe
 
 # logs
 log*
