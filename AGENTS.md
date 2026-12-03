@@ -14,11 +14,15 @@ visualizer.
 Run from the repository root. Windows uses the Odin installation on `PATH`.
 
 ```sh
-odin build src/ebk_vis/cmd -define:TRACE=true -strict-style -vet
+odin build src/ebk_vis/cmd -out:ebk_vis.exe -define:TRACE=true -strict-style -vet
 odin test src/ebk_vis -define:TRACE=true -strict-style -vet
 odin test src/ebk_vis/cmd -define:TRACE=true -strict-style -vet
 (cd src/ebk && odin test . -define:TRACE=true -strict-style -vet)
 ```
+
+The GUI build uses an explicit `-out:ebk_vis.exe` because the default output name
+for `src/ebk_vis/cmd` is `cmd.exe`, which Windows can refuse to create in some
+checkout directories.
 
 The stricter flags used during this work are `-vet-style -vet-tabs`; code must pass
 those too. `src/ebk` round-trip tests load assets with paths relative to the
@@ -115,10 +119,15 @@ must leave the build and the tests passing with the commands above.
 
 ## Current work state (temporary, update while working)
 
-Last updated: 2026-12-03. Active branch: `master`.
+Last updated: 2026-12-03. Active branch: `master` in
+`C:\Users\javok\Downloads\edgebreaker`.
 
 `refactor/single-edgebreaker-package` and `visual-simplification` have been merged
 into `master`; future work stays on `master`.
+
+Current task: the main checkout must stay on `master` and include all previous
+visualizer work. Update this file at each step, keep commits small, run the checks,
+and push each commit to `origin/master`.
 
 Goal: keep the visualizer requirements complete and the build green on `master`.
 
@@ -150,7 +159,7 @@ Remaining work:
 
 Verification commands in use:
 ```sh
-odin build src/ebk_vis/cmd -define:TRACE=true -strict-style -vet-style -vet-tabs
+odin build src/ebk_vis/cmd -out:ebk_vis.exe -define:TRACE=true -strict-style -vet-style -vet-tabs
 odin test src/ebk_vis -define:TRACE=true -strict-style -vet-style -vet-tabs
 odin test src/ebk_vis/cmd -define:TRACE=true -strict-style -vet-style -vet-tabs
 (cd src/ebk && odin test . -define:TRACE=true -strict-style -vet-style -vet-tabs)

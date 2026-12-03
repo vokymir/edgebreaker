@@ -20,6 +20,7 @@ vibed-vis/vibed-vis
 # `odin build src/ebk_vis/cmd` defaults to this name in the repo root
 /cmd
 /cmd.exe
+/ebk_vis.exe
 
 # logs
 log*
