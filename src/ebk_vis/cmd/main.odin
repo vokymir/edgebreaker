@@ -31,6 +31,8 @@ Panel :: struct {
 	dragging:  bool,
 	resizing:  bool,
 	drag_off:  rl.Vector2,
+	// Higher z values draw later and receive input first.
+	z: int,
 }
 
 // One floating window per algorithm table. Values live in Playback::tables;
@@ -51,11 +53,6 @@ App :: struct {
 	output_dir:  [PATH_CAP]u8,
 	path_edit:   bool,
 	output_edit: bool,
-
-	browser_path:      [PATH_CAP]u8,
-	browser_entries:   [dynamic]Browser_Entry,
-	browser_scroll:    c.int,
-	browser_scrolling: bool,
 
 	event_scroll:      c.int,
 	event_cursor_seen: int,
@@ -161,21 +158,6 @@ init_app :: proc(app: ^App) {
 		delete(cache)
 	}
 
-	// Start in ./assets when the visualizer is launched from the repository
-	// root; otherwise fall back to the user's home directory.
-	start_dir := "."
-	if os.is_directory("assets") {
-		start_dir = "assets"
-	} else {
-		home, home_err := os.user_home_dir(context.allocator)
-		if home_err == nil && home != "" {
-			start_dir = home
-			defer delete(home)
-		}
-	}
-	_ = copy_text(app.browser_path[:], start_dir)
-	refresh_browser(app)
-
 	w, h := f32(app.win_width), f32(app.win_height)
 	init_panel(&app.viewport, "Viewport", 16, MENU_H + 8, w * 0.56, h - MENU_H - 56)
 	init_panel(&app.playback, "Playback", w * 0.58, MENU_H + 8, w * 0.40, 158)
@@ -198,8 +180,6 @@ cleanup_app :: proc(app: ^App) {
 	}
 	delete(app.alg_windows)
 	delete(app.vertex_visible)
-	clear_browser_entries(app)
-	delete(app.browser_entries)
 	vis.destroy_playback(&app.playback_state)
 }
 
@@ -384,22 +364,9 @@ select_file :: proc(app: ^App, path: string) {
 		set_statusf(app, "OBJ file not found: %s", path)
 		return
 	}
-	// `path` may alias browser_path or obj_path; clone it before changing
-	// either buffer, then keep the browser on the selected file's directory.
-	owned := strings.clone(path, context.allocator) or_else ""
-	if owned == "" {
-		set_status(app, "Could not copy the selected path.")
-		return
-	}
-	defer delete(owned)
-
-	_ = copy_text(app.obj_path[:], owned)
+	_ = copy_text(app.obj_path[:], path)
 	app.path_edit = false
-	if dir := os.dir(owned); dir != "" {
-		_ = copy_text(app.browser_path[:], dir)
-	}
-	refresh_browser(app)
-	set_statusf(app, "Selected %s", owned)
+	set_statusf(app, "Selected %s", path)
 }
 
 set_status :: proc(app: ^App, message: string) {
