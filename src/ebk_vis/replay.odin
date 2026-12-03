@@ -65,6 +65,11 @@ Playback :: struct {
 	current_corner: int,
 	current_triangle: int,
 
+	// Geometry is one pass: a T event marks a triangle and fixes no vertex,
+	// while a V event fixes exactly one vertex position.
+	geometry_fixed_vertex:  int,
+	geometry_vertices_done: int,
+
 	// triangle -> step and step -> triangle (corner/3) mappings
 	step_of_tri: [dynamic]int,
 	tri_of_step: [dynamic]int,
@@ -111,6 +116,7 @@ init_playback :: proc(pb: ^Playback) {
 	pb.current_corner = -1
 	pb.current_triangle = -1
 	pb.current_component = -1
+	pb.geometry_fixed_vertex = -1
 	set_playback_status(pb, "ready")
 }
 
@@ -285,6 +291,10 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 
 	case .PHASE:
 		pb.phase = ebk.trace_phase_from_string(ev.text)
+		if pb.phase == .GEOMETRY {
+			// A fresh geometry pass has not fixed a vertex yet.
+			pb.geometry_fixed_vertex = -1
+		}
 
 	case .DEF_TABLE:
 		table := ensure_table(pb, ev.text, ev.extra == "DYN")
@@ -309,10 +319,11 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 
 	case .T:
 		if ev.phase == .GEOMETRY {
-			// The geometry pass walks the same triangles again to place
-			// vertices. It must not replay the CLERS string, and its `a` field
-			// is a triangle index rather than a step.
+			// The single geometry pass walks triangles to place vertices. It
+			// must not replay the CLERS string, and its `a` field is a triangle
+			// index rather than a step. This event fixes no vertex by itself.
 			pb.current_triangle = ev.a
+			pb.geometry_fixed_vertex = -1
 			break
 		}
 		pb.current_step = ev.a
@@ -334,7 +345,15 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 	case .V:
 		pb.current_vertex = ev.a
 		resize_filled(&pb.vid, ev.a + 1, -1)
+		if ev.a >= 0 && (ev.a >= len(pb.vertex_done) || !pb.vertex_done[ev.a]) {
+			// Every V event fixes exactly one vertex; geometry steps alternate
+			// between a triangle marker (zero vertices) and this.
+			pb.geometry_vertices_done += 1
+		}
 		set_at(&pb.vertex_done, ev.a, true, false)
+		if ev.phase == .GEOMETRY {
+			pb.geometry_fixed_vertex = ev.a
+		}
 		update_named_table(pb, ebk.TABLE_VERTEX_DONE, ev.a, 1)
 
 	case .MARK:

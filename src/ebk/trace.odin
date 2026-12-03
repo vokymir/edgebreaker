@@ -258,6 +258,11 @@ is not meant to be parsed; it adds context such as table names and symbols.
 trace_summary :: proc(ev: Trace_Event) -> string {
 	switch ev.kind {
 	case .T:
+		if ev.phase == .GEOMETRY {
+			// Geometry T events mark a triangle on the single geometry pass.
+			// They are not CLERS symbols and must not look like one.
+			return fmt.tprintf("geometry gate: triangle %d", ev.a)
+		}
 		return fmt.tprintf("triangle %d -> %c", ev.a, ev.symbol == 0 ? '?' : rune(ev.symbol))
 	case .V:
 		return fmt.tprintf("vertex %d", ev.a)

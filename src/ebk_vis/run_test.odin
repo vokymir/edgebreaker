@@ -167,6 +167,41 @@ test_curated_tables_match_replay_mode :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_geometry_pass_fixes_at_most_one_vertex_per_step :: proc(t: ^testing.T) {
+	events := [?]ebk.Trace_Event {
+		{kind = .MODE, text = "DECOMPRESS"},
+		{kind = .DEF_TABLE, text = "VERTICES", extra = "N", a = 6},
+		{kind = .PHASE, text = "GEOMETRY"},
+		{kind = .T, phase = .GEOMETRY, a = 0, symbol = 'C'},
+		{kind = .V, phase = .GEOMETRY, a = 4},
+		{kind = .T, phase = .GEOMETRY, a = 1, symbol = 'L'},
+		{kind = .V, phase = .GEOMETRY, a = 5},
+	}
+	log := ebk.Trace_Log{events = events[:], mode = .DECOMPRESS, triangles = 2}
+
+	pb: Playback
+	defer destroy_playback(&pb)
+
+	seek_playback(&pb, log, 2)
+	testing.expect_value(t, pb.geometry_fixed_vertex, -1)
+	testing.expect_value(t, pb.geometry_vertices_done, 0)
+
+	// A geometry T event marks a triangle and fixes no vertex.
+	seek_playback(&pb, log, 3)
+	testing.expect_value(t, pb.geometry_fixed_vertex, -1)
+	testing.expect_value(t, pb.geometry_vertices_done, 0)
+
+	// A V event fixes exactly one vertex.
+	seek_playback(&pb, log, 4)
+	testing.expect_value(t, pb.geometry_fixed_vertex, 4)
+	testing.expect_value(t, pb.geometry_vertices_done, 1)
+
+	seek_playback(&pb, log, 6)
+	testing.expect_value(t, pb.geometry_fixed_vertex, 5)
+	testing.expect_value(t, pb.geometry_vertices_done, 2)
+}
+
+@(test)
 test_generic_tables_follow_trace_events :: proc(t: ^testing.T) {
 	events := [?]ebk.Trace_Event {
 		{kind = .DEF_TABLE, text = "STACK", extra = "DYN"},
