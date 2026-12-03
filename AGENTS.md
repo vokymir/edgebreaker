@@ -88,3 +88,44 @@ normal release builds.
 
 Keep commits small and thematic (one fix or feature per commit). Every commit
 must leave the build and the tests passing with the commands above.
+
+## Current work state (temporary, update while working)
+
+Last updated: 2026-12-03. Branch `refactor/single-edgebreaker-package`, pushed to
+origin through `05f35c7`.
+
+Goal: finish the remaining visualizer requirements and push each focused commit.
+
+Completed in this work state:
+- Decoder trace selected by default; per-result trace selection stays authoritative.
+- Orbit/fly camera framing, direction, toggle and tests.
+- Virtualized event list, selection/scroll separation, arrow navigation with focus.
+- Generic per-table floating windows driven by `DEF TABLE` / `SET TABLE` / PUSH / POP.
+- Operation coloring only after the operation has run.
+- Bundled IBM Plex Mono font.
+- Settings OBJ browser: editable/pasteable directory-or-OBJ path, Go/Up/Refresh,
+  sorted dirs-first entries, folder click, OBJ selection updates `obj_path` and
+  keeps the browser in the selected file's directory.
+- `Replayed tables` manager panel in VIS: curated tables with checkboxes,
+  Show all / Hide all, independent scroll, closable/reopenable from the top menu.
+- Table windows are created closed; the manager is the entry point.
+- Top menu spacing fits Viewport, Playback, Events (developer mode), Tables,
+  Colors, Cam and Fit without overlapping the Trace combo.
+- Two-column Settings layout verified at 1280x800, 900x700 and 700x560.
+
+Remaining work:
+- No known visualizer requirements outstanding. Fix the small label overflows and
+  naming mismatches noted above when touching the affected panels.
+- `mobius_strip.obj` and `non_orientable.obj` round-trip failures are known and
+  were not investigated in this work state.
+
+Verification commands in use:
+```sh
+odin build src/ebk_vis/cmd -define:TRACE=true -strict-style -vet-style -vet-tabs
+odin test src/ebk_vis -define:TRACE=true -strict-style -vet-style -vet-tabs
+odin test src/ebk_vis/cmd -define:TRACE=true -strict-style -vet-style -vet-tabs
+(cd src/ebk && odin test . -define:TRACE=true -strict-style -vet-style -vet-tabs)
+```
+
+Push policy for this session: commit small, run the checks above, push each commit
+to `origin/refactor/single-edgebreaker-package`.
