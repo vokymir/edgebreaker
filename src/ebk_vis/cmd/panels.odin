@@ -35,6 +35,68 @@ init_panel :: proc(p: ^Panel, title: string, x, y, width, height: f32) {
 	}
 }
 
+// Higher z means drawn later and allowed to receive input first.
+focus_panel :: proc(app: ^App, p: ^Panel) {
+	if app == nil || p == nil {
+		return
+	}
+	app.next_z += 1
+	p.z = app.next_z
+}
+
+// Topmost open panel under the mouse. Panels that are being dragged or resized
+// keep the mouse captured even when the pointer leaves their rectangle.
+frontmost_panel :: proc(panels: []^Panel, mouse: rl.Vector2) -> ^Panel {
+	best: ^Panel
+	for p in panels {
+		if p == nil || !p.open || !rl.CheckCollisionPointRec(mouse, p.rect) {
+			continue
+		}
+		if best == nil || p.z > best.z {
+			best = p
+		}
+	}
+	return best
+}
+
+captured_panel :: proc(panels: []^Panel) -> ^Panel {
+	for p in panels {
+		if p != nil && (p.dragging || p.resizing) {
+			return p
+		}
+	}
+	return nil
+}
+
+// Custom controls keep their drag capture outside the panel rectangle, so they
+// also have to keep the panel interactive until the mouse button is released.
+input_capture_panel :: proc(app: ^App) -> ^Panel {
+	if app.step_slider_dragging {
+		return &app.playback
+	}
+	if app.event_scrolling {
+		return &app.events
+	}
+	for &window in app.alg_windows {
+		if window.scrolling {
+			return &window.panel
+		}
+	}
+	return nil
+}
+
+sort_panels_by_z :: proc(panels: []^Panel) {
+	for i in 1 ..< len(panels) {
+		key := panels[i]
+		j := i
+		for j > 0 && panels[j - 1].z > key.z {
+			panels[j] = panels[j - 1]
+			j -= 1
+		}
+		panels[j] = key
+	}
+}
+
 clamp_all_panels :: proc(app: ^App) {
 	clamp_panel(app, &app.viewport)
 	clamp_panel(app, &app.playback)
@@ -101,6 +163,7 @@ ensure_alg_window :: proc(app: ^App, name: string) -> ^Alg_Window {
 	rect := default_alg_window_rect(app, name)
 	init_panel(&window.panel, owned, rect.x, rect.y, rect.width, rect.height)
 	window.panel.open = true
+	focus_panel(app, &window.panel)
 	return window
 }
 
@@ -168,8 +231,10 @@ draw_panel_grip :: proc(p: ^Panel) {
 	}
 }
 
-// Draws a movable, resizable, minimizable in-window panel.
-draw_panel :: proc(app: ^App, p: ^Panel, min_w, min_h: f32) -> bool {
+// Draws a movable, resizable, minimizable in-window panel. Only the frontmost
+// panel under the mouse is interactive; the others are drawn with raygui locked
+// so they cannot steal clicks from the panel on top.
+draw_panel :: proc(app: ^App, p: ^Panel, min_w, min_h: f32, interactive: bool = true) -> bool {
 	if p == nil || !p.open {
 		return false
 	}
@@ -181,23 +246,25 @@ draw_panel :: proc(app: ^App, p: ^Panel, min_w, min_h: f32) -> bool {
 	title_rect := rl.Rectangle{p.rect.x + 6, p.rect.y + 5, max(p.rect.width - 74, 1), TITLE_H - 10}
 	grip_rect := panel_grip_rect(p)
 
-	if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, title_rect) {
-		p.dragging = true
-		p.drag_off = {mouse.x - p.rect.x, mouse.y - p.rect.y}
-	}
-	if !p.minimized && rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, grip_rect) {
-		p.resizing = true
+	if interactive {
+		if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, title_rect) {
+			p.dragging = true
+			p.drag_off = {mouse.x - p.rect.x, mouse.y - p.rect.y}
+		}
+		if !p.minimized && rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, grip_rect) {
+			p.resizing = true
+		}
 	}
 	if !rl.IsMouseButtonDown(.LEFT) {
 		p.dragging = false
 		p.resizing = false
 	}
-	if p.dragging {
+	if interactive && p.dragging {
 		p.rect.x = mouse.x - p.drag_off.x
 		p.rect.y = mouse.y - p.drag_off.y
 		clamp_panel(app, p)
 	}
-	if p.resizing {
+	if interactive && p.resizing {
 		p.rect.width = max(mouse.x - p.rect.x, min_w)
 		p.rect.height = max(mouse.y - p.rect.y, min_h)
 		clamp_panel(app, p)
@@ -221,32 +288,102 @@ draw_panel :: proc(app: ^App, p: ^Panel, min_w, min_h: f32) -> bool {
 	return !p.minimized
 }
 
-draw_vis :: proc(app: ^App) {
-	draw_menu(app)
-	sync_alg_windows(app)
-	if draw_panel(app, &app.viewport, 320, 200) {
-		draw_viewport_content(app, panel_content(&app.viewport))
+PANEL_LIMIT :: 16
+
+collect_panels :: proc(app: ^App, panels: []^Panel) -> int {
+	count := 0
+	if count < len(panels) {
+		panels[count] = &app.viewport
+		count += 1
 	}
-	draw_panel_grip(&app.viewport)
-	if draw_panel(app, &app.playback, 280, 164) {
-		draw_playback_content(app, panel_content(&app.playback))
+	if count < len(panels) {
+		panels[count] = &app.playback
+		count += 1
 	}
-	draw_panel_grip(&app.playback)
-	if app.dev_mode && draw_panel(app, &app.events, 280, 180) {
-		draw_events_content(app, panel_content(&app.events))
+	if app.dev_mode && count < len(panels) {
+		panels[count] = &app.events
+		count += 1
 	}
-	draw_panel_grip(&app.events)
+	pb := &app.playback_state
 	for &window in app.alg_windows {
-		pb := &app.playback_state
-		if !window.panel.open ||
-		   vis.find_table(pb, window.name) == nil ||
+		if count >= len(panels) {
+			break
+		}
+		if !window.panel.open {
+			continue
+		}
+		if vis.find_table(pb, window.name) == nil ||
 		   !vis.visible_table_name(pb.mode, pb.decoder, window.name) {
 			continue
 		}
-		if draw_panel(app, &window.panel, 240, 160) {
-			draw_alg_window_content(app, &window, panel_content(&window.panel))
+		panels[count] = &window.panel
+		count += 1
+	}
+	return count
+}
+
+draw_one_panel :: proc(app: ^App, p: ^Panel, interactive: bool) {
+	min_w, min_h: f32 = 240, 160
+	if p == &app.viewport {
+		min_w, min_h = 320, 200
+	} else if p == &app.playback {
+		min_w, min_h = 280, 164
+	} else if p == &app.events {
+		min_w, min_h = 280, 180
+	}
+
+	if draw_panel(app, p, min_w, min_h, interactive) {
+		if p == &app.viewport {
+			draw_viewport_content(app, panel_content(p), interactive)
+		} else if p == &app.playback {
+			draw_playback_content(app, panel_content(p), interactive)
+		} else if p == &app.events {
+			draw_events_content(app, panel_content(p), interactive)
+		} else {
+			for &window in app.alg_windows {
+				if &window.panel == p {
+					draw_alg_window_content(app, &window, panel_content(p), interactive)
+					break
+				}
+			}
 		}
-		draw_panel_grip(&window.panel)
+	}
+	draw_panel_grip(p)
+}
+
+draw_vis :: proc(app: ^App) {
+	draw_menu(app)
+	sync_alg_windows(app)
+
+	panels: [PANEL_LIMIT]^Panel
+	count := collect_panels(app, panels[:])
+	mouse := rl.GetMousePosition()
+	if rl.IsMouseButtonPressed(.LEFT) {
+		if top := frontmost_panel(panels[:count], mouse); top != nil {
+			focus_panel(app, top)
+		}
+	}
+	sort_panels_by_z(panels[:count])
+
+	// A panel that is already dragging or resizing keeps the mouse even when
+	// the pointer moves outside its rectangle. Otherwise the topmost panel under
+	// the mouse owns input and every panel below it is drawn with raygui locked.
+	target := captured_panel(panels[:count])
+	if target == nil {
+		target = input_capture_panel(app)
+	}
+	if target == nil {
+		target = frontmost_panel(panels[:count], mouse)
+	}
+	for p in panels[:count] {
+		interactive := target == nil || p == target
+		if !interactive {
+			rl.GuiLock()
+		}
+		draw_one_panel(app, p, interactive)
+		if !interactive {
+			rl.GuiUnlock()
+		}
 	}
 	draw_status(app, 8, f32(app.win_height) - 24, f32(app.win_width) - 16)
 }
@@ -295,7 +432,6 @@ draw_menu :: proc(app: ^App) {
 }
 
 menu_toggle :: proc(app: ^App, label: string, panel: ^Panel, x: ^f32) {
-	_ = app
 	buf: [160]u8
 	_ = fmt.bprintf(buf[:], "%s %s", panel.open ? "[x]" : "[ ]", label)
 	if rl.GuiButton({x^, 6, 128, 28}, to_cstr(buf[:])) {
@@ -303,12 +439,93 @@ menu_toggle :: proc(app: ^App, label: string, panel: ^Panel, x: ^f32) {
 		if panel.open {
 			panel.minimized = false
 			panel.rect.height = panel.full_h
+			focus_panel(app, panel)
 		}
 	}
 	x^ += 134
 }
 
-draw_playback_content :: proc(app: ^App, rect: rl.Rectangle) {
+// Maps a mouse x coordinate on the step track to an event index. The track
+// represents progress cursor+1 out of the total, so the inverse is
+// round(fraction * total) - 1, clamped to a real event.
+step_from_position :: proc(x: f32, track: rl.Rectangle, total: int) -> int {
+	if total <= 1 || track.width <= 0 {
+		return 0
+	}
+	fraction := clamp((x - track.x) / track.width, 0, 1)
+	return clamp(int(fraction * f32(total) + 0.5) - 1, 0, total - 1)
+}
+
+/*
+The step bar is handled explicitly instead of through raygui so clicking and
+dragging always seek, including after a drag leaves the widget. Every frame of a
+drag reuses the normal seek path, which keeps playback deterministic.
+*/
+draw_step_bar :: proc(
+	app: ^App,
+	pb: ^vis.Playback,
+	log: vis.Trace_Log,
+	rect: rl.Rectangle,
+	interactive: bool,
+) {
+	total := len(log.events)
+	if total <= 0 {
+		return
+	}
+	label_w := min(f32(132), rect.width * 0.45)
+	track := rl.Rectangle{
+		rect.x + label_w,
+		rect.y + rect.height / 2 - 4,
+		max(rect.width - label_w, 12),
+		8,
+	}
+	hit := rl.Rectangle{track.x - 8, rect.y, track.width + 16, rect.height}
+	mouse := rl.GetMousePosition()
+
+	if interactive && rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, hit) {
+		app.step_slider_dragging = true
+	}
+	if !rl.IsMouseButtonDown(.LEFT) {
+		app.step_slider_dragging = false
+	}
+	if app.step_slider_dragging {
+		target := step_from_position(mouse.x, track, total)
+		if target != pb.cursor {
+			pb.playing = false
+			vis.seek_playback(pb, log, target)
+		}
+	}
+
+	progress := clamp(f32(pb.cursor + 1) / f32(total), 0, 1)
+	filled := track.width * progress
+	rl.DrawRectangleRec(track, rl.Color{48, 58, 76, 255})
+	if filled > 0 {
+		rl.DrawRectangleRec(
+			{track.x, track.y, filled, track.height},
+			rl.Color{110, 170, 240, 255},
+		)
+	}
+	hover := rl.CheckCollisionPointRec(mouse, hit)
+	radius := f32(7) if app.step_slider_dragging || hover else f32(5)
+	rl.DrawCircleV(
+		{track.x + filled, track.y + track.height / 2},
+		radius,
+		rl.Color{190, 224, 255, 255},
+	)
+
+	label_buf: [64]u8
+	_ = fmt.bprintf(label_buf[:], "step %d/%d", max(pb.cursor + 1, 0), total)
+	rl.DrawTextEx(
+		ui_font(app),
+		to_cstr(label_buf[:]),
+		{rect.x, rect.y + 2},
+		UI_SMALL_TEXT_SIZE,
+		0,
+		ROW_TEXT_COLOR,
+	)
+}
+
+draw_playback_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool = true) {
 	log := current_log(app)
 	pb := &app.playback_state
 	if len(log.events) == 0 {
@@ -348,19 +565,7 @@ draw_playback_content :: proc(app: ^App, rect: rl.Rectangle) {
 	draw_phase_timeline(app, pb, {rect.x + 8, y, rect.width - 16, 20}, len(log.events))
 	y += 24
 
-	progress := f32(pb.cursor + 1)
-	progress_buf: [64]u8
-	if rl.GuiSlider(
-		{rect.x + 8, y, rect.width - 16, 20},
-		"step",
-		cstr(fmt.tprintf("%d/%d", max(pb.cursor + 1, 0), len(log.events)), progress_buf[:]),
-		&progress,
-		0,
-		f32(len(log.events)),
-	) != 0 {
-		pb.playing = false
-		vis.seek_playback(pb, log, int(progress) - 1)
-	}
+	draw_step_bar(app, pb, log, {rect.x + 8, y, rect.width - 16, 20}, interactive)
 
 	y += 26
 	speed := pb.speed
@@ -434,7 +639,7 @@ phase_name :: proc(phase: ebk.Trace_Phase) -> string {
 	return "initial"
 }
 
-draw_events_content :: proc(app: ^App, rect: rl.Rectangle) {
+draw_events_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool = true) {
 	log := current_log(app)
 	if len(log.events) == 0 {
 		rl.GuiLabel({rect.x + 8, rect.y + 8, rect.width - 16, 24}, "(empty trace)")
@@ -456,7 +661,14 @@ draw_events_content :: proc(app: ^App, rect: rl.Rectangle) {
 		app.event_cursor_seen = cursor
 	}
 
-	layout := list_layout(rect, len(log.events), EVENT_ROW_H, &app.event_scroll, &app.event_scrolling)
+	layout := list_layout(
+		rect,
+		len(log.events),
+		EVENT_ROW_H,
+		&app.event_scroll,
+		&app.event_scrolling,
+		interactive,
+	)
 	mouse := rl.GetMousePosition()
 	if layout.clicked >= 0 {
 		app.event_focus = true
@@ -465,7 +677,7 @@ draw_events_content :: proc(app: ^App, rect: rl.Rectangle) {
 			vis.seek_playback(&app.playback_state, log, layout.clicked)
 		}
 		cursor = app.playback_state.cursor
-	} else if rl.IsMouseButtonPressed(.LEFT) && !rl.CheckCollisionPointRec(mouse, app.events.rect) {
+	} else if interactive && rl.IsMouseButtonPressed(.LEFT) && !rl.CheckCollisionPointRec(mouse, app.events.rect) {
 		app.event_focus = false
 	}
 
@@ -497,7 +709,12 @@ draw_events_content :: proc(app: ^App, rect: rl.Rectangle) {
 	}
 }
 
-draw_alg_window_content :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle) {
+draw_alg_window_content :: proc(
+	app: ^App,
+	window: ^Alg_Window,
+	rect: rl.Rectangle,
+	interactive: bool = true,
+) {
 	table := vis.find_table(&app.playback_state, window.name)
 	if table == nil {
 		return
@@ -507,9 +724,9 @@ draw_alg_window_content :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectang
 	case ebk.TABLE_SYMBOLS:
 		draw_symbol_history(app, rect)
 	case ebk.TABLE_STACK:
-		draw_stack_cells(app, window, table, rect)
+		draw_stack_cells(app, window, table, rect, interactive)
 	case:
-		draw_table_rows(app, window, table, rect)
+		draw_table_rows(app, window, table, rect, interactive)
 	}
 }
 
@@ -588,7 +805,13 @@ draw_symbol_history :: proc(app: ^App, rect: rl.Rectangle) {
 The stack is shown as vertical cells, newest cell first, matching the diagram
 where the active gate is at the top of a stack drawn on the right.
 */
-draw_stack_cells :: proc(app: ^App, window: ^Alg_Window, table: ^vis.Alg_Table, rect: rl.Rectangle) {
+draw_stack_cells :: proc(
+	app: ^App,
+	window: ^Alg_Window,
+	table: ^vis.Alg_Table,
+	rect: rl.Rectangle,
+	interactive: bool = true,
+) {
 	buf: [96]u8
 	y := rect.y + 2
 	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "STACK   %d cells", len(table.values)))
@@ -600,7 +823,14 @@ draw_stack_cells :: proc(app: ^App, window: ^Alg_Window, table: ^vis.Alg_Table, 
 		return
 	}
 
-	layout := list_layout(list_rect, len(table.values), STACK_CELL_H, &window.scroll, &window.scrolling)
+	layout := list_layout(
+		list_rect,
+		len(table.values),
+		STACK_CELL_H,
+		&window.scroll,
+		&window.scrolling,
+		interactive,
+	)
 	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
 	defer rl.EndScissorMode()
 
@@ -625,7 +855,13 @@ draw_stack_cells :: proc(app: ^App, window: ^Alg_Window, table: ^vis.Alg_Table, 
 	draw_vscrollbar(layout, len(table.values))
 }
 
-draw_table_rows :: proc(app: ^App, window: ^Alg_Window, table: ^vis.Alg_Table, rect: rl.Rectangle) {
+draw_table_rows :: proc(
+	app: ^App,
+	window: ^Alg_Window,
+	table: ^vis.Alg_Table,
+	rect: rl.Rectangle,
+	interactive: bool = true,
+) {
 	// Separate buffers: a formatted string may alias its buffer, so reusing one
 	// here would make the second label overwrite the first.
 	kind_buf: [64]u8
@@ -649,7 +885,14 @@ draw_table_rows :: proc(app: ^App, window: ^Alg_Window, table: ^vis.Alg_Table, r
 		return
 	}
 
-	layout := list_layout(list_rect, len(table.values), LIST_ROW_H, &window.scroll, &window.scrolling)
+	layout := list_layout(
+		list_rect,
+		len(table.values),
+		LIST_ROW_H,
+		&window.scroll,
+		&window.scrolling,
+		interactive,
+	)
 	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
 	font := ui_font(app)
 	row_text: [128]u8

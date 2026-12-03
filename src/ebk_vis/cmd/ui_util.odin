@@ -76,7 +76,14 @@ List_Layout :: struct {
 	scroll:     int,
 }
 
-list_layout :: proc(rect: rl.Rectangle, count: int, row_h: f32, scroll: ^c.int, scrolling: ^bool) -> List_Layout {
+list_layout :: proc(
+	rect: rl.Rectangle,
+	count: int,
+	row_h: f32,
+	scroll: ^c.int,
+	scrolling: ^bool,
+	interactive: bool = true,
+) -> List_Layout {
 	bar_w := f32(14)
 	layout := List_Layout {
 		rect       = {rect.x, rect.y, max(rect.width - bar_w - 4, 1), rect.height},
@@ -87,7 +94,7 @@ list_layout :: proc(rect: rl.Rectangle, count: int, row_h: f32, scroll: ^c.int, 
 	}
 	mouse := rl.GetMousePosition()
 
-	if rl.CheckCollisionPointRec(mouse, layout.rect) {
+	if interactive && rl.CheckCollisionPointRec(mouse, layout.rect) {
 		wheel := rl.GetMouseWheelMove()
 		if wheel != 0 {
 			scroll^ -= c.int(wheel * 3)
@@ -97,7 +104,7 @@ list_layout :: proc(rect: rl.Rectangle, count: int, row_h: f32, scroll: ^c.int, 
 
 	if layout.max_scroll > 0 {
 		thumb_h := max(layout.track.height * f32(layout.visible) / f32(count), 24)
-		if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, layout.track) {
+		if interactive && rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, layout.track) {
 			scrolling^ = true
 		}
 		if scrolling^ {
@@ -113,7 +120,7 @@ list_layout :: proc(rect: rl.Rectangle, count: int, row_h: f32, scroll: ^c.int, 
 		scrolling^ = false
 	}
 
-	if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, layout.rect) {
+	if interactive && rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, layout.rect) {
 		row := int((mouse.y - layout.rect.y) / row_h)
 		index := int(scroll^) + row
 		if index >= 0 && index < count {

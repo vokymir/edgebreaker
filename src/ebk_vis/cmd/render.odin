@@ -267,7 +267,7 @@ viewport_overlay_rects :: proc(rect: rl.Rectangle) -> Viewport_Overlays {
 	}
 }
 
-draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
+draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool = true) {
 	r := current_result(app)
 	if r == nil {
 		rl.DrawRectangleRec(rect, BACK_COLOR)
@@ -282,7 +282,12 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 	over_overlay := rl.CheckCollisionPointRec(mouse, overlays.tri) ||
 		rl.CheckCollisionPointRec(mouse, overlays.vert) ||
 		rl.CheckCollisionPointRec(mouse, overlays.marks)
-	update_camera(&app.camera, rect, !app.path_edit && !app.output_edit && !app.event_focus, !over_overlay)
+	update_camera(
+		&app.camera,
+		rect,
+		!app.path_edit && !app.output_edit && !app.event_focus,
+		interactive && !over_overlay,
+	)
 	rl.DrawRectangleRec(rect, BACK_COLOR)
 	rl.BeginScissorMode(i32(rect.x), i32(rect.y), i32(rect.width), i32(rect.height))
 	defer rl.EndScissorMode()
