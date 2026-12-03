@@ -132,7 +132,12 @@ and push each commit to `origin/master`.
 Goal: keep the visualizer requirements complete and the build green on `master`.
 
 Completed in this work state:
+- The main checkout is on `master`; the stale linked worktree that previously
+  held this branch was removed.
+- `origin/test-open-code` is an older pre-refactor visualizer line and is not
+  merged; `master` contains its replacement under `src/ebk_vis`.
 - All local branch work merged into `master`.
+- Full strict build and all visualizer/codec tests pass on `master`.
 - Decoder trace selected by default; per-result trace selection stays authoritative.
 - Orbit/fly camera framing, direction, toggle and tests.
 - Virtualized event list, selection/scroll separation, arrow navigation with focus.
