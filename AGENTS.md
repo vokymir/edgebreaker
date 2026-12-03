@@ -16,11 +16,13 @@ Run from the repository root. Windows uses the Odin installation on `PATH`.
 ```sh
 odin build src/ebk_vis/cmd -define:TRACE=true -strict-style -vet
 odin test src/ebk_vis -define:TRACE=true -strict-style -vet
+odin test src/ebk_vis/cmd -define:TRACE=true -strict-style -vet
 (cd src/ebk && odin test . -define:TRACE=true -strict-style -vet)
 ```
 
-`src/ebk` round-trip tests load assets with paths relative to the package directory,
-so run them from `src/ebk`, not the repository root.
+The stricter flags used during this work are `-vet-style -vet-tabs`; code must pass
+those too. `src/ebk` round-trip tests load assets with paths relative to the
+package directory, so run them from `src/ebk`, not the repository root.
 
 The visualizer requires a `TRACE=true` build. Do not add trace calls that run in
 normal release builds.
@@ -35,18 +37,40 @@ normal release builds.
 - Reuse helpers already present in `ui_util.odin`, `replay.odin` and `render.odin`
   instead of adding near-duplicates.
 
+## Recording user instructions
+
+- Always put user instructions into `AGENTS.md` in a clear, structured form:
+  what the user asked for, the scope, and the current status.
+- Future agents must be able to read this file and know exactly what the user
+  wants; do not leave critical requirements only in chat.
+
 ## Visualizer conventions
 
 - The mesh is the main canvas. Algorithm tables float on top and can be moved,
   resized and minimized.
+- The replay screen should be understandable without prior Edgebreaker knowledge.
+  Do not show the old "Replayed tables" manager window; show the curated windows
+  directly.
+- Curated tables by mode/decoder:
+  - Compression: `SYMBOLS`, `STACK`, `TOPOLOGY` (the saved topology stream).
+  - Wrap&Zip decompression: `SYMBOLS`, `STACK`; the viewport also shows a clear
+    LEFT-to-RIGHT direction cue for the traversal.
+  - Spirale Reversi decompression: `SYMBOLS`, `STACK`.
+  If another table clearly improves understanding, suggest it in discussion, but
+  keep the default set small and intentional.
 - `SYMBOLS` is a growing history string in compression. In decompression it is
-  the not-yet-consumed CLERS string: symbols disappear as the decoder reads
-  them (Wrap&Zip from the front, Spirale Reversi per component from the back).
+  the not-yet-consumed CLERS string: symbols disappear as the decoder reads them
+  (Wrap&Zip from the front, Spirale Reversi per component from the back).
 - `STACK` is displayed as vertical cells and contains the connectivity stack
   only. The geometry deferral stack lives in `GEOM_STACK` and must not leak into
   the STACK panel.
-- Only a curated set of tables is visible per replay mode; see
-  `visible_table_name`.
+- Geometry replay is one pass over the whole mesh. A step fixes zero or one
+  vertex position; do not present it as two geometry runs.
+- The playback step bar must be draggable with the mouse.
+- Floating panels have real z-order: only the frontmost panel under the mouse
+  receives input. Clicking a panel brings it to front.
+- Settings has no OBJ browser window. The Run panel owns a direct OBJ path field
+  plus a drop zone, and the developer-mode control stays compact.
 - Default table windows are tiled into a left column plus a right rail and must
   not overlap. Every panel has a visible resize grip in its bottom-right corner.
 - Event log is developer-only. Keep normal playback navigation available without
@@ -91,31 +115,30 @@ must leave the build and the tests passing with the commands above.
 
 ## Current work state (temporary, update while working)
 
-Last updated: 2026-12-03. Branch `refactor/single-edgebreaker-package`, pushed to
-origin through `05f35c7`.
+Last updated: 2026-12-03. Active branch: `master`.
 
-Goal: finish the remaining visualizer requirements and push each focused commit.
+`refactor/single-edgebreaker-package` and `visual-simplification` have been merged
+into `master`; future work stays on `master`.
+
+Goal: finish the remaining visualizer requirements and push to `origin/master`.
 
 Completed in this work state:
+- All local branch work merged into `master`.
 - Decoder trace selected by default; per-result trace selection stays authoritative.
 - Orbit/fly camera framing, direction, toggle and tests.
 - Virtualized event list, selection/scroll separation, arrow navigation with focus.
 - Generic per-table floating windows driven by `DEF TABLE` / `SET TABLE` / PUSH / POP.
 - Operation coloring only after the operation has run.
 - Bundled IBM Plex Mono font.
-- Settings OBJ browser: editable/pasteable directory-or-OBJ path, Go/Up/Refresh,
-  sorted dirs-first entries, folder click, OBJ selection updates `obj_path` and
-  keeps the browser in the selected file's directory.
-- `Replayed tables` manager panel in VIS: curated tables with checkboxes,
-  Show all / Hide all, independent scroll, closable/reopenable from the top menu.
-- Table windows are created closed; the manager is the entry point.
-- Top menu spacing fits Viewport, Playback, Events (developer mode), Tables,
-  Colors, Cam and Fit without overlapping the Trace combo.
-- Two-column Settings layout verified at 1280x800, 900x700 and 700x560.
+- Top menu spacing fits Viewport, Playback, Events (developer mode), Colors, Cam
+  and Fit without overlapping the Trace combo.
 
 Remaining work:
-- No known visualizer requirements outstanding. Fix the small label overflows and
-  naming mismatches noted above when touching the affected panels.
+- Remove the settings OBJ browser and compact the developer-mode control.
+- Remove the "Replayed tables" manager; open curated windows directly.
+- Add the Wrap&Zip LEFT-to-RIGHT viewport cue.
+- Confirm the single geometry pass fixes zero or one vertex per step in replay.
+- Make the playback step bar draggable and give floating panels real z-order.
 - `mobius_strip.obj` and `non_orientable.obj` round-trip failures are known and
   were not investigated in this work state.
 
@@ -128,4 +151,4 @@ odin test src/ebk_vis/cmd -define:TRACE=true -strict-style -vet-style -vet-tabs
 ```
 
 Push policy for this session: commit small, run the checks above, push each commit
-to `origin/refactor/single-edgebreaker-package`.
+to `origin/master`.
