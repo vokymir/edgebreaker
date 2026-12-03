@@ -38,6 +38,7 @@ init_panel :: proc(p: ^Panel, title: string, x, y, width, height: f32) {
 clamp_all_panels :: proc(app: ^App) {
 	clamp_panel(app, &app.viewport)
 	clamp_panel(app, &app.playback)
+	clamp_panel(app, &app.tables)
 	clamp_panel(app, &app.events)
 	for &window in app.alg_windows {
 		clamp_panel(app, &window.panel)
@@ -100,7 +101,9 @@ ensure_alg_window :: proc(app: ^App, name: string) -> ^Alg_Window {
 	window.name = owned
 	rect := default_alg_window_rect(app, name)
 	init_panel(&window.panel, owned, rect.x, rect.y, rect.width, rect.height)
-	window.panel.open = vis.visible_table_name(app.playback_state.mode, name)
+	// New table windows stay closed; the "Replayed tables" manager is the
+	// entry point that opens the curated tables the user wants to inspect.
+	window.panel.open = false
 	return window
 }
 
@@ -109,18 +112,6 @@ sync_alg_windows :: proc(app: ^App) {
 		if vis.visible_table_name(app.playback_state.mode, table.name) {
 			_ = ensure_alg_window(app, table.name)
 		}
-	}
-}
-
-open_curated_windows :: proc(app: ^App) {
-	for &table in app.playback_state.tables {
-		if !vis.visible_table_name(app.playback_state.mode, table.name) {
-			continue
-		}
-		window := ensure_alg_window(app, table.name)
-		window.panel.open = true
-		window.panel.minimized = false
-		window.panel.rect.height = window.panel.full_h
 	}
 }
 
@@ -236,6 +227,10 @@ draw_vis :: proc(app: ^App) {
 		draw_playback_content(app, panel_content(&app.playback))
 	}
 	draw_panel_grip(&app.playback)
+	if draw_panel(app, &app.tables, 280, 180) {
+		draw_tables_content(app, panel_content(&app.tables))
+	}
+	draw_panel_grip(&app.tables)
 	if app.dev_mode && draw_panel(app, &app.events, 280, 180) {
 		draw_events_content(app, panel_content(&app.events))
 	}
@@ -268,23 +263,20 @@ draw_menu :: proc(app: ^App) {
 	if app.dev_mode {
 		menu_toggle(app, "Events", &app.events, &x)
 	}
-	if rl.GuiButton({x, 6, 140, 28}, "Tables") {
-		open_curated_windows(app)
-	}
-	x += 148
+	menu_toggle(app, "Tables", &app.tables, &x)
 
 	button_buf: [160]u8
 	colors_text := "Colors: off" if !app.op_colors else "Colors: on"
-	if rl.GuiButton({x, 6, 150, 28}, cstr(colors_text, button_buf[:])) {
+	if rl.GuiButton({x, 6, 132, 28}, cstr(colors_text, button_buf[:])) {
 		app.op_colors = !app.op_colors
 	}
-	x += 158
+	x += 140
 	camera_text := "Cam: orbit" if app.camera.mode == .ORBIT else "Cam: fly"
-	if rl.GuiButton({x, 6, 136, 28}, cstr(camera_text, button_buf[:])) {
+	if rl.GuiButton({x, 6, 120, 28}, cstr(camera_text, button_buf[:])) {
 		toggle_camera_mode(&app.camera)
 	}
-	x += 144
-	if rl.GuiButton({x, 6, 60, 28}, "Fit") {
+	x += 128
+	if rl.GuiButton({x, 6, 50, 28}, "Fit") {
 		frame_camera(&app.camera, current_result_mesh(app), viewport_aspect(app))
 	}
 
@@ -305,14 +297,14 @@ menu_toggle :: proc(app: ^App, label: string, panel: ^Panel, x: ^f32) {
 	_ = app
 	buf: [160]u8
 	_ = fmt.bprintf(buf[:], "%s %s", panel.open ? "[x]" : "[ ]", label)
-	if rl.GuiButton({x^, 6, 140, 28}, to_cstr(buf[:])) {
+	if rl.GuiButton({x^, 6, 128, 28}, to_cstr(buf[:])) {
 		panel.open = !panel.open
 		if panel.open {
 			panel.minimized = false
 			panel.rect.height = panel.full_h
 		}
 	}
-	x^ += 148
+	x^ += 134
 }
 
 draw_playback_content :: proc(app: ^App, rect: rl.Rectangle) {
@@ -439,6 +431,93 @@ phase_name :: proc(phase: ebk.Trace_Phase) -> string {
 		return "initial"
 	}
 	return "initial"
+}
+
+/*
+Manager for the per-table floating windows. It stays a normal floating panel so
+it can be moved aside; the actual table values are always rendered in their own
+windows, never inside this list.
+*/
+draw_tables_content :: proc(app: ^App, rect: rl.Rectangle) {
+	pb := &app.playback_state
+	buf: [160]u8
+	y := rect.y + 2
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "%s   %s", ebk.trace_mode_name(pb.mode), ebk.trace_phase_name(pb.phase)))
+	y += 22
+
+	visible_count := 0
+	for table in pb.tables {
+		if vis.visible_table_name(pb.mode, table.name) {
+			visible_count += 1
+		}
+	}
+	if visible_count > 0 {
+		if rl.GuiButton({rect.x, y, 92, 26}, "Show all") {
+			for &table in pb.tables {
+				if !vis.visible_table_name(pb.mode, table.name) {
+					continue
+				}
+				window := ensure_alg_window(app, table.name)
+				window.panel.open = true
+				window.panel.minimized = false
+				window.panel.rect.height = window.panel.full_h
+			}
+		}
+		if rl.GuiButton({rect.x + 100, y, 92, 26}, "Hide all") {
+			for &table in pb.tables {
+				if !vis.visible_table_name(pb.mode, table.name) {
+					continue
+				}
+				window := ensure_alg_window(app, table.name)
+				window.panel.open = false
+			}
+		}
+		y += 32
+	} else {
+		y += 8
+	}
+
+	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, 24)}
+	if visible_count == 0 {
+		gui_label({list_rect.x + 4, list_rect.y + 2, list_rect.width - 8, 20}, "(no curated tables yet)")
+		return
+	}
+
+	layout := list_layout(list_rect, visible_count, LIST_ROW_H, &app.table_scroll, &app.table_scrolling)
+	font := ui_font(app)
+	row_text: [PATH_CAP]u8
+	visible_row := 0
+	for &table in pb.tables {
+		if !vis.visible_table_name(pb.mode, table.name) {
+			continue
+		}
+		if visible_row >= layout.scroll + layout.visible {
+			break
+		}
+		if visible_row >= layout.scroll {
+			display_row := visible_row - layout.scroll
+			row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(display_row) * LIST_ROW_H, layout.rect.width, LIST_ROW_H}
+			window := ensure_alg_window(app, table.name)
+			checked := window.panel.open
+			if rl.GuiCheckBox({row_rect.x, row_rect.y + 4, 22, 22}, "", &checked) {
+				window.panel.open = checked
+				if checked {
+					window.panel.minimized = false
+					window.panel.rect.height = window.panel.full_h
+				}
+			}
+			_ = fmt.bprintf(
+				row_text[:],
+				"%s   %s   %d values",
+				table.name,
+				table.is_dynamic ? "dynamic" : "fixed",
+				len(table.values),
+			)
+			rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 30, row_rect.y + 2}, UI_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+		}
+		visible_row += 1
+	}
+	draw_vscrollbar(layout, visible_count)
 }
 
 draw_events_content :: proc(app: ^App, rect: rl.Rectangle) {

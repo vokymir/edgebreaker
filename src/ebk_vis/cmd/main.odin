@@ -71,13 +71,16 @@ App :: struct {
 	result_text:   [COMBO_CAP]u8,
 	result_text_len: int,
 
-	viewport:   Panel,
-	playback:   Panel,
-	events:     Panel,
-	alg_windows: [dynamic]Alg_Window,
-	playback_state: vis.Playback,
-	camera:     Camera,
-	op_colors:  bool,
+	viewport:        Panel,
+	playback:        Panel,
+	tables:          Panel,
+	events:          Panel,
+	table_scroll:    c.int,
+	table_scrolling: bool,
+	alg_windows:     [dynamic]Alg_Window,
+	playback_state:  vis.Playback,
+	camera:          Camera,
+	op_colors:       bool,
 
 	show_triangle_ids: bool,
 	show_vertex_ids:   bool,
@@ -176,7 +179,10 @@ init_app :: proc(app: ^App) {
 	w, h := f32(app.win_width), f32(app.win_height)
 	init_panel(&app.viewport, "Viewport", 16, MENU_H + 8, w * 0.56, h - MENU_H - 56)
 	init_panel(&app.playback, "Playback", w * 0.58, MENU_H + 8, w * 0.40, 158)
-	init_panel(&app.events, "Event log", app.playback.rect.x, app.playback.rect.y + 168, app.playback.rect.width, h * 0.42)
+	tables_h := clamp(h * 0.32, 200, 320)
+	init_panel(&app.tables, "Replayed tables", app.playback.rect.x, app.playback.rect.y + 168, app.playback.rect.width, tables_h)
+	events_y := app.tables.rect.y + app.tables.rect.height + 10
+	init_panel(&app.events, "Event log", app.playback.rect.x, events_y, app.playback.rect.width, max(h - events_y - 40, 140))
 
 	vis.init_playback(&app.playback_state)
 	init_camera(&app.camera)
@@ -310,7 +316,6 @@ select_result :: proc(app: ^App, index: int) {
 	vis.reset_playback(&app.playback_state, r.log)
 	app.event_scroll = 0
 	app.event_cursor_seen = -1
-	open_curated_windows(app)
 	frame_camera(&app.camera, &r.mesh, viewport_aspect(app))
 	set_statusf(app, "Showing %s: %d events, %d issues.", r.label, len(r.log.events), len(r.log.issues))
 }
