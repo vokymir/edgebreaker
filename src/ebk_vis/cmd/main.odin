@@ -68,16 +68,13 @@ App :: struct {
 	result_text:   [COMBO_CAP]u8,
 	result_text_len: int,
 
-	viewport:        Panel,
-	playback:        Panel,
-	tables:          Panel,
-	events:          Panel,
-	table_scroll:    c.int,
-	table_scrolling: bool,
-	alg_windows:     [dynamic]Alg_Window,
-	playback_state:  vis.Playback,
-	camera:          Camera,
-	op_colors:       bool,
+	viewport:       Panel,
+	playback:       Panel,
+	events:         Panel,
+	alg_windows:    [dynamic]Alg_Window,
+	playback_state: vis.Playback,
+	camera:         Camera,
+	op_colors:      bool,
 
 	show_triangle_ids: bool,
 	show_vertex_ids:   bool,
@@ -161,9 +158,7 @@ init_app :: proc(app: ^App) {
 	w, h := f32(app.win_width), f32(app.win_height)
 	init_panel(&app.viewport, "Viewport", 16, MENU_H + 8, w * 0.56, h - MENU_H - 56)
 	init_panel(&app.playback, "Playback", w * 0.58, MENU_H + 8, w * 0.40, 158)
-	tables_h := clamp(h * 0.32, 200, 320)
-	init_panel(&app.tables, "Replayed tables", app.playback.rect.x, app.playback.rect.y + 168, app.playback.rect.width, tables_h)
-	events_y := app.tables.rect.y + app.tables.rect.height + 10
+	events_y := app.playback.rect.y + 168
 	init_panel(&app.events, "Event log", app.playback.rect.x, events_y, app.playback.rect.width, max(h - events_y - 40, 140))
 
 	vis.init_playback(&app.playback_state)
@@ -294,6 +289,7 @@ select_result :: proc(app: ^App, index: int) {
 	app.result_combo = c.int(index)
 	r := &app.results.results[index]
 	vis.reset_playback(&app.playback_state, r.log)
+	reset_alg_windows(app)
 	app.event_scroll = 0
 	app.event_cursor_seen = -1
 	frame_camera(&app.camera, &r.mesh, viewport_aspect(app))

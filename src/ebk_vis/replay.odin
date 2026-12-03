@@ -51,8 +51,9 @@ Playback :: struct {
 	speed: f32,
 	accum: f32,
 
-	mode: ebk.Trace_Mode,
-	phase: ebk.Trace_Phase,
+	mode:    ebk.Trace_Mode,
+	decoder: ebk.Decoder_Kind,
+	phase:   ebk.Trace_Phase,
 	reverse: bool,
 	finished: bool,
 
@@ -269,13 +270,18 @@ update_playback :: proc(pb: ^Playback, log: ebk.Trace_Log, dt: f32) {
 	}
 }
 
+decoder_from_name :: proc(name: string) -> ebk.Decoder_Kind {
+	return .SPIRALE_REVERSI if name == "SPIRALE_REVERSI" else .WRAP_AND_ZIP
+}
+
 apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 	switch ev.kind {
 	case .MODE:
 		pb.mode = ebk.trace_mode_from_string(ev.text)
 
 	case .DECODER:
-		pb.reverse = ev.text == "SPIRALE_REVERSI"
+		pb.decoder = decoder_from_name(ev.text)
+		pb.reverse = pb.decoder == .SPIRALE_REVERSI
 
 	case .PHASE:
 		pb.phase = ebk.trace_phase_from_string(ev.text)
@@ -436,14 +442,16 @@ The visualizer intentionally shows a small, mode-specific set of tables. Other
 trace tables still exist in `pb.tables` and remain available to code/tests; they
 are just not opened as windows.
 */
-visible_table_name :: proc(mode: ebk.Trace_Mode, name: string) -> bool {
+visible_table_name :: proc(mode: ebk.Trace_Mode, decoder: ebk.Decoder_Kind, name: string) -> bool {
+	// Both decoders currently use the same small table set. Keep the decoder in
+	// the signature so a decoder-specific table can be added without changing
+	// every caller.
+	_ = decoder
 	switch name {
-	case ebk.TABLE_SYMBOLS, ebk.TABLE_STACK, ebk.TABLE_COMPONENTS:
+	case ebk.TABLE_SYMBOLS, ebk.TABLE_STACK:
 		return true
 	case ebk.TABLE_TOPOLOGY:
 		return mode == .COMPRESS
-	case ebk.TABLE_GLUES, ebk.TABLE_HOLES, ebk.TABLE_HANDLE_S:
-		return mode == .DECOMPRESS
 	}
 	return false
 }

@@ -150,20 +150,20 @@ test_default_result_falls_back_to_compression :: proc(t: ^testing.T) {
 
 @(test)
 test_curated_tables_match_replay_mode :: proc(t: ^testing.T) {
-	for name in ([?]string{ebk.TABLE_SYMBOLS, ebk.TABLE_STACK, ebk.TABLE_COMPONENTS}) {
-		testing.expectf(t, visible_table_name(.COMPRESS, name), "%s should be visible while compressing", name)
-		testing.expectf(t, visible_table_name(.DECOMPRESS, name), "%s should be visible while decompressing", name)
+	for decoder in ([?]ebk.Decoder_Kind{.WRAP_AND_ZIP, .SPIRALE_REVERSI}) {
+		for name in ([?]string{ebk.TABLE_SYMBOLS, ebk.TABLE_STACK}) {
+			testing.expectf(t, visible_table_name(.COMPRESS, decoder, name), "%s should be visible while compressing", name)
+			testing.expectf(t, visible_table_name(.DECOMPRESS, decoder, name), "%s should be visible while decompressing", name)
+		}
+
+		testing.expectf(t, visible_table_name(.COMPRESS, decoder, ebk.TABLE_TOPOLOGY), "TOPOLOGY should be visible while compressing")
+		testing.expectf(t, !visible_table_name(.DECOMPRESS, decoder, ebk.TABLE_TOPOLOGY), "TOPOLOGY is compression-only")
+		for name in ([?]string{ebk.TABLE_COMPONENTS, ebk.TABLE_GLUES, ebk.TABLE_HOLES, ebk.TABLE_HANDLE_S}) {
+			testing.expectf(t, !visible_table_name(.DECOMPRESS, decoder, name), "%s should not be a default table", name)
+		}
 	}
 
-	testing.expectf(t, visible_table_name(.COMPRESS, ebk.TABLE_TOPOLOGY), "TOPOLOGY should be visible while compressing")
-	testing.expectf(t, !visible_table_name(.DECOMPRESS, ebk.TABLE_TOPOLOGY), "TOPOLOGY is compression-only")
-
-	for name in ([?]string{ebk.TABLE_GLUES, ebk.TABLE_HOLES, ebk.TABLE_HANDLE_S}) {
-		testing.expectf(t, visible_table_name(.DECOMPRESS, name), "%s should be visible while decompressing", name)
-		testing.expectf(t, !visible_table_name(.COMPRESS, name), "%s is decompression-only", name)
-	}
-
-	testing.expectf(t, !visible_table_name(.COMPRESS, ebk.TABLE_VERTEX_MARKS), "the manager must not open every trace table")
+	testing.expectf(t, !visible_table_name(.COMPRESS, .WRAP_AND_ZIP, ebk.TABLE_VERTEX_MARKS), "the curated set must not open every trace table")
 }
 
 @(test)

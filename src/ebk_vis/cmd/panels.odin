@@ -38,7 +38,6 @@ init_panel :: proc(p: ^Panel, title: string, x, y, width, height: f32) {
 clamp_all_panels :: proc(app: ^App) {
 	clamp_panel(app, &app.viewport)
 	clamp_panel(app, &app.playback)
-	clamp_panel(app, &app.tables)
 	clamp_panel(app, &app.events)
 	for &window in app.alg_windows {
 		clamp_panel(app, &window.panel)
@@ -101,15 +100,21 @@ ensure_alg_window :: proc(app: ^App, name: string) -> ^Alg_Window {
 	window.name = owned
 	rect := default_alg_window_rect(app, name)
 	init_panel(&window.panel, owned, rect.x, rect.y, rect.width, rect.height)
-	// New table windows stay closed; the "Replayed tables" manager is the
-	// entry point that opens the curated tables the user wants to inspect.
-	window.panel.open = false
+	window.panel.open = true
 	return window
 }
 
+reset_alg_windows :: proc(app: ^App) {
+	for &window in app.alg_windows {
+		delete(window.name)
+	}
+	clear(&app.alg_windows)
+}
+
 sync_alg_windows :: proc(app: ^App) {
-	for &table in app.playback_state.tables {
-		if vis.visible_table_name(app.playback_state.mode, table.name) {
+	pb := &app.playback_state
+	for &table in pb.tables {
+		if vis.visible_table_name(pb.mode, pb.decoder, table.name) {
 			_ = ensure_alg_window(app, table.name)
 		}
 	}
@@ -227,18 +232,15 @@ draw_vis :: proc(app: ^App) {
 		draw_playback_content(app, panel_content(&app.playback))
 	}
 	draw_panel_grip(&app.playback)
-	if draw_panel(app, &app.tables, 280, 180) {
-		draw_tables_content(app, panel_content(&app.tables))
-	}
-	draw_panel_grip(&app.tables)
 	if app.dev_mode && draw_panel(app, &app.events, 280, 180) {
 		draw_events_content(app, panel_content(&app.events))
 	}
 	draw_panel_grip(&app.events)
 	for &window in app.alg_windows {
+		pb := &app.playback_state
 		if !window.panel.open ||
-		   vis.find_table(&app.playback_state, window.name) == nil ||
-		   !vis.visible_table_name(app.playback_state.mode, window.name) {
+		   vis.find_table(pb, window.name) == nil ||
+		   !vis.visible_table_name(pb.mode, pb.decoder, window.name) {
 			continue
 		}
 		if draw_panel(app, &window.panel, 240, 160) {
@@ -263,7 +265,6 @@ draw_menu :: proc(app: ^App) {
 	if app.dev_mode {
 		menu_toggle(app, "Events", &app.events, &x)
 	}
-	menu_toggle(app, "Tables", &app.tables, &x)
 
 	button_buf: [160]u8
 	colors_text := "Colors: off" if !app.op_colors else "Colors: on"
@@ -431,93 +432,6 @@ phase_name :: proc(phase: ebk.Trace_Phase) -> string {
 		return "initial"
 	}
 	return "initial"
-}
-
-/*
-Manager for the per-table floating windows. It stays a normal floating panel so
-it can be moved aside; the actual table values are always rendered in their own
-windows, never inside this list.
-*/
-draw_tables_content :: proc(app: ^App, rect: rl.Rectangle) {
-	pb := &app.playback_state
-	buf: [160]u8
-	y := rect.y + 2
-	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "%s   %s", ebk.trace_mode_name(pb.mode), ebk.trace_phase_name(pb.phase)))
-	y += 22
-
-	visible_count := 0
-	for table in pb.tables {
-		if vis.visible_table_name(pb.mode, table.name) {
-			visible_count += 1
-		}
-	}
-	if visible_count > 0 {
-		if rl.GuiButton({rect.x, y, 92, 26}, "Show all") {
-			for &table in pb.tables {
-				if !vis.visible_table_name(pb.mode, table.name) {
-					continue
-				}
-				window := ensure_alg_window(app, table.name)
-				window.panel.open = true
-				window.panel.minimized = false
-				window.panel.rect.height = window.panel.full_h
-			}
-		}
-		if rl.GuiButton({rect.x + 100, y, 92, 26}, "Hide all") {
-			for &table in pb.tables {
-				if !vis.visible_table_name(pb.mode, table.name) {
-					continue
-				}
-				window := ensure_alg_window(app, table.name)
-				window.panel.open = false
-			}
-		}
-		y += 32
-	} else {
-		y += 8
-	}
-
-	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, 24)}
-	if visible_count == 0 {
-		gui_label({list_rect.x + 4, list_rect.y + 2, list_rect.width - 8, 20}, "(no curated tables yet)")
-		return
-	}
-
-	layout := list_layout(list_rect, visible_count, LIST_ROW_H, &app.table_scroll, &app.table_scrolling)
-	font := ui_font(app)
-	row_text: [PATH_CAP]u8
-	visible_row := 0
-	for &table in pb.tables {
-		if !vis.visible_table_name(pb.mode, table.name) {
-			continue
-		}
-		if visible_row >= layout.scroll + layout.visible {
-			break
-		}
-		if visible_row >= layout.scroll {
-			display_row := visible_row - layout.scroll
-			row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(display_row) * LIST_ROW_H, layout.rect.width, LIST_ROW_H}
-			window := ensure_alg_window(app, table.name)
-			checked := window.panel.open
-			if rl.GuiCheckBox({row_rect.x, row_rect.y + 4, 22, 22}, "", &checked) {
-				window.panel.open = checked
-				if checked {
-					window.panel.minimized = false
-					window.panel.rect.height = window.panel.full_h
-				}
-			}
-			_ = fmt.bprintf(
-				row_text[:],
-				"%s   %s   %d values",
-				table.name,
-				table.is_dynamic ? "dynamic" : "fixed",
-				len(table.values),
-			)
-			rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 30, row_rect.y + 2}, UI_TEXT_SIZE, 0, ROW_TEXT_COLOR)
-		}
-		visible_row += 1
-	}
-	draw_vscrollbar(layout, visible_count)
 }
 
 draw_events_content :: proc(app: ^App, rect: rl.Rectangle) {
