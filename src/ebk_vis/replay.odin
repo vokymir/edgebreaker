@@ -428,6 +428,21 @@ remaining_symbols :: proc(pb: ^Playback) -> []u8 {
 	return pb.symbol_remaining[:]
 }
 
+Traversal_Direction :: enum u8 {
+	NONE,
+	LEFT_TO_RIGHT,
+	RIGHT_TO_LEFT,
+}
+
+// Direction the decoder walks the CLERS stream. The viewport uses this to show
+// an explicit cue for Wrap&Zip, whose forward read is easy to miss.
+traversal_direction :: proc(pb: ^Playback) -> Traversal_Direction {
+	if pb == nil || pb.mode != .DECOMPRESS {
+		return .NONE
+	}
+	return .LEFT_TO_RIGHT if pb.decoder == .WRAP_AND_ZIP else .RIGHT_TO_LEFT
+}
+
 find_table :: proc(pb: ^Playback, name: string) -> ^Alg_Table {
 	for &table in pb.tables {
 		if table.name == name {

@@ -327,6 +327,32 @@ test_spirale_reversi_consumes_each_component_from_the_back :: proc(t: ^testing.T
 }
 
 @(test)
+test_traversal_direction_follows_decoder :: proc(t: ^testing.T) {
+	events := [?]ebk.Trace_Event {
+		{kind = .MODE, text = "DECOMPRESS"},
+		{kind = .DECODER, text = "WRAP_AND_ZIP"},
+		{kind = .T, phase = .CONNECTIVITY, a = 0, symbol = 'C'},
+		{kind = .DECODER, text = "SPIRALE_REVERSI"},
+		{kind = .T, phase = .CONNECTIVITY, a = 1, symbol = 'R'},
+	}
+	log := ebk.Trace_Log{events = events[:], mode = .DECOMPRESS, triangles = 2}
+
+	pb: Playback
+	defer destroy_playback(&pb)
+
+	seek_playback(&pb, log, 2)
+	testing.expect_value(t, pb.decoder, ebk.Decoder_Kind.WRAP_AND_ZIP)
+	testing.expect_value(t, traversal_direction(&pb), Traversal_Direction.LEFT_TO_RIGHT)
+
+	seek_playback(&pb, log, 4)
+	testing.expect_value(t, pb.decoder, ebk.Decoder_Kind.SPIRALE_REVERSI)
+	testing.expect_value(t, traversal_direction(&pb), Traversal_Direction.RIGHT_TO_LEFT)
+
+	pb.mode = .COMPRESS
+	testing.expect_value(t, traversal_direction(&pb), Traversal_Direction.NONE)
+}
+
+@(test)
 test_decompress_assigns_all_components_and_fades_context :: proc(t: ^testing.T) {
 	events := [?]ebk.Trace_Event {
 		{kind = .MODE, text = "DECOMPRESS"},

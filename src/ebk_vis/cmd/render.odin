@@ -376,6 +376,8 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 	info_buf: [256]u8
 	rl.DrawTextEx(ui_font(app), cstr(info, info_buf[:]), {rect.x + 12, rect.y + 10}, UI_TEXT_SIZE, 1, LABEL_TEXT)
 
+	draw_wrap_direction_cue(app, rect)
+
 	_ = rl.GuiToggle(overlays.tri, "Tri IDs", &app.show_triangle_ids)
 	_ = rl.GuiToggle(overlays.vert, "Vert IDs", &app.show_vertex_ids)
 	_ = rl.GuiToggle(overlays.marks, "Marks", &app.show_vertex_marks)
@@ -386,6 +388,46 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle) {
 		"fly: WASD/QE | look: drag | speed: wheel | Shift: fast | R: reset"
 	hint_buf: [256]u8
 	rl.DrawTextEx(ui_font(app), cstr(hint, hint_buf[:]), {rect.x + 12, rect.y + rect.height - 28}, UI_SMALL_TEXT_SIZE, 1, rl.Color{70, 74, 82, 255})
+}
+
+/*
+Wrap&Zip reads the CLERS string from the front, while Spirale Reversi works back
+to front. The direction is easy to miss in a table, so draw an explicit left to
+right cue over the mesh whenever Wrap&Zip is replaying.
+*/
+draw_wrap_direction_cue :: proc(app: ^App, rect: rl.Rectangle) {
+	if vis.traversal_direction(&app.playback_state) != .LEFT_TO_RIGHT {
+		return
+	}
+	font := ui_font(app)
+	title_buf: [32]u8
+	left_buf: [16]u8
+	right_buf: [16]u8
+	title := cstr("Wrap&Zip traversal", title_buf[:])
+	left := cstr("LEFT", left_buf[:])
+	right := cstr("RIGHT", right_buf[:])
+	width := min(max(rect.width * 0.36, 240), 360)
+	box := rl.Rectangle{rect.x + 12, rect.y + 36, width, 62}
+	text_color := rl.Color{24, 30, 42, 255}
+	accent := rl.Color{96, 154, 236, 255}
+	rl.DrawRectangleRec(box, rl.Color{255, 255, 255, 225})
+	rl.DrawRectangleLinesEx(box, 1, rl.Color{190, 196, 206, 220})
+	rl.DrawTextEx(font, title, {box.x + 10, box.y + 5}, UI_SMALL_TEXT_SIZE, 0, text_color)
+
+	label_y := box.y + 32
+	rl.DrawTextEx(font, left, {box.x + 10, label_y}, UI_SMALL_TEXT_SIZE, 0, text_color)
+	right_w := rl.MeasureTextEx(font, right, UI_SMALL_TEXT_SIZE, 0).x
+	rl.DrawTextEx(font, right, {box.x + box.width - right_w - 10, label_y}, UI_SMALL_TEXT_SIZE, 0, text_color)
+
+	line_start := rl.Vector2{box.x + 66, box.y + 44}
+	line_end := rl.Vector2{box.x + box.width - 78, box.y + 44}
+	rl.DrawLineEx(line_start, line_end, 2, accent)
+	rl.DrawTriangle(
+		{line_end.x + 10, line_end.y},
+		{line_end.x - 2, line_end.y - 6},
+		{line_end.x - 2, line_end.y + 6},
+		accent,
+	)
 }
 
 /*
