@@ -120,7 +120,7 @@ Last updated: 2026-12-03. Active branch: `master`.
 `refactor/single-edgebreaker-package` and `visual-simplification` have been merged
 into `master`; future work stays on `master`.
 
-Goal: finish the remaining visualizer requirements and push to `origin/master`.
+Goal: keep the visualizer requirements complete and the build green on `master`.
 
 Completed in this work state:
 - All local branch work merged into `master`.
@@ -132,13 +132,19 @@ Completed in this work state:
 - Bundled IBM Plex Mono font.
 - Top menu spacing fits Viewport, Playback, Events (developer mode), Colors, Cam
   and Fit without overlapping the Trace combo.
+- Settings is one Run panel with a direct OBJ path, drop zone and compact dev-mode
+  checkbox; the old OBJ browser is gone.
+- The "Replayed tables" manager is gone; curated windows open directly.
+- Wrap&Zip replay shows a LEFT-to-RIGHT traversal cue in the viewport.
+- Geometry replay is documented and tested as one pass where a `T` step fixes no
+  vertex and a `V` step fixes exactly one.
+- The playback step bar is a custom draggable control, not a raygui slider.
+- Floating panels use real z-order; clicking brings a panel to front and only
+  the frontmost panel under the mouse receives mouse input.
 
 Remaining work:
-- Remove the settings OBJ browser and compact the developer-mode control.
-- Remove the "Replayed tables" manager; open curated windows directly.
-- Add the Wrap&Zip LEFT-to-RIGHT viewport cue.
-- Confirm the single geometry pass fixes zero or one vertex per step in replay.
-- Make the playback step bar draggable and give floating panels real z-order.
+- Several small label overflows and naming mismatches remain; fix them when
+  touching the affected panels rather than in unrelated commits.
 - `mobius_strip.obj` and `non_orientable.obj` round-trip failures are known and
   were not investigated in this work state.
 
