@@ -52,31 +52,48 @@ normal release builds.
 
 - The mesh is the main canvas. Algorithm tables float on top and can be moved,
   resized and minimized.
+- The whole application is light-themed (scientific).
 - The replay screen should be understandable without prior Edgebreaker knowledge.
   Do not show the old "Replayed tables" manager window; show the curated windows
   directly.
+- Compression default window layout:
+  - Viewport and Playback as before.
+  - Under Playback: `STACK` and `VERTICES` (resized to fit).
+  - Under that: `SYMBOLS`.
+  - Under that: `TOPOLOGY` and `COMPONENTS`.
+- Window types are visually differentiated: `SYMBOLS`/`TOPOLOGY`/`VERTICES` are
+  saved in the compressed mesh; `STACK` is temporary. Use different window colors
+  and indicate the type in the window label.
 - Curated tables by mode/decoder:
-  - Compression: `SYMBOLS`, `STACK`, `TOPOLOGY` (the saved topology stream).
+  - Compression: `SYMBOLS`, `STACK`, `VERTICES`, `TOPOLOGY`, `COMPONENTS`.
   - Wrap&Zip decompression: `SYMBOLS`, `STACK`; the viewport also shows a clear
     LEFT-to-RIGHT direction cue for the traversal.
   - Spirale Reversi decompression: `SYMBOLS`, `STACK`.
-  If another table clearly improves understanding, suggest it in discussion, but
-  keep the default set small and intentional.
+  (Compression is the current focus; keep decompression working.)
 - `SYMBOLS` is a growing history string in compression. In decompression it is
   the not-yet-consumed CLERS string: symbols disappear as the decoder reads them
   (Wrap&Zip from the front, Spirale Reversi per component from the back).
 - `STACK` is displayed as vertical cells and contains the connectivity stack
   only. The geometry deferral stack lives in `GEOM_STACK` and must not leak into
   the STACK panel.
+- `VERTICES` (compression) shows emission order: `new vertex index` + encoded
+  correction/position value. Vertex events carry the original vertex id for
+  mapping/display.
 - Geometry replay is one pass over the whole mesh. A step fixes zero or one
   vertex position; do not present it as two geometry runs.
-- The playback step bar must be draggable with the mouse.
+- Playback has one slider only. It is draggable and also displays phase info.
+- Playback phases: init, marking, connectivity.
+  - Init is skipped as a visible step sequence; initial tables/state are ready at step 0.
+  - Marking shows border marking and also not-marking inner vertices (all vertices checked).
+  - Connectivity border-vertex geometry walk follows the border; encoded-vertex
+    emission is shown as a new entry in the vertices window (new vertex ID differs
+    from original).
 - Floating panels have real z-order: only the frontmost panel under the mouse
   receives input. Clicking a panel brings it to front.
 - Settings has no OBJ browser window. The Run panel owns a direct OBJ path field
   plus a drop zone, and the developer-mode control stays compact.
-- Default table windows are tiled into a left column plus a right rail and must
-  not overlap. Every panel has a visible resize grip in its bottom-right corner.
+- Default table windows are tiled and must not overlap. Every panel has a visible
+  resize grip in its bottom-right corner.
 - Event log is developer-only. Keep normal playback navigation available without
   it (space, enter, backspace, timeline).
 - Camera drag conventions:
@@ -85,13 +102,16 @@ normal release builds.
   - Both modes share the same yaw/pitch sign convention.
 - IDs and vertex marks are optional overlays. `Tri IDs` and `Vert IDs` label
   every element currently visible in the viewport, not only the active one.
+  Display uses encoded-world doubles: `T{orig}/{new}` (new = CLERS step) and
+  `V{orig}/{new}` (new = vertex emission order).
+- Vertex marks: black dot = unvisited inner, blue dot = unvisited border, black X = visited.
+- Current corner is shown as a small corner triangle (tip at vertex, two points
+  on incident edges, ending at 1/3 edge length), not a pink dot.
 - Decompression replay starts from deterministic jittered vertex positions and
   snaps vertices to decoded positions as `V` events arrive.
 - With multiple components, every component stays on screen. The component being
   decoded is opaque; the others are drawn translucent and become opaque when
   their turn comes.
-- The current theme is dark, terminal-inspired. A light/dark theme switch is
-  planned but not implemented.
 
 ## Trace conventions
 
