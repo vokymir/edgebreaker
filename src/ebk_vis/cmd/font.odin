@@ -42,6 +42,8 @@ init_font :: proc(f: ^Ui_Font) {
 	f.loaded = rl.IsFontValid(f.font)
 	if !f.loaded {
 		f.font = rl.GetFontDefault()
+	} else {
+		rl.SetTextureFilter(f.font.texture, .BILINEAR)
 	}
 }
 

@@ -11,20 +11,24 @@ import rl "vendor:raylib"
 TITLE_H :: 34
 EVENT_ROW_H :: LIST_ROW_H
 STACK_CELL_H :: 34
-PANEL_BG :: rl.Color{24, 30, 42, 245}
-TITLE_BG :: rl.Color{38, 48, 66, 255}
-BORDER_COLOR :: rl.Color{70, 86, 110, 255}
-ROW_TEXT_COLOR :: rl.Color{205, 215, 230, 255}
-CELL_BG :: rl.Color{248, 248, 245, 255}
-CELL_ACTIVE_BG :: rl.Color{250, 214, 236, 255}
-CELL_BORDER :: rl.Color{90, 96, 108, 255}
+PANEL_BG :: rl.Color{246, 248, 251, 248}
+TITLE_BG :: rl.Color{228, 234, 242, 255}
+BORDER_COLOR :: rl.Color{150, 164, 184, 255}
+ROW_TEXT_COLOR :: rl.Color{36, 44, 58, 255}
+CELL_BG :: rl.Color{255, 255, 252, 255}
+CELL_ACTIVE_BG :: rl.Color{255, 235, 170, 255}
+CELL_BORDER :: rl.Color{120, 132, 150, 255}
 CELL_TEXT :: rl.Color{28, 30, 34, 255}
 HISTORY_ACTIVE_BG :: rl.Color{255, 224, 96, 255}
-GRIP_COLOR :: rl.Color{132, 154, 184, 255}
-PHASE_INIT_COLOR :: rl.Color{120, 132, 150, 255}
-PHASE_MARKING_COLOR :: rl.Color{96, 140, 186, 255}
+GRIP_COLOR :: rl.Color{110, 130, 158, 255}
+PHASE_INIT_COLOR :: rl.Color{176, 184, 196, 255}
+PHASE_MARKING_COLOR :: rl.Color{110, 156, 206, 255}
 PHASE_CONNECTIVITY_COLOR :: rl.Color{226, 154, 60, 255}
 PHASE_GEOMETRY_COLOR :: rl.Color{78, 176, 118, 255}
+WINDOW_SAVED_BG :: rl.Color{236, 246, 238, 248}
+WINDOW_TEMP_BG :: rl.Color{248, 242, 232, 248}
+WINDOW_SAVED_TITLE :: rl.Color{214, 232, 218, 255}
+WINDOW_TEMP_TITLE :: rl.Color{238, 228, 208, 255}
 
 init_panel :: proc(p: ^Panel, title: string, x, y, width, height: f32) {
 	p^ = {
@@ -113,40 +117,38 @@ rail (connectivity stack + components), so the default layout never overlaps and
 still leaves the mesh visible through the gaps.
 */
 default_alg_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
-	vp := app.viewport.rect
-	pad := f32(12)
 	gap := f32(10)
-	inner_x := vp.x + pad
-	inner_y := vp.y + pad
-	inner_w := max(vp.width - 2 * pad, 240)
-	inner_h := max(vp.height - 2 * pad, 220)
+	left := app.playback.rect.x
+	w := app.playback.rect.width
+	top := app.playback.rect.y + app.playback.rect.height + gap
+	bottom := f32(app.win_height) - 32
+	avail := max(bottom - top, 220)
+	inner_w := max(w, 220)
+	half := (inner_w - gap) / 2
 
-	right_w := clamp(inner_w * 0.30, 190, 260)
-	left_w := max(inner_w - right_w - gap, 220)
-	right_x := inner_x + inner_w - right_w
-
-	symbols_h := clamp(inner_h * 0.16, 96, 130)
-	main_h := clamp(inner_h * 0.34, 150, 230)
-	stack_h := clamp(inner_h * 0.42, 180, 300)
-	components_h := clamp(inner_h * 0.26, 130, 190)
-
-	main_y := inner_y + symbols_h + gap
-	lower_y := main_y + main_h + gap
-	lower_h := max(inner_h - (symbols_h + 2 * gap + main_h), 120)
+	stack_h := clamp(avail * 0.30, 130, 220)
+	vertices_h := clamp(avail * 0.24, 110, 180)
+	symbols_h := clamp(avail * 0.16, 84, 120)
+	lower_y := top + stack_h + gap + vertices_h + gap + symbols_h + gap
+	lower_h := max(bottom - lower_y, 100)
 
 	switch name {
-	case ebk.TABLE_SYMBOLS:
-		return {inner_x, inner_y, left_w, symbols_h}
 	case ebk.TABLE_STACK:
-		return {right_x, inner_y, right_w, stack_h}
-	case ebk.TABLE_TOPOLOGY, ebk.TABLE_GLUES, ebk.TABLE_HANDLE_S:
-		return {inner_x, main_y, left_w, main_h}
+		return {left, top, half, stack_h}
+	case ebk.TABLE_VERTICES:
+		return {left + half + gap, top, half, stack_h}
+	case ebk.TABLE_SYMBOLS:
+		return {left, top + stack_h + gap, inner_w, symbols_h}
+	case ebk.TABLE_TOPOLOGY:
+		return {left, lower_y, half, lower_h}
 	case ebk.TABLE_COMPONENTS:
-		return {right_x, inner_y + stack_h + gap, right_w, components_h}
+		return {left + half + gap, lower_y, half, lower_h}
+	case ebk.TABLE_GLUES, ebk.TABLE_HANDLE_S:
+		return {left, lower_y, half, lower_h}
 	case ebk.TABLE_HOLES:
-		return {inner_x, lower_y, left_w, min(lower_h, 190)}
+		return {left + half + gap, lower_y, half, lower_h}
 	}
-	return {inner_x, inner_y, left_w, main_h}
+	return {left, top, inner_w, stack_h}
 }
 
 ensure_alg_window :: proc(app: ^App, name: string) -> ^Alg_Window {
@@ -165,6 +167,36 @@ ensure_alg_window :: proc(app: ^App, name: string) -> ^Alg_Window {
 	window.panel.open = true
 	focus_panel(app, &window.panel)
 	return window
+}
+
+window_kind_label :: proc(name: string) -> string {
+	switch name {
+	case ebk.TABLE_SYMBOLS, ebk.TABLE_TOPOLOGY, ebk.TABLE_VERTICES, ebk.TABLE_COMPONENTS:
+		return "saved"
+	case ebk.TABLE_STACK:
+		return "temporary"
+	}
+	return "table"
+}
+
+window_bg :: proc(name: string) -> rl.Color {
+	switch name {
+	case ebk.TABLE_SYMBOLS, ebk.TABLE_TOPOLOGY, ebk.TABLE_VERTICES, ebk.TABLE_COMPONENTS:
+		return WINDOW_SAVED_BG
+	case ebk.TABLE_STACK:
+		return WINDOW_TEMP_BG
+	}
+	return PANEL_BG
+}
+
+window_title_bg :: proc(name: string) -> rl.Color {
+	switch name {
+	case ebk.TABLE_SYMBOLS, ebk.TABLE_TOPOLOGY, ebk.TABLE_VERTICES, ebk.TABLE_COMPONENTS:
+		return WINDOW_SAVED_TITLE
+	case ebk.TABLE_STACK:
+		return WINDOW_TEMP_TITLE
+	}
+	return TITLE_BG
 }
 
 reset_alg_windows :: proc(app: ^App) {
@@ -231,10 +263,14 @@ draw_panel_grip :: proc(p: ^Panel) {
 	}
 }
 
+draw_panel :: proc(app: ^App, p: ^Panel, min_w, min_h: f32, interactive: bool = true) -> bool {
+	return draw_panel_colored(app, p, min_w, min_h, interactive, PANEL_BG, TITLE_BG)
+}
+
 // Draws a movable, resizable, minimizable in-window panel. Only the frontmost
 // panel under the mouse is interactive; the others are drawn with raygui locked
 // so they cannot steal clicks from the panel on top.
-draw_panel :: proc(app: ^App, p: ^Panel, min_w, min_h: f32, interactive: bool = true) -> bool {
+draw_panel_colored :: proc(app: ^App, p: ^Panel, min_w, min_h: f32, interactive: bool, bg, title_bg: rl.Color) -> bool {
 	if p == nil || !p.open {
 		return false
 	}
@@ -270,9 +306,9 @@ draw_panel :: proc(app: ^App, p: ^Panel, min_w, min_h: f32, interactive: bool = 
 		clamp_panel(app, p)
 	}
 
-	rl.DrawRectangleRec(p.rect, PANEL_BG)
+	rl.DrawRectangleRec(p.rect, bg)
 	rl.DrawRectangleLinesEx(p.rect, 1, BORDER_COLOR)
-	rl.DrawRectangleRec({p.rect.x, p.rect.y, p.rect.width, TITLE_H}, TITLE_BG)
+	rl.DrawRectangleRec({p.rect.x, p.rect.y, p.rect.width, TITLE_H}, title_bg)
 	gui_label({p.rect.x + 8, p.rect.y + 6, p.rect.width - 80, TITLE_H - 10}, p.title)
 
 	if rl.GuiButton(min_rect, p.minimized ? "+" : "-") {
@@ -332,7 +368,23 @@ draw_one_panel :: proc(app: ^App, p: ^Panel, interactive: bool) {
 		min_w, min_h = 280, 180
 	}
 
-	if draw_panel(app, p, min_w, min_h, interactive) {
+	bg := PANEL_BG
+	title_bg := TITLE_BG
+	kind := ""
+	for &window in app.alg_windows {
+		if &window.panel == p {
+			bg = window_bg(window.name)
+			title_bg = window_title_bg(window.name)
+			kind = window_kind_label(window.name)
+			break
+		}
+	}
+	old_title := p.title
+	title_buf: [160]u8
+	if kind != "" {
+		p.title = fmt.bprintf(title_buf[:], "%s (%s)", old_title, kind)
+	}
+	if draw_panel_colored(app, p, min_w, min_h, interactive, bg, title_bg) {
 		if p == &app.viewport {
 			draw_viewport_content(app, panel_content(p), interactive)
 		} else if p == &app.playback {
@@ -348,6 +400,7 @@ draw_one_panel :: proc(app: ^App, p: ^Panel, interactive: bool) {
 			}
 		}
 	}
+	p.title = old_title
 	draw_panel_grip(p)
 }
 
@@ -457,11 +510,9 @@ step_from_position :: proc(x: f32, track: rl.Rectangle, total: int) -> int {
 }
 
 /*
-The step bar is handled explicitly instead of through raygui so clicking and
-dragging always seek, including after a drag leaves the widget. Every frame of a
-drag reuses the normal seek path, which keeps playback deterministic.
+Single playback slider: draggable position + phase info in one control.
 */
-draw_step_bar :: proc(
+draw_step_slider :: proc(
 	app: ^App,
 	pb: ^vis.Playback,
 	log: vis.Trace_Log,
@@ -472,14 +523,9 @@ draw_step_bar :: proc(
 	if total <= 0 {
 		return
 	}
-	label_w := min(f32(132), rect.width * 0.45)
-	track := rl.Rectangle{
-		rect.x + label_w,
-		rect.y + rect.height / 2 - 4,
-		max(rect.width - label_w, 12),
-		8,
-	}
-	hit := rl.Rectangle{track.x - 8, rect.y, track.width + 16, rect.height}
+	label_h := f32(16)
+	track := rl.Rectangle{rect.x, rect.y + label_h + 2, rect.width, max(rect.height - label_h - 2, 10)}
+	hit := rl.Rectangle{track.x - 6, rect.y, track.width + 12, rect.height}
 	mouse := rl.GetMousePosition()
 
 	if interactive && rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, hit) {
@@ -496,34 +542,25 @@ draw_step_bar :: proc(
 		}
 	}
 
-	progress := clamp(f32(pb.cursor + 1) / f32(total), 0, 1)
-	filled := track.width * progress
-	rl.DrawRectangleRec(track, rl.Color{48, 58, 76, 255})
-	if filled > 0 {
-		rl.DrawRectangleRec(
-			{track.x, track.y, filled, track.height},
-			rl.Color{110, 170, 240, 255},
-		)
+	// phase-colored background segments
+	for segment in pb.phase_segments {
+		if segment.count <= 0 { continue }
+		x := track.x + track.width * f32(segment.start) / f32(total)
+		w := track.width * f32(segment.count) / f32(total)
+		rl.DrawRectangleRec({x, track.y, max(w, 1), track.height}, phase_color(segment.phase))
 	}
-	hover := rl.CheckCollisionPointRec(mouse, hit)
-	radius := f32(7) if app.step_slider_dragging || hover else f32(5)
-	rl.DrawCircleV(
-		{track.x + filled, track.y + track.height / 2},
-		radius,
-		rl.Color{190, 224, 255, 255},
-	)
+	rl.DrawRectangleLinesEx(track, 1, BORDER_COLOR)
 
-	label_buf: [64]u8
-	_ = fmt.bprintf(label_buf[:], "step %d/%d", max(pb.cursor + 1, 0), total)
-	rl.DrawTextEx(
-		ui_font(app),
-		to_cstr(label_buf[:]),
-		{rect.x, rect.y + 2},
-		UI_SMALL_TEXT_SIZE,
-		0,
-		ROW_TEXT_COLOR,
-	)
+	progress := clamp(f32(pb.cursor + 1) / f32(total), 0, 1)
+	cursor_x := track.x + track.width * progress
+	rl.DrawRectangleRec({cursor_x - 2, track.y - 2, 4, track.height + 4}, rl.Color{40, 44, 52, 255})
+
+	label_buf: [128]u8
+	phase := phase_name(pb.phase)
+	_ = fmt.bprintf(label_buf[:], "phase: %s   step %d/%d", phase, max(pb.cursor + 1, 0), total)
+	rl.DrawTextEx(ui_font(app), to_cstr(label_buf[:]), {rect.x, rect.y - 1}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
 }
+
 
 draw_playback_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool = true) {
 	log := current_log(app)
@@ -562,52 +599,13 @@ draw_playback_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	}
 
 	y += 36
-	draw_phase_timeline(app, pb, {rect.x + 8, y, rect.width - 16, 20}, len(log.events))
-	y += 24
+	draw_step_slider(app, pb, log, {rect.x + 8, y, rect.width - 16, 28}, interactive)
 
-	draw_step_bar(app, pb, log, {rect.x + 8, y, rect.width - 16, 20}, interactive)
-
-	y += 26
+	y += 34
 	speed := pb.speed
 	speed_buf: [64]u8
 	if rl.GuiSliderBar({rect.x + 8, y, rect.width - 16, 18}, "slow", cstr(fmt.tprintf("x%g", speed), speed_buf[:]), &speed, 1, 60) != 0 {
 		pb.speed = clamp(speed, 1, 60)
-	}
-}
-
-/*
-Phase bar: setup/connectivity/geometry as one contiguous strip. Segment widths
-follow event counts, and the current cursor gets a bright marker so scrubbing
-stays readable without the developer event log.
-*/
-draw_phase_timeline :: proc(app: ^App, pb: ^vis.Playback, rect: rl.Rectangle, total: int) {
-	if total <= 0 || rect.width <= 0 || rect.height <= 0 {
-		return
-	}
-	rl.DrawRectangleRec(rect, PHASE_INIT_COLOR)
-	font := ui_font(app)
-	text_buf: [32]u8
-	for segment in pb.phase_segments {
-		if segment.count <= 0 {
-			continue
-		}
-		x := rect.x + rect.width * f32(segment.start) / f32(total)
-		w := rect.width * f32(segment.count) / f32(total)
-		color := phase_color(segment.phase)
-		rl.DrawRectangleRec({x, rect.y, max(w, 1), rect.height}, color)
-
-		label := phase_name(segment.phase)
-		label_cstr := cstr(label, text_buf[:])
-		label_w := rl.MeasureTextEx(font, label_cstr, UI_SMALL_TEXT_SIZE, 0).x
-		if w > label_w + 8 {
-			text_x := x + (w - label_w) / 2
-			rl.DrawTextEx(font, label_cstr, {text_x, rect.y + 1}, UI_SMALL_TEXT_SIZE, 0, rl.WHITE)
-		}
-	}
-	rl.DrawRectangleLinesEx(rect, 1, BORDER_COLOR)
-	if pb.cursor >= 0 {
-		cursor_x := rect.x + rect.width * f32(min(pb.cursor + 1, total)) / f32(total)
-		rl.DrawRectangleRec({cursor_x - 1, rect.y - 2, 2, rect.height + 4}, rl.Color{255, 255, 255, 255})
 	}
 }
 
@@ -725,6 +723,8 @@ draw_alg_window_content :: proc(
 		draw_symbol_history(app, rect)
 	case ebk.TABLE_STACK:
 		draw_stack_cells(app, window, table, rect, interactive)
+	case ebk.TABLE_VERTICES:
+		draw_vertices_window(app, rect, interactive)
 	case:
 		draw_table_rows(app, window, table, rect, interactive)
 	}
@@ -734,6 +734,47 @@ draw_alg_window_content :: proc(
 The symbol table is deliberately not a list of (index, value) rows. It is one
 CLERS history string, so the sequence reads like the algorithm does.
 */
+draw_vertices_window :: proc(app: ^App, rect: rl.Rectangle, interactive: bool = true) {
+	pb := &app.playback_state
+	count := len(pb.vertex_rows)
+	row_h := f32(LIST_ROW_H)
+	header_h := f32(24)
+	y := rect.y
+	buf: [128]u8
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "Vertices (saved)   %d emitted", count))
+	y += header_h
+	if count == 0 {
+		gui_label({rect.x, y, rect.width, 20}, "(no vertices emitted yet)")
+		return
+	}
+	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.height - header_h, row_h)}
+	// Simple tail view: show latest emitted vertices (fits without extra scroll state).
+	_ = interactive
+	rl.BeginScissorMode(i32(list_rect.x), i32(list_rect.y), i32(list_rect.width), i32(list_rect.height))
+	font := ui_font(app)
+	row_text: [192]u8
+	max_rows := int(list_rect.height / row_h) + 1
+	start := 0
+	if count > max_rows {
+		start = count - max_rows
+	}
+	for row in 0 ..< max_rows {
+		index := start + row
+		if index >= count {
+			break
+		}
+		row_rect := rl.Rectangle{list_rect.x, list_rect.y + f32(row) * row_h, list_rect.width, row_h}
+		if row % 2 == 1 {
+			rl.DrawRectangleRec(row_rect, rl.Color{235, 239, 244, 255})
+		}
+		orig := pb.vertex_row_orig[index] if index < len(pb.vertex_row_orig) else -1
+		val := pb.vertex_rows[index]
+		_ = fmt.bprintf(row_text[:], "V%d/%d  (% .5f, % .5f, % .5f)", orig, index, val[0], val[1], val[2])
+		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	}
+	rl.EndScissorMode()
+}
+
 draw_symbol_history :: proc(app: ^App, rect: rl.Rectangle) {
 	pb := &app.playback_state
 	decoding := pb.mode == .DECOMPRESS

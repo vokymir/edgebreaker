@@ -157,8 +157,10 @@ test_curated_tables_match_replay_mode :: proc(t: ^testing.T) {
 		}
 
 		testing.expectf(t, visible_table_name(.COMPRESS, decoder, ebk.TABLE_TOPOLOGY), "TOPOLOGY should be visible while compressing")
+		testing.expectf(t, visible_table_name(.COMPRESS, decoder, ebk.TABLE_VERTICES), "VERTICES should be visible while compressing")
+		testing.expectf(t, visible_table_name(.COMPRESS, decoder, ebk.TABLE_COMPONENTS), "COMPONENTS should be visible while compressing")
 		testing.expectf(t, !visible_table_name(.DECOMPRESS, decoder, ebk.TABLE_TOPOLOGY), "TOPOLOGY is compression-only")
-		for name in ([?]string{ebk.TABLE_COMPONENTS, ebk.TABLE_GLUES, ebk.TABLE_HOLES, ebk.TABLE_HANDLE_S}) {
+		for name in ([?]string{ebk.TABLE_GLUES, ebk.TABLE_HOLES, ebk.TABLE_HANDLE_S}) {
 			testing.expectf(t, !visible_table_name(.DECOMPRESS, decoder, name), "%s should not be a default table", name)
 		}
 	}

@@ -95,6 +95,12 @@ Playback :: struct {
 	marks: [dynamic]int,
 	vertex_done: [dynamic]bool,
 	vid: [dynamic]int,
+
+	// Compression vertices window: emission order -> (original vertex, encoded value).
+	vertex_rows: [dynamic][4]f32,
+	vertex_row_orig: [dynamic]int,
+	// original vertex -> emission order (for V{orig}/{new} labels)
+	vertex_emit_of_orig: [dynamic]int,
 	stack: [dynamic]int,
 	glues: [dynamic]int,
 	zips: [dynamic]int,
@@ -135,6 +141,9 @@ destroy_playback :: proc(pb: ^Playback) {
 	delete(pb.marks)
 	delete(pb.vertex_done)
 	delete(pb.vid)
+	delete(pb.vertex_rows)
+	delete(pb.vertex_row_orig)
+	delete(pb.vertex_emit_of_orig)
 	delete(pb.stack)
 	delete(pb.glues)
 	delete(pb.zips)
@@ -170,6 +179,7 @@ prepare_playback :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 	resize_filled(&pb.vertex_done, n_vertices, false)
 	resize_filled(&pb.vid, n_vertices, -1)
 	resize_filled(&pb.tri_component, n_triangles, -1)
+	resize_filled(&pb.vertex_emit_of_orig, n_vertices, -1)
 
 	pb.mode = log.mode
 	pb.component_count = max(log.components, 0)
@@ -230,9 +240,10 @@ build_phase_segments :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 
 reset_playback :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 	prepare_playback(pb, log)
-	// Stop at the first algorithm event so the initial state is visible.
+	// Apply init/setup (table defs, mode, counts) so step 0 already has tables.
+	// Stop before the first algorithm-progress event.
 	for ev, i in log.events {
-		if ev.kind == .T || ev.kind == .DONE {
+		if ev.phase != .NONE || ev.kind == .T || ev.kind == .V || ev.kind == .MARK || ev.kind == .DONE {
 			pb.cursor = i - 1
 			return
 		}
@@ -343,7 +354,8 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		}
 
 	case .V:
-		pb.current_vertex = ev.a
+		orig := ev.b
+		pb.current_vertex = orig if orig >= 0 else ev.a
 		resize_filled(&pb.vid, ev.a + 1, -1)
 		if ev.a >= 0 && (ev.a >= len(pb.vertex_done) || !pb.vertex_done[ev.a]) {
 			// Every V event fixes exactly one vertex; geometry steps alternate
@@ -351,10 +363,20 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 			pb.geometry_vertices_done += 1
 		}
 		set_at(&pb.vertex_done, ev.a, true, false)
-		if ev.phase == .GEOMETRY {
+		if pb.phase == .GEOMETRY {
 			pb.geometry_fixed_vertex = ev.a
 		}
 		update_named_table(pb, ebk.TABLE_VERTEX_DONE, ev.a, 1)
+		if orig >= 0 {
+			resize_filled(&pb.vertex_row_orig, ev.a + 1, -1)
+			pb.vertex_row_orig[ev.a] = orig
+			set_at(&pb.vertex_emit_of_orig, orig, ev.a, -1)
+			// store encoded/correction value as [x,y,z,valid]
+			for len(pb.vertex_rows) <= ev.a {
+				append(&pb.vertex_rows, [4]f32{0, 0, 0, 0})
+			}
+			pb.vertex_rows[ev.a] = {ev.pos[0], ev.pos[1], ev.pos[2], 1}
+		}
 
 	case .MARK:
 		mark := mark_value(ev.text)
@@ -484,7 +506,7 @@ visible_table_name :: proc(mode: ebk.Trace_Mode, decoder: ebk.Decoder_Kind, name
 	switch name {
 	case ebk.TABLE_SYMBOLS, ebk.TABLE_STACK:
 		return true
-	case ebk.TABLE_TOPOLOGY:
+	case ebk.TABLE_TOPOLOGY, ebk.TABLE_COMPONENTS, ebk.TABLE_VERTICES:
 		return mode == .COMPRESS
 	}
 	return false

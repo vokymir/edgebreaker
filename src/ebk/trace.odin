@@ -226,6 +226,16 @@ trace_format :: proc(ev: Trace_Event) -> string {
 	case .T:
 		return fmt.tprintf("T %d %c", ev.a, symbol)
 	case .V:
+		if ev.b >= 0 {
+			return fmt.tprintf(
+				"V %d %.5f %.5f %.5f %d",
+				ev.a,
+				f64(ev.pos[0]),
+				f64(ev.pos[1]),
+				f64(ev.pos[2]),
+				ev.b,
+			)
+		}
 		return fmt.tprintf(
 			"V %d %.5f %.5f %.5f",
 			ev.a,
@@ -567,6 +577,7 @@ parse_trace :: proc(data: []byte, allocator := context.allocator, loc := #caller
 				}
 				ev.pos[i] = value
 			}
+			ev.b = parse_trace_int(fields, 5, &log, line_index, allocator, loc) if len(fields) > 5 else -1
 
 		case "GATE", "GLUE", "VID", "TRI":
 			ev.kind = head == "GATE" ? .GATE : head == "GLUE" ? .GLUE : head == "VID" ? .VID : .TRI

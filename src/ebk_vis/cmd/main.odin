@@ -120,7 +120,7 @@ main :: proc() {
 		}
 
 		rl.BeginDrawing()
-		rl.ClearBackground(rl.Color{16, 20, 28, 255})
+		rl.ClearBackground(rl.Color{238, 242, 246, 255})
 		if app.screen == .SETTINGS {
 			draw_settings(&app)
 		} else {

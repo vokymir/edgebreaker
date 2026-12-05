@@ -166,9 +166,10 @@ emit_t :: #force_inline proc(l: Listener, step: int, op: Operation, phase := Tra
 	}
 }
 
-emit_v :: #force_inline proc(l: Listener, vertex: int, pos: Vector3, phase := Trace_Phase.NONE) {
+// a = vertex/emission index as before; b = original mesh vertex id when known (-1 otherwise).
+emit_v :: #force_inline proc(l: Listener, vertex: int, pos: Vector3, phase := Trace_Phase.NONE, orig := -1) {
 	when TRACE {
-		emit_event(l, {kind = .V, phase = phase, a = vertex, pos = pos})
+		emit_event(l, {kind = .V, phase = phase, a = vertex, b = orig, pos = pos})
 	}
 }
 

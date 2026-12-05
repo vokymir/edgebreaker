@@ -227,7 +227,7 @@ initial_triangle :: proc(es: ^Encoder_State, t: ct.Corner_Table, gate: ct.Corner
 
 	if on_border { 	// gs->...->ge(->tip)
 		mark(es, t, gs, .VISITED)
-		emit_vertex(es, gs_pos)
+		emit_vertex(es, gs_pos, int(ct.c2v(t, gs)))
 
 		hole_len = visit_hole(es, t, gs)
 
@@ -237,10 +237,10 @@ initial_triangle :: proc(es: ^Encoder_State, t: ct.Corner_Table, gate: ct.Corner
 		mark(es, t, gs, .VISITED)
 		mark(es, t, ge, .VISITED)
 
-		emit_vertex(es, gs_pos)
+		emit_vertex(es, gs_pos, int(ct.c2v(t, gs)))
 
 		correction := es.vertex_codec.encode_loop(gs_pos, ge_pos)
-		emit_vertex(es, correction)
+		emit_vertex(es, correction, int(ct.c2v(t, ge)))
 	}
 
 	emit_component(es, hole_len)
@@ -347,11 +347,13 @@ Mark all holes in the whole mesh, in all components, as .HOLE.
 Complexity: theta(n)
 */
 mark_all_holes :: proc(es: ^Encoder_State, t: ct.Corner_Table) {
-
-	for c in t.v2c {
-
-		if ct.border_v(t, ct.c2v(t, c)) {
+	for v in 0 ..< len(t.pos) {
+		c := t.v2c[v] if v < len(t.v2c) else ct.INVALID_CORNER
+		if c != ct.INVALID_CORNER && ct.border_v(t, ct.Vertex(v)) {
 			mark(es, t, c, .HOLE)
+		} else {
+			// Trace-only: show that inner vertices were checked and left unmarked.
+			emit_mark(es.listener, v, int(Mark.NOT_VISITED))
 		}
 	}
 }
@@ -391,7 +393,7 @@ visit_hole :: proc(es: ^Encoder_State, t: ct.Corner_Table, gate: ct.Corner) -> i
 
 		curr_pos := ct.pos(t, current)
 		next_pos := ct.pos(t, next)
-		emit_vertex(es, es.vertex_codec.encode_loop(curr_pos, next_pos))
+		emit_vertex(es, es.vertex_codec.encode_loop(curr_pos, next_pos), int(v))
 
 		current = next
 	}
@@ -418,13 +420,13 @@ smart_vertex_emit :: proc(es: ^Encoder_State, t: ct.Corner_Table, gate: ct.Corne
 		vc_ctx := vertex_codec_context(t, gate)
 		correction := es.vertex_codec.encode_tip(vc_ctx, v_pos)
 
-		emit_vertex(es, correction)
+		emit_vertex(es, correction, int(ct.c2v(t, gate)))
 	} else {
 		prev := ct.prev(gate)
 		prev_pos := ct.pos(t, prev)
 
 		correction := es.vertex_codec.encode_loop(prev_pos, v_pos)
-		emit_vertex(es, correction)
+		emit_vertex(es, correction, int(ct.c2v(t, gate)))
 	}
 }
 
@@ -483,11 +485,12 @@ emit_symbol :: #force_inline proc(es: ^Encoder_State, symbol: Operation, loc := 
 emit_vertex :: #force_inline proc(
 	es: ^Encoder_State,
 	pos_or_correction: Vector3,
+	orig := -1,
 	loc := #caller_location,
 ) {
 	index := len(es.em.vertices)
 	append(&es.em.vertices, pos_or_correction)
-	emit_v(es.listener, index, pos_or_correction)
+	emit_v(es.listener, index, pos_or_correction, orig = orig)
 	log.debug("emitted pos/cor", pos_or_correction, location = loc)
 }
 

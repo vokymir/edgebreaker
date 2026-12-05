@@ -18,19 +18,19 @@ FRAME_MARGIN :: f32(1.3)
 // Decompression replay starts from a small deterministic offset per vertex.
 DISPLAY_JITTER_FRACTION :: f32(0.08)
 
-FACE_COLOR :: rl.Color{220, 222, 226, 255}
-EDGE_COLOR :: rl.Color{145, 148, 155, 255}
-BOUNDARY_EDGE :: rl.Color{16, 16, 16, 255}
-BACK_COLOR :: rl.Color{247, 247, 243, 255}
+FACE_COLOR :: rl.Color{232, 236, 242, 255}
+EDGE_COLOR :: rl.Color{120, 132, 150, 255}
+BOUNDARY_EDGE :: rl.Color{40, 44, 52, 255}
+BACK_COLOR :: rl.Color{250, 250, 247, 255}
 HILITE_FACE :: rl.Color{255, 216, 76, 255}
 // Components that are not currently being decoded stay on screen but fade back.
 COMPONENT_GHOST_FACE :: rl.Color{200, 212, 230, 60}
 COMPONENT_GHOST_EDGE :: rl.Color{140, 158, 186, 110}
 MAGENTA_EDGE :: rl.Color{228, 20, 150, 255}
-VERTEX_COLOR :: rl.Color{16, 16, 16, 255}
+VERTEX_COLOR :: rl.Color{28, 30, 36, 255}
 CORNER_COLOR :: rl.Color{228, 20, 150, 255}
-LABEL_TEXT :: rl.Color{12, 12, 14, 255}
-LABEL_BG :: rl.Color{255, 255, 255, 225}
+LABEL_TEXT :: rl.Color{24, 28, 36, 255}
+LABEL_BG :: rl.Color{255, 255, 255, 235}
 
 Camera_Mode :: enum u8 {
 	ORBIT,
@@ -351,12 +351,7 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	if pb.current_vertex >= 0 && pb.current_vertex < len(r.mesh.pos) {
 		rl.DrawSphere(display_position(pb, &r.mesh, pb.current_vertex, jitter), dot_radius * 1.2, VERTEX_COLOR)
 	}
-	if pb.current_corner >= 0 && pb.current_corner < len(r.mesh.c2v) {
-		v := r.mesh.c2v[pb.current_corner]
-		if int(v) >= 0 && int(v) < len(r.mesh.pos) {
-			rl.DrawSphere(display_position(pb, &r.mesh, int(v), jitter), dot_radius, CORNER_COLOR)
-		}
-	}
+	draw_corner_marker(pb, &r.mesh, pb.current_corner, jitter)
 
 	rl.EndMode3D()
 	rlgl.Viewport(0, 0, i32(rl.GetScreenWidth()), i32(rl.GetScreenHeight()))
@@ -443,8 +438,8 @@ arbitrary.
 draw_viewport_legend :: proc(app: ^App, rect: rl.Rectangle) {
 	font := ui_font(app)
 	size := f32(UI_SMALL_TEXT_SIZE)
-	line1 := "black dot = current vertex     pink dot = current corner"
-	line2 := "marks: dot = unvisited   X = visited   pink X = boundary"
+	line1 := "black dot = current vertex     pink corner = active corner"
+	line2 := "marks: black dot=inner  blue dot=border  X=visited  pink X=hole"
 	text_buf: [128]u8
 	text2_buf: [128]u8
 	cs1 := cstr(line1, text_buf[:])
@@ -521,6 +516,30 @@ draw_current_edge :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, corner: int, v
 	draw_dashed_line_3d(oa, ob, MAGENTA_EDGE, max(view_dist * 0.025, 0.01))
 }
 
+draw_corner_marker :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, corner: int, jitter: f32) {
+	if corner < 0 || corner >= len(t.c2v) {
+		return
+	}
+	c := ct.Corner(corner)
+	v := t.c2v[c]
+	if int(v) < 0 || int(v) >= len(t.pos) {
+		return
+	}
+	tip := display_position(pb, t, int(v), jitter)
+	r := t.c2v[ct.next(c)]
+	l := t.c2v[ct.prev(c)]
+	if int(r) < 0 || int(r) >= len(t.pos) || int(l) < 0 || int(l) >= len(t.pos) {
+		return
+	}
+	pr := display_position(pb, t, int(r), jitter)
+	pl := display_position(pb, t, int(l), jitter)
+	// Small triangle at corner: tip at vertex, two points at 1/3 of incident edges.
+	a := tip + (pr - tip) * f32(1.0 / 3.0)
+	b := tip + (pl - tip) * f32(1.0 / 3.0)
+	rl.DrawTriangle3D(tip, a, b, MAGENTA_EDGE)
+	rl.DrawTriangle3D(tip, b, a, MAGENTA_EDGE)
+}
+
 draw_dashed_line_3d :: proc(a, b: ct.Vec3, color: rl.Color, dash: f32) {
 	length := linalg.length(b - a)
 	if length <= 0.0001 {
@@ -565,7 +584,9 @@ draw_vertex_marks :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh:
 			mark = pb.marks[v]
 		}
 		if mark == 0 {
-			rl.DrawCircleV(screen, 2.6, VERTEX_COLOR)
+			// unvisited: inner = black, boundary = blue
+			color := rl.Color{50, 110, 220, 255} if (v < len(mesh.v2c) && ct.border_v(mesh^, ct.Vertex(v))) else VERTEX_COLOR
+			rl.DrawCircleV(screen, 2.8, color)
 		} else {
 			color := VERTEX_COLOR if mark == 1 else MAGENTA_EDGE
 			rl.DrawLineEx({screen.x - 5, screen.y - 5}, {screen.x + 5, screen.y + 5}, 2, color)
@@ -595,7 +616,12 @@ draw_triangle_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh:
 		if !visible {
 			continue
 		}
-		_ = fmt.bprintf(label_buf[:], "T%d", ti)
+		step := pb.step_of_tri[ti] if ti < len(pb.step_of_tri) else -1
+		if step >= 0 {
+			_ = fmt.bprintf(label_buf[:], "T%d/%d", ti, step)
+		} else {
+			_ = fmt.bprintf(label_buf[:], "T%d/-", ti)
+		}
 		draw_tag(app, screen, buffer_string(label_buf[:]))
 	}
 }
@@ -616,7 +642,12 @@ draw_vertex_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^
 		if !visible {
 			continue
 		}
-		_ = fmt.bprintf(label_buf[:], "V%d", v)
+		new_id := pb.vertex_emit_of_orig[v] if v < len(pb.vertex_emit_of_orig) else -1
+		if new_id >= 0 {
+			_ = fmt.bprintf(label_buf[:], "V%d/%d", v, new_id)
+		} else {
+			_ = fmt.bprintf(label_buf[:], "V%d/-", v)
+		}
 		draw_tag(app, {screen.x + 7, screen.y - 16}, buffer_string(label_buf[:]))
 	}
 }

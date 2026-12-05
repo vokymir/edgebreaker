@@ -120,14 +120,14 @@ draw_status :: proc(app: ^App, x, y, width: f32) {
 	if app.status_len == 0 {
 		return
 	}
-	rl.DrawTextEx(ui_font(app), to_cstr(app.status[:]), {x, y}, UI_SMALL_TEXT_SIZE, 1, rl.Color{190, 215, 235, 255})
+	rl.DrawTextEx(ui_font(app), to_cstr(app.status[:]), {x, y}, UI_SMALL_TEXT_SIZE, 1, rl.Color{60, 72, 90, 255})
 }
 
 draw_drop_zone :: proc(app: ^App, rect: rl.Rectangle) {
 	mouse := rl.GetMousePosition()
 	hover := rl.CheckCollisionPointRec(mouse, rect)
-	bg := rl.Color{34, 46, 64, 255} if !hover else rl.Color{46, 66, 92, 255}
-	border := rl.Color{86, 110, 142, 255} if !hover else rl.Color{110, 170, 240, 255}
+	bg := rl.Color{232, 238, 245, 255} if !hover else rl.Color{220, 232, 246, 255}
+	border := rl.Color{140, 160, 186, 255} if !hover else rl.Color{90, 140, 210, 255}
 	rl.DrawRectangleRec(rect, bg)
 	rl.DrawRectangleLinesEx(rect, 1, border)
 
@@ -140,8 +140,8 @@ draw_drop_zone :: proc(app: ^App, rect: rl.Rectangle) {
 	hint_size := f32(UI_SMALL_TEXT_SIZE)
 	title_w := rl.MeasureTextEx(font, title, title_size, 0).x
 	hint_w := rl.MeasureTextEx(font, hint, hint_size, 0).x
-	rl.DrawTextEx(font, title, {rect.x + (rect.width - title_w) / 2, rect.y + 12}, title_size, 0, rl.WHITE)
-	rl.DrawTextEx(font, hint, {rect.x + (rect.width - hint_w) / 2, rect.y + 40}, hint_size, 0, rl.Color{170, 190, 215, 255})
+	rl.DrawTextEx(font, title, {rect.x + (rect.width - title_w) / 2, rect.y + 12}, title_size, 0, rl.Color{30, 38, 52, 255})
+	rl.DrawTextEx(font, hint, {rect.x + (rect.width - hint_w) / 2, rect.y + 40}, hint_size, 0, rl.Color{70, 86, 108, 255})
 }
 
 // Raygui's text box consumes typed characters but not the clipboard, so paste
