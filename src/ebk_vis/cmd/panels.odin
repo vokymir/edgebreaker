@@ -119,18 +119,21 @@ still leaves the mesh visible through the gaps.
 default_alg_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
 	gap := f32(10)
 	left := app.playback.rect.x
-	w := app.playback.rect.width
+	right := f32(app.win_width) - 16
 	top := app.playback.rect.y + app.playback.rect.height + gap
-	bottom := f32(app.win_height) - 32
+	bottom := f32(app.win_height) - 16
 	avail := max(bottom - top, 220)
-	inner_w := max(w, 220)
+	inner_w := max(right - left, 220)
 	half := (inner_w - gap) / 2
 
-	stack_h := clamp(avail * 0.30, 130, 220)
-	vertices_h := clamp(avail * 0.24, 110, 180)
-	symbols_h := clamp(avail * 0.16, 84, 120)
-	lower_y := top + stack_h + gap + vertices_h + gap + symbols_h + gap
-	lower_h := max(bottom - lower_y, 100)
+	stack_h := clamp(avail * 0.28, 120, 200)
+	symbols_h := clamp(avail * 0.14, 80, 110)
+	lower_y := top + stack_h + gap + symbols_h + gap
+	lower_h := max(bottom - lower_y, 120)
+	// Give topology/components the remaining space (no dead gap).
+	if lower_y + lower_h < bottom {
+		lower_h = bottom - lower_y
+	}
 
 	switch name {
 	case ebk.TABLE_STACK:
@@ -604,7 +607,9 @@ draw_playback_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	y += 34
 	speed := pb.speed
 	speed_buf: [64]u8
-	if rl.GuiSliderBar({rect.x + 8, y, rect.width - 16, 18}, "slow", cstr(fmt.tprintf("x%g", speed), speed_buf[:]), &speed, 1, 60) != 0 {
+	// Keep speed control inside panel bounds.
+	slider := rl.Rectangle{rect.x + 44, y, max(rect.width - 104, 80), 18}
+	if rl.GuiSliderBar(slider, "slow", cstr(fmt.tprintf("x%g", speed), speed_buf[:]), &speed, 1, 60) != 0 {
 		pb.speed = clamp(speed, 1, 60)
 	}
 }
@@ -689,15 +694,15 @@ draw_events_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool = t
 			break
 		}
 		row_rect := rl.Rectangle{list_rect.x, list_rect.y + f32(row) * EVENT_ROW_H, list_rect.width, EVENT_ROW_H}
-		switch {
+			switch {
 		case index == cursor:
-			rl.DrawRectangleRec(row_rect, rl.Color{62, 84, 118, 255})
+			rl.DrawRectangleRec(row_rect, rl.Color{255, 235, 170, 255})
 		case row % 2 == 1:
-			rl.DrawRectangleRec(row_rect, rl.Color{28, 35, 48, 255})
+			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
 		}
 		ev := log.events[index]
 		_ = fmt.bprintf(row_text[:], "%5d  %s", ev.line, ebk.trace_format(ev))
-		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_TEXT_SIZE, 0, rl.Color{205, 215, 230, 255})
+		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_TEXT_SIZE, 0, ROW_TEXT_COLOR)
 	}
 	rl.EndScissorMode()
 
@@ -724,7 +729,9 @@ draw_alg_window_content :: proc(
 	case ebk.TABLE_STACK:
 		draw_stack_cells(app, window, table, rect, interactive)
 	case ebk.TABLE_VERTICES:
-		draw_vertices_window(app, rect, interactive)
+		draw_vertices_window(app, window, rect, interactive)
+	case ebk.TABLE_TOPOLOGY:
+		draw_topology_window(app, window, rect, interactive)
 	case:
 		draw_table_rows(app, window, table, rect, interactive)
 	}
@@ -734,7 +741,7 @@ draw_alg_window_content :: proc(
 The symbol table is deliberately not a list of (index, value) rows. It is one
 CLERS history string, so the sequence reads like the algorithm does.
 */
-draw_vertices_window :: proc(app: ^App, rect: rl.Rectangle, interactive: bool = true) {
+draw_vertices_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, interactive: bool = true) {
 	pb := &app.playback_state
 	count := len(pb.vertex_rows)
 	row_h := f32(LIST_ROW_H)
@@ -747,32 +754,69 @@ draw_vertices_window :: proc(app: ^App, rect: rl.Rectangle, interactive: bool = 
 		gui_label({rect.x, y, rect.width, 20}, "(no vertices emitted yet)")
 		return
 	}
-	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.height - header_h, row_h)}
-	// Simple tail view: show latest emitted vertices (fits without extra scroll state).
-	_ = interactive
-	rl.BeginScissorMode(i32(list_rect.x), i32(list_rect.y), i32(list_rect.width), i32(list_rect.height))
+	header := rl.Rectangle{rect.x, y, rect.width, 22}
+	rl.DrawRectangleRec(header, rl.Color{228, 234, 242, 255})
+	rl.DrawTextEx(ui_font(app), "orig\tnew\tcorrection", {header.x + 6, header.y + 2}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	y += 24
+	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, row_h)}
+	layout := list_layout(list_rect, count, row_h, &window.scroll, &window.scrolling, interactive)
+	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
 	font := ui_font(app)
 	row_text: [192]u8
-	max_rows := int(list_rect.height / row_h) + 1
-	start := 0
-	if count > max_rows {
-		start = count - max_rows
-	}
-	for row in 0 ..< max_rows {
-		index := start + row
+	for row in 0 ..< layout.visible {
+		index := layout.scroll + row
 		if index >= count {
 			break
 		}
-		row_rect := rl.Rectangle{list_rect.x, list_rect.y + f32(row) * row_h, list_rect.width, row_h}
+		row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * row_h, layout.rect.width, row_h}
 		if row % 2 == 1 {
-			rl.DrawRectangleRec(row_rect, rl.Color{235, 239, 244, 255})
+			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
 		}
 		orig := pb.vertex_row_orig[index] if index < len(pb.vertex_row_orig) else -1
 		val := pb.vertex_rows[index]
-		_ = fmt.bprintf(row_text[:], "V%d/%d  (% .5f, % .5f, % .5f)", orig, index, val[0], val[1], val[2])
+		_ = fmt.bprintf(row_text[:], "%d\t%d\t(% .5f, % .5f, % .5f)", orig, index, val[0], val[1], val[2])
 		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
 	}
 	rl.EndScissorMode()
+	draw_vscrollbar(layout, count)
+}
+
+draw_topology_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, interactive: bool = true) {
+	pb := &app.playback_state
+	count := len(pb.topology_rows)
+	row_h := f32(LIST_ROW_H)
+	y := rect.y
+	buf: [96]u8
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "TOPOLOGY   %d entries", count))
+	y += 24
+	if count == 0 {
+		gui_label({rect.x, y, rect.width, 20}, "(no topology yet)")
+		return
+	}
+	header := rl.Rectangle{rect.x, y, rect.width, 22}
+	rl.DrawRectangleRec(header, rl.Color{228, 234, 242, 255})
+	rl.DrawTextEx(ui_font(app), "s_step\tarrival\thole_len\tside", {header.x + 6, header.y + 2}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	y += 24
+	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, row_h)}
+	layout := list_layout(list_rect, count, row_h, &window.scroll, &window.scrolling, interactive)
+	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
+	font := ui_font(app)
+	row_text: [128]u8
+	for row in 0 ..< layout.visible {
+		index := layout.scroll + row
+		if index >= count { break }
+		row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * row_h, layout.rect.width, row_h}
+		if row % 2 == 1 {
+			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
+		}
+		v := pb.topology_rows[index]
+		side: u8 = 'R'
+		if index < len(pb.topology_sides) { side = pb.topology_sides[index] }
+		_ = fmt.bprintf(row_text[:], "%d\t%d\t%d\t%c", v[0], v[1], v[2], side)
+		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	}
+	rl.EndScissorMode()
+	draw_vscrollbar(layout, count)
 }
 
 draw_symbol_history :: proc(app: ^App, rect: rl.Rectangle) {
@@ -855,7 +899,7 @@ draw_stack_cells :: proc(
 ) {
 	buf: [96]u8
 	y := rect.y + 2
-	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "STACK   %d cells", len(table.values)))
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "STACK   %d gates", len(table.values)))
 	y += 26
 
 	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, 20)}
@@ -876,7 +920,7 @@ draw_stack_cells :: proc(
 	defer rl.EndScissorMode()
 
 	font := ui_font(app)
-	cell_buf: [64]u8
+	gate_buf: [64]u8
 	idx_text: [32]u8
 	idx_cstr: [32]u8
 	for row in 0 ..< layout.visible {
@@ -884,14 +928,14 @@ draw_stack_cells :: proc(
 		if index < 0 {
 			break
 		}
-		cell := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * STACK_CELL_H, layout.rect.width, STACK_CELL_H - 3}
+		gate := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * STACK_CELL_H, layout.rect.width, STACK_CELL_H - 3}
 		active := index == table.last_index
-		rl.DrawRectangleRec(cell, active ? CELL_ACTIVE_BG : CELL_BG)
-		rl.DrawRectangleLinesEx(cell, 1, CELL_BORDER)
-		_ = fmt.bprintf(cell_buf[:], "%d", table.values[index])
-		rl.DrawTextEx(font, to_cstr(cell_buf[:]), {cell.x + 10, cell.y + 4}, UI_TEXT_SIZE, 1, CELL_TEXT)
+		rl.DrawRectangleRec(gate, active ? CELL_ACTIVE_BG : CELL_BG)
+		rl.DrawRectangleLinesEx(gate, 1, CELL_BORDER)
+		_ = fmt.bprintf(gate_buf[:], "%d", table.values[index])
+		rl.DrawTextEx(font, to_cstr(gate_buf[:]), {gate.x + 10, gate.y + 4}, UI_TEXT_SIZE, 1, CELL_TEXT)
 		_ = fmt.bprintf(idx_text[:], "[%d]", index)
-		rl.DrawTextEx(font, cstr(buffer_string(idx_text[:]), idx_cstr[:]), {cell.x + cell.width - 54, cell.y + 5}, UI_SMALL_TEXT_SIZE, 1, rl.Color{110, 116, 126, 255})
+		rl.DrawTextEx(font, cstr(buffer_string(idx_text[:]), idx_cstr[:]), {gate.x + gate.width - 54, gate.y + 5}, UI_SMALL_TEXT_SIZE, 1, rl.Color{110, 116, 126, 255})
 	}
 	draw_vscrollbar(layout, len(table.values))
 }
@@ -944,9 +988,9 @@ draw_table_rows :: proc(
 		}
 		row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * LIST_ROW_H, layout.rect.width, LIST_ROW_H}
 		if index == table.last_index {
-			rl.DrawRectangleRec(row_rect, rl.Color{62, 84, 118, 255})
+			rl.DrawRectangleRec(row_rect, rl.Color{255, 235, 170, 255})
 		} else if row % 2 == 1 {
-			rl.DrawRectangleRec(row_rect, rl.Color{28, 35, 48, 255})
+			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
 		}
 		_ = fmt.bprintf(row_text[:], "%6d   %d", index, table.values[index])
 		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_TEXT_SIZE, 0, ROW_TEXT_COLOR)

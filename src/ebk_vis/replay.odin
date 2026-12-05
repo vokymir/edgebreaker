@@ -107,6 +107,9 @@ Playback :: struct {
 	holes: [dynamic]int,
 	hole_len: [dynamic]int,
 
+	topology_rows: [dynamic][4]int, // s_step, arrival_step, hole_len, side(0=R,1=L)
+	topology_sides: [dynamic]u8,
+
 	tables: [dynamic]Alg_Table,
 
 	status: [256]u8,
@@ -149,6 +152,8 @@ destroy_playback :: proc(pb: ^Playback) {
 	delete(pb.zips)
 	delete(pb.holes)
 	delete(pb.hole_len)
+	delete(pb.topology_rows)
+	delete(pb.topology_sides)
 	delete(pb.phase_segments)
 	for &table in pb.tables {
 		delete(table.values)
@@ -426,7 +431,12 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		update_named_table(pb, ebk.TABLE_COMPONENTS, ev.a, ev.b)
 
 	case .TOPOLOGY:
-		update_named_table(pb, ebk.TABLE_TOPOLOGY, ev.a, ev.b)
+		side: u8 = 'R'
+		if len(ev.extra) > 0 { side = ev.extra[0] }
+		append(&pb.topology_rows, [4]int{ev.a, ev.b, ev.c, 0})
+		append(&pb.topology_sides, side)
+		// keep generic table for compatibility/tests
+		push_table(pb, ebk.TABLE_TOPOLOGY, ev.a)
 
 	case .GATE:
 		pb.current_corner = ev.b

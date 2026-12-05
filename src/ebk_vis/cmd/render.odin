@@ -259,7 +259,7 @@ viewport_overlay_rects :: proc(rect: rl.Rectangle) -> Viewport_Overlays {
 	gap := f32(6)
 	width := min(f32(98), max((rect.width - 36 - 2 * gap) / 3, 64))
 	x := rect.x + rect.width - width * 3 - 2 * gap - 12
-	y := rect.y + 8
+	y := rect.y + 36
 	return {
 		tri   = {x, y, width, 28},
 		vert  = {x + width + gap, y, width, 28},
@@ -332,7 +332,6 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 				continue
 			}
 
-			current := ti == pb.current_triangle && !ghost
 			face := ghost ? COMPONENT_GHOST_FACE : FACE_COLOR
 			if app.op_colors && !ghost {
 				if color, has := operation_color(vis.operation_symbol(pb, ti)); has {
@@ -340,7 +339,7 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 				}
 			}
 			a2, b2, c2 := shrink_triangle(a, b, c, 0.965)
-			rl.DrawTriangle3D(a2, b2, c2, current ? HILITE_FACE : face)
+			rl.DrawTriangle3D(a2, b2, c2, face)
 			draw_triangle_edges(pb, &r.mesh, ti, jitter, ghost ? 110 : 255)
 		}
 	}
@@ -351,8 +350,14 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	if pb.current_vertex >= 0 && pb.current_vertex < len(r.mesh.pos) {
 		rl.DrawSphere(display_position(pb, &r.mesh, pb.current_vertex, jitter), dot_radius * 1.2, VERTEX_COLOR)
 	}
+	// Draw current corner last in 3D with depth test disabled so it never
+	// z-fights or hides behind triangles.
+	rl.EndMode3D()
+	rl.BeginMode3D(cam)
+	rlgl.SetMatrixProjection(rl.MatrixPerspective(FOVY * math.RAD_PER_DEG, aspect, near, far))
+	rlgl.DisableDepthTest()
 	draw_corner_marker(pb, &r.mesh, pb.current_corner, jitter)
-
+	rlgl.EnableDepthTest()
 	rl.EndMode3D()
 	rlgl.Viewport(0, 0, i32(rl.GetScreenWidth()), i32(rl.GetScreenHeight()))
 
@@ -439,7 +444,7 @@ draw_viewport_legend :: proc(app: ^App, rect: rl.Rectangle) {
 	font := ui_font(app)
 	size := f32(UI_SMALL_TEXT_SIZE)
 	line1 := "black dot = current vertex     pink corner = active corner"
-	line2 := "marks: black dot=inner  blue dot=border  X=visited  pink X=hole"
+	line2 := "marks: black dot = unvisited   empty dot = border   X = visited"
 	text_buf: [128]u8
 	text2_buf: [128]u8
 	cs1 := cstr(line1, text_buf[:])
@@ -584,13 +589,15 @@ draw_vertex_marks :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh:
 			mark = pb.marks[v]
 		}
 		if mark == 0 {
-			// unvisited: inner = black, boundary = blue
-			color := rl.Color{50, 110, 220, 255} if (v < len(mesh.v2c) && ct.border_v(mesh^, ct.Vertex(v))) else VERTEX_COLOR
-			rl.DrawCircleV(screen, 2.8, color)
+			// before/without visit mark: black dot
+			rl.DrawCircleV(screen, 2.8, VERTEX_COLOR)
+		} else if mark == 2 {
+			// marking phase: boundary/unvisited-in-traversal => empty dot (outline)
+			rl.DrawCircleLinesV(screen, 3.2, VERTEX_COLOR)
 		} else {
-			color := VERTEX_COLOR if mark == 1 else MAGENTA_EDGE
-			rl.DrawLineEx({screen.x - 5, screen.y - 5}, {screen.x + 5, screen.y + 5}, 2, color)
-			rl.DrawLineEx({screen.x - 5, screen.y + 5}, {screen.x + 5, screen.y - 5}, 2, color)
+			// visited in connectivity
+			rl.DrawLineEx({screen.x - 5, screen.y - 5}, {screen.x + 5, screen.y + 5}, 2, VERTEX_COLOR)
+			rl.DrawLineEx({screen.x - 5, screen.y + 5}, {screen.x + 5, screen.y - 5}, 2, VERTEX_COLOR)
 		}
 	}
 }
@@ -620,9 +627,14 @@ draw_triangle_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh:
 		if step >= 0 {
 			_ = fmt.bprintf(label_buf[:], "T%d/%d", ti, step)
 		} else {
-			_ = fmt.bprintf(label_buf[:], "T%d/-", ti)
+			_ = fmt.bprintf(label_buf[:], "T%d/?", ti)
 		}
-		draw_tag(app, screen, buffer_string(label_buf[:]))
+		text := buffer_string(label_buf[:])
+		text_cbuf: [64]u8
+		cs := cstr(text, text_cbuf[:])
+		size := f32(UI_SMALL_TEXT_SIZE)
+		m := rl.MeasureTextEx(ui_font(app), cs, size, 1)
+		draw_tag(app, {screen.x - m.x / 2, screen.y - m.y / 2}, text)
 	}
 }
 
@@ -646,9 +658,14 @@ draw_vertex_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^
 		if new_id >= 0 {
 			_ = fmt.bprintf(label_buf[:], "V%d/%d", v, new_id)
 		} else {
-			_ = fmt.bprintf(label_buf[:], "V%d/-", v)
+			_ = fmt.bprintf(label_buf[:], "V%d/?", v)
 		}
-		draw_tag(app, {screen.x + 7, screen.y - 16}, buffer_string(label_buf[:]))
+		text := buffer_string(label_buf[:])
+		size := f32(UI_SMALL_TEXT_SIZE)
+		text_cbuf: [64]u8
+		cs := cstr(text, text_cbuf[:])
+		m := rl.MeasureTextEx(ui_font(app), cs, size, 1)
+		draw_tag(app, {screen.x - m.x / 2, screen.y + 8}, text)
 	}
 }
 

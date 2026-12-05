@@ -139,46 +139,29 @@ must leave the build and the tests passing with the commands above.
 
 ## Current work state (temporary, update while working)
 
-Last updated: 2026-12-03. Active branch: `master` in
-`C:\Users\javok\Downloads\edgebreaker`.
+Last updated: 2026-12-05. Active branch: `master` in
+`/home/vokolovic/school/edgebreaker`.
 
-`refactor/single-edgebreaker-package` and `visual-simplification` have been merged
-into `master`; future work stays on `master`.
-
-Current task: the main checkout must stay on `master` and include all previous
-visualizer work. Update this file at each step, keep commits small, run the checks,
-and push each commit to `origin/master`.
-
-Goal: keep the visualizer requirements complete and the build green on `master`.
+Current task: implement INSTRUCTIONS.md visualizer fixes (compression-focused) and
+keep master green/pushed.
 
 Completed in this work state:
-- The main checkout is on `master`; the stale linked worktree that previously
-  held this branch was removed.
-- `origin/test-open-code` is an older pre-refactor visualizer line and is not
-  merged; `master` contains its replacement under `src/ebk_vis`.
-- All local branch work merged into `master`.
-- Full strict build and all visualizer/codec tests pass on `master`.
-- Decoder trace selected by default; per-result trace selection stays authoritative.
-- Orbit/fly camera framing, direction, toggle and tests.
-- Virtualized event list, selection/scroll separation, arrow navigation with focus.
-- Generic per-table floating windows driven by `DEF TABLE` / `SET TABLE` / PUSH / POP.
-- Operation coloring only after the operation has run.
-- Bundled IBM Plex Mono font.
-- Top menu spacing fits Viewport, Playback, Events (developer mode), Colors, Cam
-  and Fit without overlapping the Trace combo.
-- Settings is one Run panel with a direct OBJ path, drop zone and compact dev-mode
-  checkbox; the old OBJ browser is gone.
-- The "Replayed tables" manager is gone; curated windows open directly.
-- Wrap&Zip replay shows a LEFT-to-RIGHT traversal cue in the viewport.
-- Geometry replay is documented and tested as one pass where a `T` step fixes no
-  vertex and a `V` step fixes exactly one.
-- The playback step bar is a custom draggable control, not a raygui slider.
-- Floating panels use real z-order; clicking brings a panel to front and only
-  the frontmost panel under the mouse receives mouse input.
+- Light scientific theme applied across visualizer UI.
+- Font texture filtering enabled for embedded font (small-text artifact mitigation).
+- Compression default layout: Playback; under it STACK+VERTICES; SYMBOLS; TOPOLOGY+COMPONENTS.
+- Window type styling/labels: saved vs temporary.
+- Playback has one draggable phase/step slider; init/setup applied at step 0.
+- Trace-only marking emits NOT_VISITED for inner vertices; vertex V events carry original id.
+- Vertices window shows scrollable `orig\tnew\tcorrection` rows with header.
+- Topology window shows explicit tuple rows (s_step/arrival/hole_len/side), not sparse index array.
+- Viewport: no active-triangle highlight; corner marker is a 1/3-edge triangle drawn with depth test disabled.
+- Marks: black dot = unvisited, empty dot = border (after marking), X = visited. No pink X / no blue dot.
+- ID labels: `T{orig}/{step}` centered in triangle, `V{orig}/{new}` centered below vertex.
+- Playback speed slider and viewport overlay controls repositioned to avoid clipping.
 
 Remaining work:
-- Several small label overflows and naming mismatches remain; fix them when
-  touching the affected panels rather than in unrelated commits.
+- Confirm font artifact is fully gone on target display (needs user repro if it remains).
+- Decompression-focused UI polish (compression was prioritized per instructions).
 - `mobius_strip.obj` and `non_orientable.obj` round-trip failures are known and
   were not investigated in this work state.
 

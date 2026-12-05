@@ -275,7 +275,12 @@ test_semantic_events_update_declared_tables :: proc(t: ^testing.T) {
 		testing.expect_value(t, comps.values[0], 2)
 	}
 	if topology := find_table(&pb, "TOPOLOGY"); testing.expectf(t, topology != nil, "TOPOLOGY table is missing") {
-		testing.expect_value(t, topology.values[0], 1)
+		testing.expectf(t, len(topology.values) == 1, "TOPOLOGY should have one entry")
+	}
+	testing.expectf(t, len(pb.topology_rows) == 1, "topology_rows should have one entry")
+	if len(pb.topology_rows) == 1 {
+		testing.expect_value(t, pb.topology_rows[0][0], 0)
+		testing.expect_value(t, pb.topology_rows[0][1], 1)
 	}
 	testing.expectf(t, find_table(&pb, "VID") == nil, "VID semantic event created an undeclared table")
 	testing.expectf(t, find_table(&pb, "ZIPS") == nil, "ZIP semantic event created an undeclared table")
