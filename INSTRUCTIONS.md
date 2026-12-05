@@ -1,45 +1,36 @@
-# overall
+# what is done
 
-- the font rendering seems to sometimes be a little off - artifacts which made
-  the text partly invisible???
+- font, very good
+- overall its very good, but those things remain an issue:
 
-- the whole application should be light-themed, its scientific after-all...
+# what needs fixing
 
-# compression
+- marks: the pink X must not exist, instead use "empty dot" - outline only, the
+  blue dot shouldn't exist in the first place. it must start as everything just
+  being black dot and after the "marking phase" all of it will be either black
+  dot or empty dot. only in connectivity phase will it incrementally become X
+- the vtx ID should be below the vertex and centered on X-axis, the tri ID
+  should be centered in the triangle (take into account the label w/h in both
+  cases)
+- drop the "active triangle" color - the current corner is sufficient
+- the current corner is awesome, but it sometimes is maybe behind some triangle,
+  maybe some z-index float issue makes it like dotted, or even invisible but
+  sometimes visible... should be always ok
+- vertices window should be scrollable, the vertices saved as:
+  "{orig}\t{new}\t{correction}" and the "header row" should be there with those
+  texts
+- the playback window has the speed slider - its labels are out of the window,
+  make it fit nicely
+- in the stack window, you say "cell" but rather call it "gate"
+- in the viewport window, some text are not visible under buttons (tri id...) so
+  move the buttons to "new line" under text
+- components window (and topology) have some leftovers from dark mode and
+  it is not nicely visible
+- in the layout, there is a lot of space between symbols & topology/components
+  so make the latter heigher to fit nicely
+- the topology is weird - after pushing just one value (in
+  assets/medium/torus.obj) at the end, it all of a sudden has a lot of -1 values
+  in an array??? this should be just a simple "tuple-like" value which is
+  independant of all other (previous) corners...
 
-- the default window layout should be:
-    - viewport & playback as is
-    - under playback a stack & vertices (little resized to fit)
-    - under that a symbols window
-    - under that a topology window and a component window
-
-- windows should be visibly differentiated by type - symbols&topology&vertices
-  are saved in compressed mesh, stack is only temporary. (do color-different
-  windows but also write it in the window label)
-
-- playback window:
-    - the phases (init, marking, connectivity) are ok
-    - however, it shows the action in much greater detail than it should
-    - init: just create the tables
-    - marking: ok, but it should also display not-marking the inner vertices -
-      its in the code, one loop over all vertices and just get if they are
-      border or not.
-    - connectivity: in the phase that goes through all border vertices (to send
-      their geometry) it should only walk the border - now there is always one
-      vtx visited (AND DISPLAYED!) which is not on the border per one on border
-        - and yeah, there should be a window for vertices. this is an important
-          information, which gets saved. and in this window a list of vertices
-          should be shown always a (id/pos) (encoded position) as an array
-          (which it defacto is)
-    - slider: there should be just one - a slider which can be moved by user but
-      it at the same time displays the info of phase.
-
-- viewport window:
-    - black dot is ok, pink dot does not really show the corner so instead do a
-      small triangle in the corner place. that is a triangle with one tip on
-      vertex and two on respective edges. this "corner triangle" should end in
-      1/3 of edge length.
-    - marks: black dot = unvisited inner, blue dot = unvisited border, 
-      black X = visited
-    - tri ID & vert ID should get a "double" but in the encoded world (so new
-      tri ID & new vert ID)
+# ask if not sure :)
