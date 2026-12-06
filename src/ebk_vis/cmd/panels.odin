@@ -111,28 +111,34 @@ clamp_all_panels :: proc(app: ^App) {
 }
 
 /*
-Tiling used when a table window is first opened. The viewport is split into a
-wide left column (symbols + algorithm-specific table + holes) and a narrow right
-rail (connectivity stack + components), so the default layout never overlaps and
-still leaves the mesh visible through the gaps.
+Tiling used when a table window is first opened. Compression layout (top to
+bottom): Playback, then STACK+VERTICES, then SYMBOLS, then TOPOLOGY+COMPONENTS.
+Gaps are uniform and the bottom row aligns with the viewport bottom.
 */
 default_alg_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
 	gap := f32(10)
 	left := app.playback.rect.x
 	right := f32(app.win_width) - 16
 	top := app.playback.rect.y + app.playback.rect.height + gap
-	bottom := f32(app.win_height) - 16
+	viewport_bottom := app.viewport.rect.y + app.viewport.rect.height
+	bottom := viewport_bottom
+	if bottom <= top + 220 {
+		bottom = f32(app.win_height) - 16
+	}
 	avail := max(bottom - top, 220)
 	inner_w := max(right - left, 220)
 	half := (inner_w - gap) / 2
 
-	stack_h := clamp(avail * 0.28, 120, 200)
+	stack_h := clamp(avail * 0.26, 120, 190)
 	symbols_h := clamp(avail * 0.14, 80, 110)
 	lower_y := top + stack_h + gap + symbols_h + gap
-	lower_h := max(bottom - lower_y, 120)
-	// Give topology/components the remaining space (no dead gap).
-	if lower_y + lower_h < bottom {
-		lower_h = bottom - lower_y
+	lower_h := bottom - lower_y
+	if lower_h < 100 {
+		// Keep windows non-overlapping: shrink the symbol row first.
+		shrink := 100 - lower_h
+		symbols_h = max(symbols_h - shrink, 70)
+		lower_y = top + stack_h + gap + symbols_h + gap
+		lower_h = max(bottom - lower_y, 80)
 	}
 
 	switch name {
@@ -609,8 +615,8 @@ draw_playback_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	speed_buf: [64]u8
 	// Keep speed control inside panel bounds.
 	slider := rl.Rectangle{rect.x + 44, y, max(rect.width - 104, 80), 18}
-	if rl.GuiSliderBar(slider, "slow", cstr(fmt.tprintf("x%g", speed), speed_buf[:]), &speed, 1, 60) != 0 {
-		pb.speed = clamp(speed, 1, 60)
+	if rl.GuiSliderBar(slider, "speed", cstr(fmt.tprintf("x%g", speed), speed_buf[:]), &speed, 1, 100) != 0 {
+		pb.speed = clamp(speed, 1, 100)
 	}
 }
 
@@ -725,7 +731,7 @@ draw_alg_window_content :: proc(
 
 	switch window.name {
 	case ebk.TABLE_SYMBOLS:
-		draw_symbol_history(app, rect)
+		draw_symbol_history(app, window, rect, interactive)
 	case ebk.TABLE_STACK:
 		draw_stack_cells(app, window, table, rect, interactive)
 	case ebk.TABLE_VERTICES:
@@ -737,10 +743,6 @@ draw_alg_window_content :: proc(
 	}
 }
 
-/*
-The symbol table is deliberately not a list of (index, value) rows. It is one
-CLERS history string, so the sequence reads like the algorithm does.
-*/
 draw_vertices_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, interactive: bool = true) {
 	pb := &app.playback_state
 	count := len(pb.vertex_rows)
@@ -774,7 +776,7 @@ draw_vertices_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle,
 		}
 		orig := pb.vertex_row_orig[index] if index < len(pb.vertex_row_orig) else -1
 		val := pb.vertex_rows[index]
-		_ = fmt.bprintf(row_text[:], "%d\t%d\t(% .5f, % .5f, % .5f)", orig, index, val[0], val[1], val[2])
+		_ = fmt.bprintf(row_text[:], "%d\t%d\t%.2f %.2f %.2f", orig, index, val[0], val[1], val[2])
 		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
 	}
 	rl.EndScissorMode()
@@ -795,7 +797,7 @@ draw_topology_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle,
 	}
 	header := rl.Rectangle{rect.x, y, rect.width, 22}
 	rl.DrawRectangleRec(header, rl.Color{228, 234, 242, 255})
-	rl.DrawTextEx(ui_font(app), "s_step\tarrival\thole_len\tside", {header.x + 6, header.y + 2}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	rl.DrawTextEx(ui_font(app), "triangles\thole length", {header.x + 6, header.y + 2}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
 	y += 24
 	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, row_h)}
 	layout := list_layout(list_rect, count, row_h, &window.scroll, &window.scrolling, interactive)
@@ -811,15 +813,16 @@ draw_topology_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle,
 		}
 		v := pb.topology_rows[index]
 		side: u8 = 'R'
-		if index < len(pb.topology_sides) { side = pb.topology_sides[index] }
-		_ = fmt.bprintf(row_text[:], "%d\t%d\t%d\t%c", v[0], v[1], v[2], side)
+		if index < len(pb.topology_sides) && pb.topology_sides[index] != 0 { side = pb.topology_sides[index] }
+		// s_step L <> arrival{side}   hole_len
+		_ = fmt.bprintf(row_text[:], "%dL <> %d%c\t%d", v[0], v[1], side, v[2])
 		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
 	}
 	rl.EndScissorMode()
 	draw_vscrollbar(layout, count)
 }
 
-draw_symbol_history :: proc(app: ^App, rect: rl.Rectangle) {
+draw_symbol_history :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, interactive: bool = true) {
 	pb := &app.playback_state
 	decoding := pb.mode == .DECOMPRESS
 	symbols: []u8
@@ -859,22 +862,24 @@ draw_symbol_history :: proc(app: ^App, rect: rl.Rectangle) {
 	char_w := max(rl.MeasureTextEx(font, "C", size, 1).x, 1)
 	per_line := max(int(content.width / char_w), 1)
 	total_lines := (symbol_count + per_line - 1) / per_line
-	visible_lines := max(int(content.height / line_h), 1)
-	first_line := max(total_lines - visible_lines, 0)
+	layout := list_layout(content, total_lines, line_h, &window.scroll, &window.scrolling, interactive)
 
-	rl.BeginScissorMode(i32(content.x), i32(content.y), i32(content.width), i32(content.height))
-	defer rl.EndScissorMode()
+	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
 
 	row_text: [2]u8
-	for line in first_line ..< total_lines {
+	for row in 0 ..< layout.visible {
+		line := layout.scroll + row
+		if line >= total_lines {
+			break
+		}
 		start := line * per_line
 		end := min(start + per_line, symbol_count)
-		line_y := content.y + f32(line - first_line) * line_h
+		line_y := layout.rect.y + f32(row) * line_h
 		for i in start ..< end {
 			// Compression grows a history and highlights the newest symbol.
 			// Decoding removes symbols, so there is nothing to highlight.
 			active := !decoding && i == symbol_count - 1
-			x := content.x + f32(i - start) * char_w
+			x := layout.rect.x + f32(i - start) * char_w
 			if active {
 				rl.DrawRectangleRec({x - 1, line_y - 2, char_w + 2, line_h}, HISTORY_ACTIVE_BG)
 			}
@@ -884,12 +889,15 @@ draw_symbol_history :: proc(app: ^App, rect: rl.Rectangle) {
 			rl.DrawTextEx(font, to_cstr(row_text[:]), {x, line_y}, size, 1, color)
 		}
 	}
+	rl.EndScissorMode()
+	draw_vscrollbar(layout, total_lines)
 }
 
 /*
-The stack is shown as vertical cells, newest cell first, matching the diagram
-where the active gate is at the top of a stack drawn on the right.
+The symbol table is deliberately not a list of (index, value) rows. It is one
+CLERS history string, so the sequence reads like the algorithm does.
 */
+
 draw_stack_cells :: proc(
 	app: ^App,
 	window: ^Alg_Window,
@@ -992,7 +1000,7 @@ draw_table_rows :: proc(
 		} else if row % 2 == 1 {
 			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
 		}
-		_ = fmt.bprintf(row_text[:], "%6d   %d", index, table.values[index])
+		_ = fmt.bprintf(row_text[:], "%d\t%d", index, table.values[index])
 		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_TEXT_SIZE, 0, ROW_TEXT_COLOR)
 	}
 	rl.EndScissorMode()

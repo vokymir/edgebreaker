@@ -355,8 +355,9 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	rl.EndMode3D()
 	rl.BeginMode3D(cam)
 	rlgl.SetMatrixProjection(rl.MatrixPerspective(FOVY * math.RAD_PER_DEG, aspect, near, far))
+cam_pos := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
 	rlgl.DisableDepthTest()
-	draw_corner_marker(pb, &r.mesh, pb.current_corner, jitter)
+	draw_corner_marker(pb, &r.mesh, pb.current_corner, jitter, cam_pos)
 	rlgl.EnableDepthTest()
 	rl.EndMode3D()
 	rlgl.Viewport(0, 0, i32(rl.GetScreenWidth()), i32(rl.GetScreenHeight()))
@@ -521,7 +522,7 @@ draw_current_edge :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, corner: int, v
 	draw_dashed_line_3d(oa, ob, MAGENTA_EDGE, max(view_dist * 0.025, 0.01))
 }
 
-draw_corner_marker :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, corner: int, jitter: f32) {
+draw_corner_marker :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, corner: int, jitter: f32, cam_pos: ct.Vec3) {
 	if corner < 0 || corner >= len(t.c2v) {
 		return
 	}
@@ -541,6 +542,18 @@ draw_corner_marker :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, corner: int, 
 	// Small triangle at corner: tip at vertex, two points at 1/3 of incident edges.
 	a := tip + (pr - tip) * f32(1.0 / 3.0)
 	b := tip + (pl - tip) * f32(1.0 / 3.0)
+	// Nudge slightly toward the camera so the marker sits over the mesh surface.
+	normal := linalg.normalize(linalg.cross(a - tip, b - tip))
+	view_dir := cam_pos - tip
+	if linalg.length(normal) < 0.0001 {
+		normal = linalg.normalize(view_dir)
+	} else if linalg.dot(normal, view_dir) < 0 {
+		normal = -normal
+	}
+	offset := normal * max(linalg.length(view_dir) * 0.002, 0.002)
+	tip = tip + offset
+	a = a + offset
+	b = b + offset
 	rl.DrawTriangle3D(tip, a, b, MAGENTA_EDGE)
 	rl.DrawTriangle3D(tip, b, a, MAGENTA_EDGE)
 }
@@ -603,7 +616,8 @@ draw_vertex_marks :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh:
 }
 
 // IDs are drawn for every element currently visible in the viewport, not just
-// the active triangle and its neighbours.
+// the active triangle and its neighbours. Back-facing triangles are skipped to
+// reduce clutter.
 draw_triangle_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^ct.Corner_Table, jitter: f32) {
 	if !app.show_triangle_ids {
 		return
@@ -611,6 +625,7 @@ draw_triangle_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh:
 	pb := &app.playback_state
 	n_triangles := len(mesh.c2v) / 3
 	label_buf: [32]u8
+	cam_pos := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
 	for ti in 0 ..< n_triangles {
 		if !vis.visible_triangle(pb, ti) {
 			continue
@@ -619,7 +634,12 @@ draw_triangle_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh:
 		if !ok {
 			continue
 		}
-		screen, visible := project_to_viewport(rect, cam, (a + b + c) / 3)
+		center := (a + b + c) / 3
+		normal := linalg.cross(b - a, c - a)
+		if linalg.dot(normal, cam_pos - center) <= 0 {
+			continue
+		}
+		screen, visible := project_to_viewport(rect, cam, center)
 		if !visible {
 			continue
 		}
@@ -643,7 +663,8 @@ draw_vertex_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^
 		return
 	}
 	pb := &app.playback_state
-	update_vertex_visibility(app, mesh)
+	cam_pos := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
+	update_vertex_visibility(app, mesh, cam_pos, jitter)
 
 	label_buf: [32]u8
 	for v in 0 ..< len(mesh.pos) {
@@ -669,10 +690,10 @@ draw_vertex_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^
 	}
 }
 
-// A vertex is visible when at least one incident triangle is visible. This keeps
-// vertex IDs in sync with the triangle reveal during decompression without
-// walking the whole vertex ring for every label.
-update_vertex_visibility :: proc(app: ^App, mesh: ^ct.Corner_Table) {
+// A vertex is visible when at least one incident visible triangle faces the
+// camera. This keeps vertex IDs in sync with decode reveal and culls back-facing
+// clutter.
+update_vertex_visibility :: proc(app: ^App, mesh: ^ct.Corner_Table, cam_pos: ct.Vec3, jitter: f32) {
 	n := len(mesh.pos)
 	if n <= 0 {
 		return
@@ -692,6 +713,15 @@ update_vertex_visibility :: proc(app: ^App, mesh: ^ct.Corner_Table) {
 	n_triangles := len(mesh.c2v) / 3
 	for ti in 0 ..< n_triangles {
 		if !vis.visible_triangle(pb, ti) {
+			continue
+		}
+		a, b, c, ok := triangle_positions(pb, mesh, ti, jitter)
+		if !ok {
+			continue
+		}
+		normal := linalg.cross(b - a, c - a)
+		center := (a + b + c) / 3
+		if linalg.dot(normal, cam_pos - center) <= 0 {
 			continue
 		}
 		for e in 0 ..< 3 {

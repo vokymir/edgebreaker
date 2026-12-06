@@ -139,25 +139,25 @@ must leave the build and the tests passing with the commands above.
 
 ## Current work state (temporary, update while working)
 
-Last updated: 2026-12-05. Active branch: `master` in
+Last updated: 2026-12-06. Active branch: `master` in
 `/home/vokolovic/school/edgebreaker`.
 
-Current task: implement INSTRUCTIONS.md visualizer fixes (compression-focused) and
+Current task: implement the latest `INSTRUCTIONS.md` compression-screen fixes and
 keep master green/pushed.
 
 Completed in this work state:
-- Light scientific theme applied across visualizer UI.
-- Font texture filtering enabled for embedded font (small-text artifact mitigation).
-- Compression default layout: Playback; under it STACK+VERTICES; SYMBOLS; TOPOLOGY+COMPONENTS.
-- Window type styling/labels: saved vs temporary.
-- Playback has one draggable phase/step slider; init/setup applied at step 0.
-- Trace-only marking emits NOT_VISITED for inner vertices; vertex V events carry original id.
-- Vertices window shows scrollable `orig\tnew\tcorrection` rows with header.
-- Topology window shows explicit tuple rows (s_step/arrival/hole_len/side), not sparse index array.
-- Viewport: no active-triangle highlight; corner marker is a 1/3-edge triangle drawn with depth test disabled.
-- Marks: black dot = unvisited, empty dot = border (after marking), X = visited. No pink X / no blue dot.
-- ID labels: `T{orig}/{step}` centered in triangle, `V{orig}/{new}` centered below vertex.
-- Playback speed slider and viewport overlay controls repositioned to avoid clipping.
+- Compression layout tightened: uniform gap (10), topology/components row fills to
+  viewport bottom, no overlap with symbols window.
+- Vertices window rows show `orig\tnew\tcorrection` as `%.2f %.2f %.2f`.
+- Topology window labeled `triangles\thole length`; rows formatted as
+  `{s_step}L <> {arrival}{side}\t{hole_len}` (`R`/`L`).
+- Components table rows no longer left-pad indices.
+- Symbols window is scrollable (virtualized lines with scrollbar); stack/vertices/
+  topology/components remain scrollable.
+- Playback speed label is `speed` and range is 1-100.
+- Pink corner marker is nudged slightly toward the camera to sit over the mesh
+  surface (reduces z-fighting with the default triangle).
+- Triangle/vertex ID labels skip back-facing culled elements to reduce clutter.
 
 Remaining work:
 - Confirm font artifact is fully gone on target display (needs user repro if it remains).
@@ -175,3 +175,9 @@ odin test src/ebk_vis/cmd -define:TRACE=true -strict-style -vet-style -vet-tabs
 
 Push policy for this session: commit small, run the checks above, push each commit
 to `origin/master`.
+
+## Commits
+
+Keep commits small and thematic (one fix or feature per commit). Every commit
+must leave the build and the tests passing with the commands above.
+
