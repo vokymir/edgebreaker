@@ -155,6 +155,59 @@ Completed in this pass (local, uncommitted; not pushed):
 - Marks/current-vertex dot sized relative to mesh scene radius (scales with mesh).
 - Vertex marks rendered in 3D (GPU depth-tested); labels occluded via cheap
   low-res CPU depth buffer built once per frame (no per-label raycast loop).
+- Restored small triangle-face gap (shrunken faces) for visible edges; depth
+  buffer rasterizes the same shrunken faces so labels don't pop through gaps.
+- Kept earlier fixes: label stale-buffer corruption, vertices row format
+  `{new}\t{orig}\t({correction:.2f})`, no window close button, layout bottom-aligned.
+
+Needs user confirmation:
+- Whether labels/marks still pop through gaps on problematic models.
+- Whether mark/current-dot sizes feel right across small/large meshes.
+- Whether viewport checkbox layout is now clean/aligned.
+
+Deferred (after fixes): double-click table entries to center/zoom viewport target
+(move/zoom only; no playback seek).
+
+Remaining work:
+- Confirm font artifact is fully gone on target display (needs user repro if it remains).
+- Decompression-focused UI polish (compression was prioritized per instructions).
+- `mobius_strip.obj` and `non_orientable.obj` round-trip failures are known and
+  were not investigated in this work state.
+
+Verification commands in use:
+```sh
+odin build src/ebk_vis/cmd -out:ebk_vis.exe -define:TRACE=true -strict-style -vet-style -vet-tabs
+odin test src/ebk_vis -define:TRACE=true -strict-style -vet-style -vet-tabs
+odin test src/ebk_vis/cmd -define:TRACE=true -strict-style -vet-style -vet-tabs
+(cd src/ebk && odin test . -define:TRACE=true -strict-style -vet-style -vet-tabs)
+```
+
+Push policy for this session: commit small, run the checks above, don't push,
+that's my work.
+
+## Commits
+
+Keep commits small and thematic (one fix or feature per commit). Every commit
+must leave the build and the tests passing with the commands above.
+
+## Current work state (temporary, update while working)
+
+Last updated: 2026-12-06. Active branch: `master` in
+`/home/vokolovic/school/edgebreaker`.
+
+Current task: implement updated `INSTRUCTIONS.md` compression-screen fixes and
+keep master green. Do not push (user pushes).
+
+Completed in this pass (local, uncommitted; not pushed):
+- Updated `INSTRUCTIONS.md` and this section before coding.
+- Minimize (`-`) button moved to top-right title-bar position (same slot as old X).
+- Removed misplaced camera/Fit controls from viewport overlay (camera controls
+  remain in top menu only).
+- Viewport ID controls laid out as aligned rows: Tri IDs + orig/new, Vert IDs +
+  orig/new, Marks on its own row; checkbox hitboxes match the drawn box.
+- Marks/current-vertex dot sized relative to mesh scene radius (scales with mesh).
+- Vertex marks rendered in 3D (GPU depth-tested); labels occluded via cheap
+  low-res CPU depth buffer built once per frame (no per-label raycast loop).
 - Filled triangle faces on both windings to close inter-triangle gaps that let
   labels pop through.
 - Kept earlier fixes: label stale-buffer corruption, vertices row format

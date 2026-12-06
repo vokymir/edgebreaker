@@ -354,8 +354,8 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 					face = color
 				}
 			}
-			rl.DrawTriangle3D(a, b, c, face)
-			rl.DrawTriangle3D(c, b, a, face)
+			a2, b2, c2 := shrink_triangle(a, b, c, 0.965)
+			rl.DrawTriangle3D(a2, b2, c2, face)
 			draw_triangle_edges(pb, &r.mesh, ti, jitter, ghost ? 110 : 255)
 		}
 	}
@@ -698,11 +698,12 @@ depth_raster_tri :: proc(db: ^Depth_Buffer, rect: rl.Rectangle, a, b, c: rl.Vect
 
 build_depth_buffer :: proc(db: ^Depth_Buffer, rect: rl.Rectangle, cam: rl.Camera3D, pb: ^vis.Playback, mesh: ^ct.Corner_Table, jitter: f32) {
 	// Low-res depth buffer: cheap occlusion test for 2D labels.
-	w := clamp(int(rect.width / 4), 64, 480)
-	h := clamp(int(rect.height / 4), 64, 360)
+	// Rasterize the shrunken visible face shape (same as rendered) so labels
+	// don't "pop through" the intentional edge gaps.
+	w := clamp(int(rect.width / 3), 96, 640)
+	h := clamp(int(rect.height / 3), 96, 480)
 	depth_clear(db, w, h)
 	eye := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
-	forward := linalg.normalize(ct.Vec3{cam.target.x, cam.target.y, cam.target.z} - eye)
 	n_triangles := len(mesh.c2v) / 3
 	for ti in 0 ..< n_triangles {
 		if !vis.visible_triangle(pb, ti) { continue }
@@ -711,11 +712,11 @@ build_depth_buffer :: proc(db: ^Depth_Buffer, rect: rl.Rectangle, cam: rl.Camera
 		normal := linalg.cross(b-a, c-a)
 		center := (a+b+c)/3
 		if linalg.dot(normal, eye-center) <= 0 { continue }
-		sa, da, oka := project_to_viewport_depth(rect, cam, a)
-		sb, dbb, okb := project_to_viewport_depth(rect, cam, b)
-		sc, dc, okc := project_to_viewport_depth(rect, cam, c)
+		a2,b2,c2 := shrink_triangle(a,b,c,0.965)
+		sa, da, oka := project_to_viewport_depth(rect, cam, a2)
+		sb, dbb, okb := project_to_viewport_depth(rect, cam, b2)
+		sc, dc, okc := project_to_viewport_depth(rect, cam, c2)
 		if !oka || !okb || !okc { continue }
-		_ = forward
 		depth_raster_tri(db, rect, sa, sb, sc, da, dbb, dc)
 	}
 }
