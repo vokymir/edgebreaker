@@ -129,22 +129,24 @@ default_alg_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
 	inner_w := max(right - left, 220)
 	half := (inner_w - gap) / 2
 
-	stack_h := clamp(avail * 0.24, 120, 180)
+	// Standardized 3-row layout: stack/vertices, symbols, topology/components.
+	stack_h := clamp(avail * 0.34, 150, 240)
 	symbols_h := clamp(avail * 0.16, 90, 130)
 	lower_y := top + stack_h + gap + symbols_h + gap
 	lower_h := bottom - lower_y
 	if lower_h < 90 {
-		// Keep windows non-overlapping: shrink the symbol row first.
+		// Keep windows non-overlapping: shrink symbols first, then stack.
 		shrink := 90 - lower_h
-		symbols_h = max(symbols_h - shrink, 70)
+		take_symbols := min(shrink, max(symbols_h - 80, 0))
+		symbols_h -= take_symbols
+		shrink -= take_symbols
+		stack_h = max(stack_h - shrink, 130)
 		lower_y = top + stack_h + gap + symbols_h + gap
-		lower_h = max(bottom - lower_y, 80)
+		lower_h = bottom - lower_y
 	}
-	// Ensure lower row does not creep over symbols.
-	min_lower_y := top + stack_h + gap + symbols_h + gap
-	if lower_y < min_lower_y {
-		lower_y = min_lower_y
-		lower_h = max(bottom - lower_y, 80)
+	if lower_h < 80 {
+		lower_h = 80
+		lower_y = bottom - lower_h
 	}
 
 	switch name {
@@ -860,8 +862,17 @@ draw_symbol_history :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, 
 	size := f32(UI_TEXT_SIZE)
 	line_h := size + 6
 	char_w := max(rl.MeasureTextEx(font, "C", size, 1).x, 1)
-	per_line := max(int(content.width / char_w), 1)
+	per_line := max(int((content.width - 18) / char_w), 1)
 	total_lines := (symbol_count + per_line - 1) / per_line
+	visible_lines := max(int(content.height / line_h), 1)
+	max_scroll := max(total_lines - visible_lines, 0)
+	// Auto-follow when new symbols arrive (or when content shrinks after seek).
+	if symbol_count != window.last_symbol_len {
+		window.scroll = c.int(max_scroll)
+		window.last_symbol_len = symbol_count
+	} else if window.scroll > c.int(max_scroll) {
+		window.scroll = c.int(max_scroll)
+	}
 	layout := list_layout(content, total_lines, line_h, &window.scroll, &window.scrolling, interactive)
 
 	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))

@@ -154,6 +154,9 @@ Completed in this pass (local, uncommitted; not pushed):
 - Wrap&Zip direction cue shifted below viewport controls when needed.
 - Kept edge/gap tradeoff: shrunken triangle faces for visible edges; depth
   buffer rasterizes same shrunken faces to limit label pop-through.
+- Compression layout: standardized gaps (10px) and rebalanced rows so
+  topology/components are smaller, stack/vertices larger; symbols kept middle.
+- Symbols window auto-scrolls to bottom when new symbols appear (tracks length).
 
 Needs user confirmation:
 - Whether any remaining labels/marks pop through on problematic models.

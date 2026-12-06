@@ -38,10 +38,11 @@ Panel :: struct {
 // One floating window per algorithm table. Values live in Playback::tables;
 // only geometry and scroll state live here.
 Alg_Window :: struct {
-	name:      string,
-	panel:     Panel,
-	scroll:    c.int,
-	scrolling: bool,
+	name:            string,
+	panel:           Panel,
+	scroll:          c.int,
+	scrolling:       bool,
+	last_symbol_len: int,
 }
 
 App :: struct {
