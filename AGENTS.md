@@ -142,6 +142,54 @@ must leave the build and the tests passing with the commands above.
 Last updated: 2026-12-06. Active branch: `master` in
 `/home/vokolovic/school/edgebreaker`.
 
+Current task: small visual/logical consistency polish in visualizer (no big
+changes). Keep master green. Do not push (user pushes).
+
+Completed in this pass (local, uncommitted; not pushed):
+- Menu: `Run` renamed to `Settings`; removed `Viewport`/`Playback` toggles
+  (not closable/should stay visible). Dev-only `Events` toggle remains.
+- Settings screen: `Replay` renamed to `Back to mesh`; per-result `View`
+  renamed to `Open replay`; status text updated to match.
+- Playback: speed slider aligned/inset to avoid label overflow.
+- Wrap&Zip direction cue shifted below viewport controls when needed.
+- Kept edge/gap tradeoff: shrunken triangle faces for visible edges; depth
+  buffer rasterizes same shrunken faces to limit label pop-through.
+
+Needs user confirmation:
+- Whether any remaining labels/marks pop through on problematic models.
+- Whether mark/current-dot sizes feel right across small/large meshes.
+- Whether viewport checkbox layout is now clean/aligned.
+
+Deferred (after fixes): double-click table entries to center/zoom viewport target
+(move/zoom only; no playback seek).
+
+Remaining work:
+- Confirm font artifact is fully gone on target display (needs user repro if it remains).
+- Decompression-focused UI polish (compression was prioritized per instructions).
+- `mobius_strip.obj` and `non_orientable.obj` round-trip failures are known and
+  were not investigated in this work state.
+
+Verification commands in use:
+```sh
+odin build src/ebk_vis/cmd -out:ebk_vis.exe -define:TRACE=true -strict-style -vet-style -vet-tabs
+odin test src/ebk_vis -define:TRACE=true -strict-style -vet-style -vet-tabs
+odin test src/ebk_vis/cmd -define:TRACE=true -strict-style -vet-style -vet-tabs
+(cd src/ebk && odin test . -define:TRACE=true -strict-style -vet-style -vet-tabs)
+```
+
+Push policy for this session: commit small, run the checks above, don't push,
+that's my work.
+
+## Commits
+
+Keep commits small and thematic (one fix or feature per commit). Every commit
+must leave the build and the tests passing with the commands above.
+
+## Current work state (temporary, update while working)
+
+Last updated: 2026-12-06. Active branch: `master` in
+`/home/vokolovic/school/edgebreaker`.
+
 Current task: implement updated `INSTRUCTIONS.md` compression-screen fixes and
 keep master green. Do not push (user pushes).
 

@@ -455,13 +455,11 @@ draw_menu :: proc(app: ^App) {
 	w := f32(app.win_width)
 	rl.GuiPanel({0, 0, w, MENU_H}, "")
 	x := f32(8)
-	if rl.GuiButton({x, 6, 70, 28}, "Run") {
+	if rl.GuiButton({x, 6, 96, 28}, "Settings") {
 		app.screen = .SETTINGS
 		return
 	}
-	x += 78
-	menu_toggle(app, "Viewport", &app.viewport, &x)
-	menu_toggle(app, "Playback", &app.playback, &x)
+	x += 104
 	if app.dev_mode {
 		menu_toggle(app, "Events", &app.events, &x)
 	}
@@ -482,7 +480,7 @@ draw_menu :: proc(app: ^App) {
 	}
 
 	if len(app.results.results) > 0 {
-		rl.GuiLabel({w - 330, 10, 70, 20}, "Trace:")
+		rl.GuiLabel({w - 336, 10, 76, 20}, "Replay:")
 		// Keep the combo's own active index; reconstructing it each frame makes
 		// the selection snap back while the dropdown is open.
 		_ = rl.GuiComboBox({w - 258, 6, 250, 28}, to_cstr(app.result_text[:]), &app.result_combo)
@@ -576,7 +574,7 @@ draw_playback_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	log := current_log(app)
 	pb := &app.playback_state
 	if len(log.events) == 0 {
-		rl.GuiLabel({rect.x + 8, rect.y + 8, rect.width - 16, 24}, "No trace loaded.")
+			rl.GuiLabel({rect.x + 8, rect.y + 8, rect.width - 16, 24}, "No replay loaded.")
 		return
 	}
 
@@ -614,8 +612,8 @@ draw_playback_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	y += 34
 	speed := pb.speed
 	speed_buf: [64]u8
-	// Keep speed control inside panel bounds.
-	slider := rl.Rectangle{rect.x + 44, y, max(rect.width - 104, 80), 18}
+	// Keep speed control inside panel bounds and aligned with content.
+	slider := rl.Rectangle{rect.x + 52, y, max(rect.width - 120, 80), 18}
 	if rl.GuiSliderBar(slider, "speed", cstr(fmt.tprintf("x%g", speed), speed_buf[:]), &speed, 1, 100) != 0 {
 		pb.speed = clamp(speed, 1, 100)
 	}

@@ -415,7 +415,7 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	info_buf: [256]u8
 	rl.DrawTextEx(ui_font(app), cstr(info, info_buf[:]), {rect.x + 12, rect.y + 10}, UI_TEXT_SIZE, 1, LABEL_TEXT)
 
-	draw_wrap_direction_cue(app, rect)
+	draw_wrap_direction_cue(app, rect, overlays.marks)
 
 	rl.GuiCheckBox(overlays.tri, "Tri IDs", &app.show_triangle_ids)
 	rl.GuiCheckBox(overlays.tri_orig, "orig", &app.show_triangle_orig)
@@ -438,7 +438,7 @@ Wrap&Zip reads the CLERS string from the front, while Spirale Reversi works back
 to front. The direction is easy to miss in a table, so draw an explicit left to
 right cue over the mesh whenever Wrap&Zip is replaying.
 */
-draw_wrap_direction_cue :: proc(app: ^App, rect: rl.Rectangle) {
+draw_wrap_direction_cue :: proc(app: ^App, rect: rl.Rectangle, avoid: rl.Rectangle) {
 	if vis.traversal_direction(&app.playback_state) != .LEFT_TO_RIGHT {
 		return
 	}
@@ -451,6 +451,11 @@ draw_wrap_direction_cue :: proc(app: ^App, rect: rl.Rectangle) {
 	right := cstr("RIGHT", right_buf[:])
 	width := min(max(rect.width * 0.36, 240), 360)
 	box := rl.Rectangle{rect.x + 12, rect.y + 36, width, 62}
+	// Avoid overlapping viewport controls.
+	controls_bottom := avoid.y + avoid.height
+	if box.y < controls_bottom + 8 {
+		box.y = controls_bottom + 8
+	}
 	text_color := rl.Color{24, 30, 42, 255}
 	accent := rl.Color{96, 154, 236, 255}
 	rl.DrawRectangleRec(box, rl.Color{255, 255, 255, 225})

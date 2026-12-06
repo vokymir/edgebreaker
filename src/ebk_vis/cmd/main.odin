@@ -346,12 +346,12 @@ run_all :: proc(app: ^App) {
 		return
 	}
 
-	// Stay on the run screen so the options and the generated results stay
-	// visible; the user opens a replay explicitly with "View" or "Replay".
+	// Stay on the run screen so generated results stay visible; user opens a
+	// replay explicitly with "Open replay".
 	select_result(app, chosen)
 	set_statusf(
 		app,
-		"Run complete. %d replay%s ready; choose View to open one.",
+		"Run complete. %d replay%s ready; open one to inspect.",
 		len(app.results.results),
 		len(app.results.results) == 1 ? "" : "s",
 	)

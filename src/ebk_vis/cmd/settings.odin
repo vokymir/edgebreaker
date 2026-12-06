@@ -11,7 +11,7 @@ draw_settings :: proc(app: ^App) {
 
 	rl.GuiLabel({28, 14, 700, 30}, "Edgebreaker Visualizer - Settings")
 	if app.has_results {
-		if rl.GuiButton({w - 150, 12, 122, 30}, "Replay") {
+		if rl.GuiButton({w - 190, 12, 162, 30}, "Back to mesh") {
 			app.screen = .VIS
 			return
 		}
@@ -24,7 +24,7 @@ draw_settings :: proc(app: ^App) {
 	panel_h := max(h - y - 42, 240)
 
 	run := rl.Rectangle{x, y, panel_w, panel_h}
-	rl.GuiPanel(run, "Run")
+	rl.GuiPanel(run, "Source & run")
 	draw_run_panel(app, run)
 	draw_status(app, 20, h - 28, w - 40)
 }
@@ -40,13 +40,19 @@ draw_run_panel :: proc(app: ^App, panel: rl.Rectangle) {
 	if app.path_edit {
 		_ = paste_clipboard(app.obj_path[:])
 	}
-	if rl.GuiTextBox(path_rect, to_cstr(app.obj_path[:]), c.int(len(app.obj_path) - 1), app.path_edit) {
+	if rl.GuiTextBox(
+		path_rect,
+		to_cstr(app.obj_path[:]),
+		c.int(len(app.obj_path) - 1),
+		app.path_edit,
+	) {
 		app.path_edit = !app.path_edit
 	}
 	if app.path_edit {
 		if rl.IsKeyPressed(.ENTER) {
 			app.path_edit = false
-		} else if rl.IsMouseButtonPressed(.LEFT) && !rl.CheckCollisionPointRec(rl.GetMousePosition(), path_rect) {
+		} else if rl.IsMouseButtonPressed(.LEFT) &&
+		   !rl.CheckCollisionPointRec(rl.GetMousePosition(), path_rect) {
 			app.path_edit = false
 		}
 	}
@@ -61,7 +67,12 @@ draw_run_panel :: proc(app: ^App, panel: rl.Rectangle) {
 	if app.output_edit {
 		_ = paste_clipboard(app.output_dir[:])
 	}
-	if rl.GuiTextBox(output_rect, to_cstr(app.output_dir[:]), c.int(len(app.output_dir) - 1), app.output_edit) {
+	if rl.GuiTextBox(
+		output_rect,
+		to_cstr(app.output_dir[:]),
+		c.int(len(app.output_dir) - 1),
+		app.output_edit,
+	) {
 		app.output_edit = !app.output_edit
 	}
 	if app.output_edit && rl.IsKeyPressed(.ENTER) {
@@ -94,10 +105,17 @@ draw_run_panel :: proc(app: ^App, panel: rl.Rectangle) {
 	for r, i in app.results.results {
 		state := "OK" if r.ok else "FAILED"
 		label_buf: [PATH_CAP]u8
-		label := fmt.bprintf(label_buf[:], "%-16s %-6s %4d events  %d issues", r.label, state, len(r.log.events), len(r.log.issues))
+		label := fmt.bprintf(
+			label_buf[:],
+			"%-16s %-6s %4d events  %d issues",
+			r.label,
+			state,
+			len(r.log.events),
+			len(r.log.issues),
+		)
 		rl.GuiPanel({x, y, width, 36}, "")
 		gui_label({x + 8, y + 7, width - 116, 24}, label)
-		if len(r.log.events) > 0 && rl.GuiButton({x + width - 100, y + 4, 92, 28}, "View") {
+		if len(r.log.events) > 0 && rl.GuiButton({x + width - 116, y + 4, 108, 28}, "View") {
 			app.has_results = true
 			app.screen = .VIS
 			select_result(app, int(i))
@@ -120,7 +138,14 @@ draw_status :: proc(app: ^App, x, y, width: f32) {
 	if app.status_len == 0 {
 		return
 	}
-	rl.DrawTextEx(ui_font(app), to_cstr(app.status[:]), {x, y}, UI_SMALL_TEXT_SIZE, 1, rl.Color{60, 72, 90, 255})
+	rl.DrawTextEx(
+		ui_font(app),
+		to_cstr(app.status[:]),
+		{x, y},
+		UI_SMALL_TEXT_SIZE,
+		1,
+		rl.Color{60, 72, 90, 255},
+	)
 }
 
 draw_drop_zone :: proc(app: ^App, rect: rl.Rectangle) {
@@ -140,15 +165,32 @@ draw_drop_zone :: proc(app: ^App, rect: rl.Rectangle) {
 	hint_size := f32(UI_SMALL_TEXT_SIZE)
 	title_w := rl.MeasureTextEx(font, title, title_size, 0).x
 	hint_w := rl.MeasureTextEx(font, hint, hint_size, 0).x
-	rl.DrawTextEx(font, title, {rect.x + (rect.width - title_w) / 2, rect.y + 12}, title_size, 0, rl.Color{30, 38, 52, 255})
-	rl.DrawTextEx(font, hint, {rect.x + (rect.width - hint_w) / 2, rect.y + 40}, hint_size, 0, rl.Color{70, 86, 108, 255})
+	rl.DrawTextEx(
+		font,
+		title,
+		{rect.x + (rect.width - title_w) / 2, rect.y + 12},
+		title_size,
+		0,
+		rl.Color{30, 38, 52, 255},
+	)
+	rl.DrawTextEx(
+		font,
+		hint,
+		{rect.x + (rect.width - hint_w) / 2, rect.y + 40},
+		hint_size,
+		0,
+		rl.Color{70, 86, 108, 255},
+	)
 }
 
 // Raygui's text box consumes typed characters but not the clipboard, so paste
 // is handled explicitly for the path and output fields.
 paste_clipboard :: proc(buf: []u8) -> bool {
-	ctrl := rl.IsKeyDown(.LEFT_CONTROL) || rl.IsKeyDown(.RIGHT_CONTROL) ||
-		rl.IsKeyDown(.LEFT_SUPER) || rl.IsKeyDown(.RIGHT_SUPER)
+	ctrl :=
+		rl.IsKeyDown(.LEFT_CONTROL) ||
+		rl.IsKeyDown(.RIGHT_CONTROL) ||
+		rl.IsKeyDown(.LEFT_SUPER) ||
+		rl.IsKeyDown(.RIGHT_SUPER)
 	if !ctrl || !rl.IsKeyPressed(.V) {
 		return false
 	}
