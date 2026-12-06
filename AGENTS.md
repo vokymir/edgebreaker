@@ -142,22 +142,36 @@ must leave the build and the tests passing with the commands above.
 Last updated: 2026-12-06. Active branch: `master` in
 `/home/vokolovic/school/edgebreaker`.
 
-Current task: implement the latest `INSTRUCTIONS.md` compression-screen fixes and
-keep master green/pushed.
+Current task: implement updated `INSTRUCTIONS.md` compression-screen fixes and
+keep master green. Do not push (user pushes).
 
-Completed in this work state:
-- Compression layout tightened: uniform gap (10), topology/components row fills to
-  viewport bottom, no overlap with symbols window.
-- Vertices window rows show `orig\tnew\tcorrection` as `%.2f %.2f %.2f`.
-- Topology window labeled `triangles\thole length`; rows formatted as
-  `{s_step}L <> {arrival}{side}\t{hole_len}` (`R`/`L`).
-- Components table rows no longer left-pad indices.
-- Symbols window is scrollable (virtualized lines with scrollbar); stack/vertices/
-  topology/components remain scrollable.
-- Playback speed label is `speed` and range is 1-100.
-- Pink corner marker is nudged slightly toward the camera to sit over the mesh
-  surface (reduces z-fighting with the default triangle).
-- Triangle/vertex ID labels skip back-facing culled elements to reduce clutter.
+Completed in this pass (local, uncommitted; not pushed):
+- Updated `INSTRUCTIONS.md` and this section before coding.
+- Removed slow CPU per-label-vs-all-triangles raycast occlusion.
+- Vertex marks now render in 3D (GPU depth-tested) so marks do not draw over
+  closer geometry.
+- 2D ID labels use a low-res CPU depth buffer built once per frame from visible
+  front-facing triangles (cheap occlusion test; no per-label triangle ray loop).
+  Note: labels are 2D text overlays, so true GPU occlusion would require a
+  different render/readback path; this is the cheaper compromise.
+- Fixed label/row stale-buffer corruption by using formatted string lengths /
+  explicit null-termination (addresses `10` -> trailing `0`/garbage).
+- Vertices window row format: `{new}\t{orig}\t({correction:.2f})`.
+- Removed window close (`X`); minimize (`-`) remains, right-aligned in title bar.
+- Compression layout adjusted (smaller lower row / larger symbols row guard) to
+  reduce topology/components overlapping symbols while keeping bottom aligned to
+  viewport bottom.
+- Viewport ID controls: Tri/Vert IDs have `orig` and `new` toggles (both can be
+  enabled). When both enabled, labels are placed above/below triangle center and
+  above/below vertex.
+
+Needs user confirmation:
+- Visual confirmation that topology/components no longer overlap symbols.
+- Whether depth-buffer label occlusion is acceptable/perf is good now.
+- Whether minimize (`-`) placement now looks right.
+
+Deferred (after fixes): double-click table entries to center/zoom viewport target
+(move/zoom only; no playback seek).
 
 Remaining work:
 - Confirm font artifact is fully gone on target display (needs user repro if it remains).
@@ -173,8 +187,64 @@ odin test src/ebk_vis/cmd -define:TRACE=true -strict-style -vet-style -vet-tabs
 (cd src/ebk && odin test . -define:TRACE=true -strict-style -vet-style -vet-tabs)
 ```
 
-Push policy for this session: commit small, run the checks above, push each commit
-to `origin/master`.
+Push policy for this session: commit small, run the checks above, don't push,
+that's my work.
+
+## Commits
+
+Keep commits small and thematic (one fix or feature per commit). Every commit
+must leave the build and the tests passing with the commands above.
+
+## Current work state (temporary, update while working)
+
+Last updated: 2026-12-06. Active branch: `master` in
+`/home/vokolovic/school/edgebreaker`.
+
+Current task: implement updated `INSTRUCTIONS.md` compression-screen fixes and
+keep master green. Do not push (user pushes).
+
+Completed (previous pass, local/uncommitted changes may exist):
+- Compression layout: uniform gap and bottom-aligned lower row.
+- Symbols window scrollable; stack/vertices/topology/components scrollable.
+- Playback speed label `speed`, range 1-100.
+- Pink corner marker nudged toward camera.
+- Vertex window/header formatting adjusted toward `{new}\torig\t(correction)`.
+- Window close (`X`) removed (minimize only).
+
+Active issues from latest `INSTRUCTIONS.md`:
+- IMPORTANT: label text corruption when IDs reach 10 (`0`/garbage appended) due
+  to stale/unsafe buffer use; labels must be exact.
+- Topology & components still overlap symbols (too tall) though bottom-aligned;
+  reduce height so tops stay below symbols with same gap as playback/stack.
+- Vertices correction formatting sometimes shows extra `)` / trailing `0`.
+- Minimize (`-`) button placement looks wrong; align it properly to window right.
+- IMPORTANT: labels/vertex marks must respect depth (not drawn over closer
+  geometry). Triangle back-face culling works and must remain.
+- Occlusion must be cheap/GPU-friendly; current CPU per-label-vs-all-triangles
+  raycast is too slow and bad UX (remove/replace it).
+- Viewport ID controls: add `orig` and `new` toggles for Tri IDs and Vert IDs
+  (both can be on). When both on, place labels above/below triangle center and
+  above/below vertex to avoid overlap.
+
+Deferred (after fixes): double-click table entries to center/zoom viewport target
+(move/zoom only; no playback seek).
+
+Remaining work:
+- Confirm font artifact is fully gone on target display (needs user repro if it remains).
+- Decompression-focused UI polish (compression was prioritized per instructions).
+- `mobius_strip.obj` and `non_orientable.obj` round-trip failures are known and
+  were not investigated in this work state.
+
+Verification commands in use:
+```sh
+odin build src/ebk_vis/cmd -out:ebk_vis.exe -define:TRACE=true -strict-style -vet-style -vet-tabs
+odin test src/ebk_vis -define:TRACE=true -strict-style -vet-style -vet-tabs
+odin test src/ebk_vis/cmd -define:TRACE=true -strict-style -vet-style -vet-tabs
+(cd src/ebk && odin test . -define:TRACE=true -strict-style -vet-style -vet-tabs)
+```
+
+Push policy for this session: commit small, run the checks above, don't push,
+that's my work.
 
 ## Commits
 

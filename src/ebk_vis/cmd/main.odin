@@ -76,14 +76,20 @@ App :: struct {
 	step_slider_dragging: bool,
 	playback_state:      vis.Playback,
 	camera:              Camera,
+	camera_mode_open:    bool,
 	op_colors:           bool,
 
 	show_triangle_ids: bool,
 	show_vertex_ids:   bool,
+	show_triangle_orig: bool,
+	show_triangle_new: bool,
+	show_vertex_orig:   bool,
+	show_vertex_new:    bool,
 	show_vertex_marks: bool,
 	// Scratch bitmap: a vertex gets an ID label when at least one incident
 	// triangle is currently visible.
 	vertex_visible:    [dynamic]bool,
+	depth:             Depth_Buffer,
 
 	status:     [STATUS_CAP]u8,
 	status_len: int,
@@ -139,6 +145,10 @@ init_app :: proc(app: ^App) {
 	app.result_index = -1
 	app.result_combo = -1
 	app.show_vertex_marks = true
+	app.show_triangle_orig = true
+	app.show_triangle_new = true
+	app.show_vertex_orig = true
+	app.show_vertex_new = true
 
 	cache, cache_err := os.user_cache_dir(context.allocator)
 	out_path := "ebk-vis-out"
@@ -180,6 +190,7 @@ cleanup_app :: proc(app: ^App) {
 	}
 	delete(app.alg_windows)
 	delete(app.vertex_visible)
+	delete(app.depth.depth)
 	vis.destroy_playback(&app.playback_state)
 }
 

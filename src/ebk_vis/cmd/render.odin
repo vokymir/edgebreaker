@@ -250,20 +250,29 @@ update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool, mouse_o
 }
 
 Viewport_Overlays :: struct {
-	tri:   rl.Rectangle,
-	vert:  rl.Rectangle,
-	marks: rl.Rectangle,
+	tri:       rl.Rectangle,
+	tri_orig:  rl.Rectangle,
+	tri_new:   rl.Rectangle,
+	vert:      rl.Rectangle,
+	vert_orig: rl.Rectangle,
+	vert_new:  rl.Rectangle,
+	marks:     rl.Rectangle,
 }
 
 viewport_overlay_rects :: proc(rect: rl.Rectangle) -> Viewport_Overlays {
-	gap := f32(6)
-	width := min(f32(98), max((rect.width - 36 - 2 * gap) / 3, 64))
-	x := rect.x + rect.width - width * 3 - 2 * gap - 12
-	y := rect.y + 36
+	gap := f32(4)
+	w := min(f32(72), max((rect.width - 20) / 7 - gap, 44))
+	y1 := rect.y + 34
+	y2 := rect.y + 62
+	x := rect.x + 10
 	return {
-		tri   = {x, y, width, 28},
-		vert  = {x + width + gap, y, width, 28},
-		marks = {x + 2 * (width + gap), y, width, 28},
+		tri       = {x, y1, w, 24},
+		tri_orig  = {x + (w + gap), y1, w, 24},
+		tri_new   = {x + 2 * (w + gap), y1, w, 24},
+		vert      = {x, y2, w, 24},
+		vert_orig = {x + (w + gap), y2, w, 24},
+		vert_new  = {x + 2 * (w + gap), y2, w, 24},
+		marks     = {x + 3 * (w + gap), y2, w, 24},
 	}
 }
 
@@ -280,7 +289,11 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	overlays := viewport_overlay_rects(rect)
 	mouse := rl.GetMousePosition()
 	over_overlay := rl.CheckCollisionPointRec(mouse, overlays.tri) ||
+		rl.CheckCollisionPointRec(mouse, overlays.tri_orig) ||
+		rl.CheckCollisionPointRec(mouse, overlays.tri_new) ||
 		rl.CheckCollisionPointRec(mouse, overlays.vert) ||
+		rl.CheckCollisionPointRec(mouse, overlays.vert_orig) ||
+		rl.CheckCollisionPointRec(mouse, overlays.vert_new) ||
 		rl.CheckCollisionPointRec(mouse, overlays.marks)
 	update_camera(
 		&app.camera,
@@ -355,16 +368,26 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	rl.EndMode3D()
 	rl.BeginMode3D(cam)
 	rlgl.SetMatrixProjection(rl.MatrixPerspective(FOVY * math.RAD_PER_DEG, aspect, near, far))
-cam_pos := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
+	cam_pos := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
 	rlgl.DisableDepthTest()
 	draw_corner_marker(pb, &r.mesh, pb.current_corner, jitter, cam_pos)
 	rlgl.EnableDepthTest()
 	rl.EndMode3D()
 	rlgl.Viewport(0, 0, i32(rl.GetScreenWidth()), i32(rl.GetScreenHeight()))
 
-	// The overlays are drawn in 2D so dots, crosses and labels stay crisp at any
-	// zoom level. Projection still uses the same viewport-relative camera.
-	draw_vertex_marks(app, rect, cam, &r.mesh, jitter)
+	// Marks are 3D so they respect depth. Labels remain 2D for readability
+	// but use a low-res CPU depth buffer to avoid drawing through closer faces.
+	{
+		rl.BeginScissorMode(i32(rect.x), i32(rect.y), i32(rect.width), i32(rect.height))
+		rlgl.Viewport(i32(rect.x), i32(rl.GetScreenHeight()) - i32(rect.y + rect.height), i32(rect.width), i32(rect.height))
+		rl.BeginMode3D(cam)
+		rlgl.SetMatrixProjection(rl.MatrixPerspective(FOVY * math.RAD_PER_DEG, aspect, near, far))
+		draw_vertex_marks_3d(app, cam, &r.mesh, jitter)
+		rl.EndMode3D()
+		rlgl.Viewport(0, 0, i32(rl.GetScreenWidth()), i32(rl.GetScreenHeight()))
+		rl.EndScissorMode()
+	}
+	build_depth_buffer(&app.depth, rect, cam, pb, &r.mesh, jitter)
 	draw_triangle_ids(app, rect, cam, &r.mesh, jitter)
 	draw_vertex_ids(app, rect, cam, &r.mesh, jitter)
 
@@ -384,9 +407,37 @@ cam_pos := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
 
 	draw_wrap_direction_cue(app, rect)
 
-	_ = rl.GuiToggle(overlays.tri, "Tri IDs", &app.show_triangle_ids)
-	_ = rl.GuiToggle(overlays.vert, "Vert IDs", &app.show_vertex_ids)
-	_ = rl.GuiToggle(overlays.marks, "Marks", &app.show_vertex_marks)
+	camera_y := rect.y + 34
+	gui_label({rect.x + 10, camera_y + 30, 60, 24}, "Camera")
+	cam_mode: c.int = 0 if app.camera.mode == .ORBIT else 1
+	if rl.GuiDropdownBox(
+		{rect.x + 76, camera_y + 30, 80, 24},
+		"Orbit;Fly",
+		&cam_mode,
+		app.camera_mode_open,
+	) {
+		app.camera_mode_open = !app.camera_mode_open
+		if !app.camera_mode_open {
+			switch cam_mode {
+			case 1:
+				app.camera.mode = .FLY
+			case:
+				app.camera.mode = .ORBIT
+			}
+		}
+	}
+	if !app.camera_mode_open && rl.GuiButton({rect.x + 162, camera_y + 30, 46, 24}, "Fit") {
+		frame_camera(&app.camera, &r.mesh)
+	}
+	if !app.camera_mode_open {
+		rl.GuiCheckBox(overlays.tri, "Tri IDs", &app.show_triangle_ids)
+		rl.GuiCheckBox(overlays.tri_orig, "orig", &app.show_triangle_orig)
+		rl.GuiCheckBox(overlays.tri_new, "new", &app.show_triangle_new)
+		rl.GuiCheckBox(overlays.vert, "Vert IDs", &app.show_vertex_ids)
+		rl.GuiCheckBox(overlays.vert_orig, "orig", &app.show_vertex_orig)
+		rl.GuiCheckBox(overlays.vert_new, "new", &app.show_vertex_new)
+		rl.GuiCheckBox(overlays.marks, "Marks", &app.show_vertex_marks)
+	}
 	draw_viewport_legend(app, rect)
 
 	hint := "orbit: drag | pan: right-drag | zoom: wheel | arrows: orbit | R: reset" if app.camera.mode == .ORBIT && !app.event_focus else
@@ -570,6 +621,7 @@ draw_dashed_line_3d :: proc(a, b: ct.Vec3, color: rl.Color, dash: f32) {
 	}
 }
 
+
 project_to_viewport :: proc(rect: rl.Rectangle, cam: rl.Camera3D, p: ct.Vec3) -> (rl.Vector2, bool) {
 	// Points behind the camera project to mirrored coordinates, so reject them
 	// before accepting the screen-space result.
@@ -587,32 +639,179 @@ project_to_viewport :: proc(rect: rl.Rectangle, cam: rl.Camera3D, p: ct.Vec3) ->
 	return screen, inside
 }
 
-draw_vertex_marks :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^ct.Corner_Table, jitter: f32) {
+project_to_viewport_depth :: proc(rect: rl.Rectangle, cam: rl.Camera3D, p: ct.Vec3) -> (rl.Vector2, f32, bool) {
+	eye := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
+	forward := linalg.normalize(ct.Vec3{cam.target.x, cam.target.y, cam.target.z} - eye)
+	depth := linalg.dot(p - eye, forward)
+	if depth <= 0.001 {
+		return {}, 0, false
+	}
+	screen := rl.GetWorldToScreenEx(p, cam, c.int(rect.width), c.int(rect.height))
+	screen.x += rect.x
+	screen.y += rect.y
+	inside := screen.x >= rect.x && screen.x <= rect.x + rect.width &&
+		screen.y >= rect.y && screen.y <= rect.y + rect.height
+	return screen, depth, inside
+}
+
+Depth_Buffer :: struct {
+	w, h:  int,
+	depth: [dynamic]f32,
+}
+
+depth_clear :: proc(db: ^Depth_Buffer, w, h: int) {
+	if w <= 0 || h <= 0 { return }
+	db.w = w
+	db.h = h
+	need := w * h
+	if len(db.depth) != need {
+		resize(&db.depth, need)
+	}
+	for i in 0 ..< need {
+		db.depth[i] = 1e30
+	}
+}
+
+depth_set :: proc(db: ^Depth_Buffer, x, y: int, d: f32) {
+	if x < 0 || y < 0 || x >= db.w || y >= db.h { return }
+	i := y * db.w + x
+	if d < db.depth[i] {
+		db.depth[i] = d
+	}
+}
+
+depth_sample :: proc(db: ^Depth_Buffer, rect: rl.Rectangle, p: rl.Vector2, d: f32) -> bool {
+	if db.w <= 0 || db.h <= 0 { return false }
+	x := int((p.x - rect.x) / rect.width * f32(db.w))
+	y := int((p.y - rect.y) / rect.height * f32(db.h))
+	if x < 0 || y < 0 || x >= db.w || y >= db.h { return true }
+	// small tolerance avoids hiding labels on their own surface
+	return d > db.depth[y * db.w + x] + max(d * 0.01, 0.01)
+}
+
+depth_raster_tri :: proc(db: ^Depth_Buffer, rect: rl.Rectangle, a, b, c: rl.Vector2, da, dbb, dc: f32) {
+	min_x := clamp(int(math.floor(min(a.x, min(b.x, c.x)) - rect.x) / rect.width * f32(db.w)), 0, db.w - 1)
+	max_x := clamp(int(math.ceil(max(a.x, max(b.x, c.x)) - rect.x) / rect.width * f32(db.w)), 0, db.w - 1)
+	min_y := clamp(int(math.floor(min(a.y, min(b.y, c.y)) - rect.y) / rect.height * f32(db.h)), 0, db.h - 1)
+	max_y := clamp(int(math.ceil(max(a.y, max(b.y, c.y)) - rect.y) / rect.height * f32(db.h)), 0, db.h - 1)
+	area := (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+	if abs(area) < 0.0001 { return }
+	for py in min_y ..= max_y {
+		sy := rect.y + (f32(py) + 0.5) / f32(db.h) * rect.height
+		for px in min_x ..= max_x {
+			sx := rect.x + (f32(px) + 0.5) / f32(db.w) * rect.width
+			w0 := ((b.x - a.x) * (sy - a.y) - (b.y - a.y) * (sx - a.x)) / area
+			w1 := ((c.x - b.x) * (sy - b.y) - (c.y - b.y) * (sx - b.x)) / area
+			w2 := 1 - w0 - w1
+			if w0 < -0.01 || w1 < -0.01 || w2 < -0.01 { continue }
+			d := w1 * da + w2 * dbb + w0 * dc
+			depth_set(db, px, py, d)
+		}
+	}
+}
+
+build_depth_buffer :: proc(db: ^Depth_Buffer, rect: rl.Rectangle, cam: rl.Camera3D, pb: ^vis.Playback, mesh: ^ct.Corner_Table, jitter: f32) {
+	// Low-res depth buffer: cheap occlusion test for 2D labels.
+	w := clamp(int(rect.width / 4), 64, 480)
+	h := clamp(int(rect.height / 4), 64, 360)
+	depth_clear(db, w, h)
+	eye := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
+	forward := linalg.normalize(ct.Vec3{cam.target.x, cam.target.y, cam.target.z} - eye)
+	n_triangles := len(mesh.c2v) / 3
+	for ti in 0 ..< n_triangles {
+		if !vis.visible_triangle(pb, ti) { continue }
+		a,b,c,ok := triangle_positions(pb, mesh, ti, jitter)
+		if !ok { continue }
+		normal := linalg.cross(b-a, c-a)
+		center := (a+b+c)/3
+		if linalg.dot(normal, eye-center) <= 0 { continue }
+		sa, da, oka := project_to_viewport_depth(rect, cam, a)
+		sb, dbb, okb := project_to_viewport_depth(rect, cam, b)
+		sc, dc, okc := project_to_viewport_depth(rect, cam, c)
+		if !oka || !okb || !okc { continue }
+		_ = forward
+		depth_raster_tri(db, rect, sa, sb, sc, da, dbb, dc)
+	}
+}
+
+draw_vertex_marks_3d :: proc(app: ^App, cam: rl.Camera3D, mesh: ^ct.Corner_Table, jitter: f32) {
 	if !app.show_vertex_marks {
 		return
 	}
 	pb := &app.playback_state
+	cam_pos := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
+	size := max(app.camera.scene_radius * 0.012, 0.008)
 	for v in 0 ..< len(mesh.pos) {
-		screen, ok := project_to_viewport(rect, cam, display_position(pb, mesh, v, jitter))
-		if !ok {
+		pos := display_position(pb, mesh, v, jitter)
+		if !vertex_visible_for_marks(app, pb, mesh, v, cam_pos, jitter) {
 			continue
 		}
+		offset_dir := cam_pos - pos
+		olen := linalg.length(offset_dir)
+		if olen <= 0.0001 {
+			continue
+		}
+		p := pos + offset_dir / olen * size * 0.15
 		mark := 0
 		if v < len(pb.marks) {
 			mark = pb.marks[v]
 		}
 		if mark == 0 {
-			// before/without visit mark: black dot
-			rl.DrawCircleV(screen, 2.8, VERTEX_COLOR)
+			rl.DrawSphere(p, size * 0.35, VERTEX_COLOR)
 		} else if mark == 2 {
-			// marking phase: boundary/unvisited-in-traversal => empty dot (outline)
-			rl.DrawCircleLinesV(screen, 3.2, VERTEX_COLOR)
+			draw_billboard_ring(p, cam, size * 0.45, VERTEX_COLOR)
 		} else {
-			// visited in connectivity
-			rl.DrawLineEx({screen.x - 5, screen.y - 5}, {screen.x + 5, screen.y + 5}, 2, VERTEX_COLOR)
-			rl.DrawLineEx({screen.x - 5, screen.y + 5}, {screen.x + 5, screen.y - 5}, 2, VERTEX_COLOR)
+			draw_billboard_x(p, cam, size * 0.55, VERTEX_COLOR)
 		}
 	}
+}
+
+vertex_visible_for_marks :: proc(app: ^App, pb: ^vis.Playback, mesh: ^ct.Corner_Table, v: int, cam_pos: ct.Vec3, jitter: f32) -> bool {
+	if app.show_vertex_ids && v >= 0 && v < len(app.vertex_visible) {
+		return app.vertex_visible[v]
+	}
+	// Fallback: visible if any incident visible triangle faces camera.
+	n_triangles := len(mesh.c2v) / 3
+	for ti in 0 ..< n_triangles {
+		if !vis.visible_triangle(pb, ti) { continue }
+		hit := false
+		for e in 0..<3 {
+			if int(mesh.c2v[3*ti+e]) == v { hit = true; break }
+		}
+		if !hit { continue }
+		a,b,c,ok := triangle_positions(pb, mesh, ti, jitter)
+		if !ok { continue }
+		normal := linalg.cross(b-a, c-a)
+		center := (a+b+c)/3
+		if linalg.dot(normal, cam_pos-center) > 0 { return true }
+	}
+	return false
+}
+
+draw_billboard_x :: proc(center: ct.Vec3, cam: rl.Camera3D, size: f32, color: rl.Color) {
+	right := linalg.normalize(linalg.cross(camera_forward_from_cam(cam), ct.Vec3{0, 1, 0}))
+	up := linalg.normalize(linalg.cross(right, camera_forward_from_cam(cam)))
+	a := right + up
+	b := right - up
+	rl.DrawLine3D(center - a * size, center + a * size, color)
+	rl.DrawLine3D(center - b * size, center + b * size, color)
+}
+
+draw_billboard_ring :: proc(center: ct.Vec3, cam: rl.Camera3D, radius: f32, color: rl.Color) {
+	right := linalg.normalize(linalg.cross(camera_forward_from_cam(cam), ct.Vec3{0, 1, 0}))
+	up := linalg.normalize(linalg.cross(right, camera_forward_from_cam(cam)))
+	segments :: 12
+	prev := center + right * radius
+	for i in 1 ..= segments {
+		ang := f32(i) / f32(segments) * math.TAU
+		p := center + right * (math.cos(ang) * radius) + up * (math.sin(ang) * radius)
+		rl.DrawLine3D(prev, p, color)
+		prev = p
+	}
+}
+
+camera_forward_from_cam :: proc(cam: rl.Camera3D) -> ct.Vec3 {
+	return linalg.normalize(ct.Vec3{cam.target.x, cam.target.y, cam.target.z} - ct.Vec3{cam.position.x, cam.position.y, cam.position.z})
 }
 
 // IDs are drawn for every element currently visible in the viewport, not just
@@ -625,6 +824,7 @@ draw_triangle_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh:
 	pb := &app.playback_state
 	n_triangles := len(mesh.c2v) / 3
 	label_buf: [32]u8
+	text_cbuf: [64]u8
 	cam_pos := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
 	for ti in 0 ..< n_triangles {
 		if !vis.visible_triangle(pb, ti) {
@@ -639,22 +839,39 @@ draw_triangle_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh:
 		if linalg.dot(normal, cam_pos - center) <= 0 {
 			continue
 		}
-		screen, visible := project_to_viewport(rect, cam, center)
-		if !visible {
+		screen, depth, visible := project_to_viewport_depth(rect, cam, center)
+		if !visible || depth_sample(&app.depth, rect, screen, depth) {
 			continue
 		}
 		step := pb.step_of_tri[ti] if ti < len(pb.step_of_tri) else -1
-		if step >= 0 {
-			_ = fmt.bprintf(label_buf[:], "T%d/%d", ti, step)
-		} else {
-			_ = fmt.bprintf(label_buf[:], "T%d/?", ti)
+		show_orig := app.show_triangle_orig
+		show_new := app.show_triangle_new
+		if !show_orig && !show_new {
+			show_orig = true
+			show_new = true
 		}
-		text := buffer_string(label_buf[:])
-		text_cbuf: [64]u8
-		cs := cstr(text, text_cbuf[:])
-		size := f32(UI_SMALL_TEXT_SIZE)
-		m := rl.MeasureTextEx(ui_font(app), cs, size, 1)
-		draw_tag(app, {screen.x - m.x / 2, screen.y - m.y / 2}, text)
+		both := show_orig && show_new
+		if show_orig {
+			text := fmt.bprintf(label_buf[:], "T%d", ti)
+			cs := cstr(text, text_cbuf[:])
+			size := f32(UI_SMALL_TEXT_SIZE)
+			m := rl.MeasureTextEx(ui_font(app), cs, size, 1)
+			y := screen.y - m.y / 2 - (m.y / 2 + 2 if both else 0)
+			draw_tag(app, {screen.x - m.x / 2, y}, text)
+		}
+		if show_new {
+			text := ""
+			if step >= 0 {
+				text = fmt.bprintf(label_buf[:], "T%d", step)
+			} else {
+				text = fmt.bprintf(label_buf[:], "T?")
+			}
+			cs := cstr(text, text_cbuf[:])
+			size := f32(UI_SMALL_TEXT_SIZE)
+			m := rl.MeasureTextEx(ui_font(app), cs, size, 1)
+			y := screen.y - m.y / 2 + (m.y / 2 + 2 if both else 0)
+			draw_tag(app, {screen.x - m.x / 2, y}, text)
+		}
 	}
 }
 
@@ -667,26 +884,51 @@ draw_vertex_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^
 	update_vertex_visibility(app, mesh, cam_pos, jitter)
 
 	label_buf: [32]u8
+	text_cbuf: [64]u8
 	for v in 0 ..< len(mesh.pos) {
 		if v < len(app.vertex_visible) && !app.vertex_visible[v] {
 			continue
 		}
-		screen, visible := project_to_viewport(rect, cam, display_position(pb, mesh, v, jitter))
-		if !visible {
+		pos := display_position(pb, mesh, v, jitter)
+		screen, depth, visible := project_to_viewport_depth(rect, cam, pos)
+		if !visible || depth_sample(&app.depth, rect, screen, depth) {
 			continue
 		}
 		new_id := pb.vertex_emit_of_orig[v] if v < len(pb.vertex_emit_of_orig) else -1
-		if new_id >= 0 {
-			_ = fmt.bprintf(label_buf[:], "V%d/%d", v, new_id)
-		} else {
-			_ = fmt.bprintf(label_buf[:], "V%d/?", v)
+		show_orig := app.show_vertex_orig
+		show_new := app.show_vertex_new
+		if !show_orig && !show_new {
+			show_orig = true
+			show_new = true
 		}
-		text := buffer_string(label_buf[:])
-		size := f32(UI_SMALL_TEXT_SIZE)
-		text_cbuf: [64]u8
-		cs := cstr(text, text_cbuf[:])
-		m := rl.MeasureTextEx(ui_font(app), cs, size, 1)
-		draw_tag(app, {screen.x - m.x / 2, screen.y + 8}, text)
+		both := show_orig && show_new
+		if show_orig {
+			text := fmt.bprintf(label_buf[:], "V%d", v)
+			cs := cstr(text, text_cbuf[:])
+			size := f32(UI_SMALL_TEXT_SIZE)
+			m := rl.MeasureTextEx(ui_font(app), cs, size, 1)
+			y := screen.y - 10 - m.y - (2 if both else 0)
+			if !both {
+				y = screen.y + 8
+			} else {
+				// orig above, new below
+				y = screen.y - m.y - 8
+			}
+			draw_tag(app, {screen.x - m.x / 2, y}, text)
+		}
+		if show_new {
+			text := ""
+			if new_id >= 0 {
+				text = fmt.bprintf(label_buf[:], "V%d", new_id)
+			} else {
+				text = fmt.bprintf(label_buf[:], "V?")
+			}
+			cs := cstr(text, text_cbuf[:])
+			size := f32(UI_SMALL_TEXT_SIZE)
+			m := rl.MeasureTextEx(ui_font(app), cs, size, 1)
+			y := screen.y + 8
+			draw_tag(app, {screen.x - m.x / 2, y}, text)
+		}
 	}
 }
 

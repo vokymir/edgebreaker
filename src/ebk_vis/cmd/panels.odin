@@ -129,15 +129,21 @@ default_alg_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
 	inner_w := max(right - left, 220)
 	half := (inner_w - gap) / 2
 
-	stack_h := clamp(avail * 0.26, 120, 190)
-	symbols_h := clamp(avail * 0.14, 80, 110)
+	stack_h := clamp(avail * 0.24, 120, 180)
+	symbols_h := clamp(avail * 0.16, 90, 130)
 	lower_y := top + stack_h + gap + symbols_h + gap
 	lower_h := bottom - lower_y
-	if lower_h < 100 {
+	if lower_h < 90 {
 		// Keep windows non-overlapping: shrink the symbol row first.
-		shrink := 100 - lower_h
+		shrink := 90 - lower_h
 		symbols_h = max(symbols_h - shrink, 70)
 		lower_y = top + stack_h + gap + symbols_h + gap
+		lower_h = max(bottom - lower_y, 80)
+	}
+	// Ensure lower row does not creep over symbols.
+	min_lower_y := top + stack_h + gap + symbols_h + gap
+	if lower_y < min_lower_y {
+		lower_y = min_lower_y
 		lower_h = max(bottom - lower_y, 80)
 	}
 
@@ -318,16 +324,12 @@ draw_panel_colored :: proc(app: ^App, p: ^Panel, min_w, min_h: f32, interactive:
 	rl.DrawRectangleRec(p.rect, bg)
 	rl.DrawRectangleLinesEx(p.rect, 1, BORDER_COLOR)
 	rl.DrawRectangleRec({p.rect.x, p.rect.y, p.rect.width, TITLE_H}, title_bg)
-	gui_label({p.rect.x + 8, p.rect.y + 6, p.rect.width - 80, TITLE_H - 10}, p.title)
+	gui_label({p.rect.x + 8, p.rect.y + 6, p.rect.width - 42, TITLE_H - 10}, p.title)
 
 	if rl.GuiButton(min_rect, p.minimized ? "+" : "-") {
 		p.minimized = !p.minimized
 		p.rect.height = p.full_h if !p.minimized else TITLE_H
 		clamp_panel(app, p)
-		return false
-	}
-	if rl.GuiButton(close_rect, "x") {
-		p.open = false
 		return false
 	}
 	return !p.minimized
@@ -758,7 +760,7 @@ draw_vertices_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle,
 	}
 	header := rl.Rectangle{rect.x, y, rect.width, 22}
 	rl.DrawRectangleRec(header, rl.Color{228, 234, 242, 255})
-	rl.DrawTextEx(ui_font(app), "orig\tnew\tcorrection", {header.x + 6, header.y + 2}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	rl.DrawTextEx(ui_font(app), "new\torig\t(correction)", {header.x + 6, header.y + 2}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
 	y += 24
 	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, row_h)}
 	layout := list_layout(list_rect, count, row_h, &window.scroll, &window.scrolling, interactive)
@@ -776,8 +778,9 @@ draw_vertices_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle,
 		}
 		orig := pb.vertex_row_orig[index] if index < len(pb.vertex_row_orig) else -1
 		val := pb.vertex_rows[index]
-		_ = fmt.bprintf(row_text[:], "%d\t%d\t%.2f %.2f %.2f", orig, index, val[0], val[1], val[2])
-		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+		text := fmt.bprintf(row_text[:], "%d\t%d\t(%.2f %.2f %.2f)", index, orig, val[0], val[1], val[2])
+		row_text[len(text)] = 0
+		rl.DrawTextEx(font, cstring(&row_text[0]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
 	}
 	rl.EndScissorMode()
 	draw_vscrollbar(layout, count)
@@ -1000,8 +1003,9 @@ draw_table_rows :: proc(
 		} else if row % 2 == 1 {
 			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
 		}
-		_ = fmt.bprintf(row_text[:], "%d\t%d", index, table.values[index])
-		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+		row_s := fmt.bprintf(row_text[:], "%d\t%d", index, table.values[index])
+		row_text[len(row_s)] = 0
+		rl.DrawTextEx(font, cstring(&row_text[0]), {row_rect.x + 6, row_rect.y + 3}, UI_TEXT_SIZE, 0, ROW_TEXT_COLOR)
 	}
 	rl.EndScissorMode()
 	draw_vscrollbar(layout, len(table.values))
