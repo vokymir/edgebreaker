@@ -51,7 +51,7 @@ Notes:
 - `VERTICES`: rows `{new}\t{orig}\t({correction:.2f})`; header shown.
 - `TOPOLOGY`: rows `{s_step}L <> {arrival}{side}\t{hole_len}`.
 - Playback: one draggable phase slider (init/marking/connectivity/geometry), speed `1..100`.
-- Viewport overlays: Tri/Vert ID toggles each have `orig`/`new` toggles (both allowed; drawn above/below to avoid overlap). Marks toggle separate row. Labels are 2D; marks/current vertex are 3D depth-tested; labels use cheap low-res depth buffer (once/frame, no per-label raycast). Triangle faces slightly shrunken for visible edges; depth buffer matches that.
+- Viewport overlays: Tri/Vert ID toggles each have `orig`/`new` toggles (both allowed; drawn above/below to avoid overlap). Marks toggle separate row; `Only near IDs` limits ID labels to elements near camera target. Labels are 2D; marks/current vertex are 3D depth-tested; labels use cheap low-res depth buffer (once/frame, no per-label raycast). Triangle faces slightly shrunken for visible edges; depth buffer matches that.
 - IDs/marks only for visible/front-facing relevant elements. Mark meaning: black dot=unvisited, empty dot=border/marking, X=visited.
 - Camera: orbit grab-drag, fly FPS drag, wheel zoom/speed, Fit frames mesh.
 
@@ -89,7 +89,8 @@ Last updated: 2026-12-06. Branch: `master` (`/home/vokolovic/school/edgebreaker`
 
 ### Done recently (compressed)
 - Compression UI fixes/polish: layout, table formats/scroll, playback slider, marks/IDs/corner rendering, cheap occlusion (3D marks + low-res depth buffer for 2D labels), label corruption fix, menu/settings naming, symbols auto-scroll.
-- QoL: double-click table entries focuses viewport target (move/zoom only, no playback seek). Wired for STACK gate, VERTICES original vertex, TOPOLOGY arrival triangle, COMPONENTS/row value vertex, SYMBOLS best-effort symbol->triangle.
+- QoL: double-click table entries focuses viewport target (move/zoom only, no playback seek). Wired for STACK gate, VERTICES original vertex, TOPOLOGY arrival (step->triangle), COMPONENTS row value vertex, SYMBOLS best-effort symbol->triangle.
+- Viewport IDs: added `Only near IDs` toggle (off=all IDs, on=labels near camera target only).
 - Readability: added `src/ebk_vis/cmd/doc.odin` (package/frame/layout/render map) and clarified compression layout naming in `panels.odin`.
 
 ## Commits

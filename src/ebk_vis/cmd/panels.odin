@@ -830,8 +830,8 @@ draw_topology_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle,
 		side: u8 = 'R'
 		if index < len(pb.topology_sides) && pb.topology_sides[index] != 0 { side = pb.topology_sides[index] }
 		if layout.clicked == layout.scroll + row && double_clicked(app, panel_row_key(&window.panel, index)) {
-			// arrival triangle is the most useful focus target for this row.
-			focus_triangle(app, v[1])
+			// Topology stores NEW/step IDs; map step -> original triangle before focus.
+			focus_step_triangle(app, v[1])
 		}
 		// s_step L <> arrival{side}   hole_len
 		_ = fmt.bprintf(row_text[:], "%dL <> %d%c\t%d", v[0], v[1], side, v[2])

@@ -86,6 +86,7 @@ App :: struct {
 	show_vertex_orig:   bool,
 	show_vertex_new:    bool,
 	show_vertex_marks: bool,
+	show_only_near_ids: bool,
 	// Scratch bitmap: a vertex gets an ID label when at least one incident
 	// triangle is currently visible.
 	vertex_visible:    [dynamic]bool,

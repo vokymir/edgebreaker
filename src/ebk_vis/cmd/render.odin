@@ -257,6 +257,7 @@ Viewport_Overlays :: struct {
 	vert_orig: rl.Rectangle,
 	vert_new:  rl.Rectangle,
 	marks:     rl.Rectangle,
+	near:      rl.Rectangle,
 }
 
 viewport_overlay_rects :: proc(rect: rl.Rectangle) -> Viewport_Overlays {
@@ -265,6 +266,7 @@ viewport_overlay_rects :: proc(rect: rl.Rectangle) -> Viewport_Overlays {
 	col1 := rect.x + 10
 	col2 := rect.x + 110
 	col3 := rect.x + 176
+	col4 := rect.x + 250
 	y1 := rect.y + 36
 	y2 := rect.y + 60
 	y3 := rect.y + 84
@@ -276,6 +278,7 @@ viewport_overlay_rects :: proc(rect: rl.Rectangle) -> Viewport_Overlays {
 		vert_orig = {col2, y2, box, box},
 		vert_new  = {col3, y2, box, box},
 		marks     = {col1, y3, box, box},
+		near      = {col4, y3, box, box},
 	}
 }
 
@@ -297,7 +300,8 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 		rl.CheckCollisionPointRec(mouse, overlays.vert) ||
 		rl.CheckCollisionPointRec(mouse, overlays.vert_orig) ||
 		rl.CheckCollisionPointRec(mouse, overlays.vert_new) ||
-		rl.CheckCollisionPointRec(mouse, overlays.marks)
+		rl.CheckCollisionPointRec(mouse, overlays.marks) ||
+		rl.CheckCollisionPointRec(mouse, overlays.near)
 	update_camera(
 		&app.camera,
 		rect,
@@ -424,6 +428,7 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	rl.GuiCheckBox(overlays.vert_orig, "orig", &app.show_vertex_orig)
 	rl.GuiCheckBox(overlays.vert_new, "new", &app.show_vertex_new)
 	rl.GuiCheckBox(overlays.marks, "Marks", &app.show_vertex_marks)
+	rl.GuiCheckBox(overlays.near, "Only near IDs", &app.show_only_near_ids)
 	draw_viewport_legend(app, rect)
 
 	hint := "orbit: drag | pan: right-drag | zoom: wheel | arrows: orbit | R: reset" if app.camera.mode == .ORBIT && !app.event_focus else
@@ -710,6 +715,15 @@ focus_triangle :: proc(app: ^App, tri: int) {
 	}
 }
 
+focus_step_triangle :: proc(app: ^App, step: int) {
+	pb := &app.playback_state
+	if step < 0 || step >= len(pb.tri_of_step) { return }
+	tri := pb.tri_of_step[step]
+	if tri >= 0 {
+		focus_triangle(app, tri)
+	}
+}
+
 focus_symbol_index :: proc(app: ^App, symbol_index: int) {
 	pb := &app.playback_state
 	if symbol_index < 0 { return }
@@ -730,18 +744,18 @@ focus_symbol_index :: proc(app: ^App, symbol_index: int) {
 			consumed := step < len(pb.decode_consumed) && pb.decode_consumed[step]
 			if consumed { continue }
 			if remaining == symbol_index {
-				if step < len(pb.tri_of_step) { focus_triangle(app, pb.tri_of_step[step]) }
-				return
-			}
-			remaining += 1
+				focus_step_triangle(app, step)
+			return
 		}
+		remaining += 1
+	}
 	} else {
 		remaining := 0
 		for step in 0 ..< len(pb.decode_symbols) {
 			consumed := step < len(pb.decode_consumed) && pb.decode_consumed[step]
 			if consumed { continue }
 			if remaining == symbol_index {
-				if step < len(pb.tri_of_step) { focus_triangle(app, pb.tri_of_step[step]) }
+				focus_step_triangle(app, step)
 				return
 			}
 			remaining += 1
@@ -913,6 +927,15 @@ camera_forward_from_cam :: proc(cam: rl.Camera3D) -> ct.Vec3 {
 // IDs are drawn for every element currently visible in the viewport, not just
 // the active triangle and its neighbours. Back-facing triangles are skipped to
 // reduce clutter.
+id_near_ok :: proc(app: ^App, p: ct.Vec3) -> bool {
+	if !app.show_only_near_ids {
+		return true
+	}
+	// "Near" = close to current camera target, scaled by zoom/scene.
+	limit := max(app.camera.dist * 0.45, app.camera.scene_radius * 0.20)
+	return linalg.length(p - app.camera.target) <= limit
+}
+
 draw_triangle_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^ct.Corner_Table, jitter: f32) {
 	if !app.show_triangle_ids {
 		return
@@ -931,6 +954,9 @@ draw_triangle_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh:
 			continue
 		}
 		center := (a + b + c) / 3
+		if !id_near_ok(app, center) {
+			continue
+		}
 		normal := linalg.cross(b - a, c - a)
 		if linalg.dot(normal, cam_pos - center) <= 0 {
 			continue
@@ -986,6 +1012,9 @@ draw_vertex_ids :: proc(app: ^App, rect: rl.Rectangle, cam: rl.Camera3D, mesh: ^
 			continue
 		}
 		pos := display_position(pb, mesh, v, jitter)
+		if !id_near_ok(app, pos) {
+			continue
+		}
 		screen, depth, visible := project_to_viewport_depth(rect, cam, pos)
 		if !visible || depth_sample(&app.depth, rect, screen, depth) {
 			continue
