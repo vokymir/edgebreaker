@@ -91,6 +91,10 @@ App :: struct {
 	vertex_visible:    [dynamic]bool,
 	depth:             Depth_Buffer,
 
+	// Double-click detection for table rows (move camera only, no playback seek).
+	last_click_time: f64,
+	last_click_key:  u64,
+
 	status:     [STATUS_CAP]u8,
 	status_len: int,
 

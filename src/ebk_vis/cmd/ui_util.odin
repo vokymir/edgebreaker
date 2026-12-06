@@ -60,6 +60,20 @@ gui_label :: proc(rect: rl.Rectangle, text: string) {
 	rl.GuiLabel(rect, cstr(text, buf[:]))
 }
 
+// Double-click helper for immediate-mode lists. `key` identifies the clicked row.
+double_clicked :: proc(app: ^App, key: u64) -> bool {
+	now := rl.GetTime()
+	is_double := app.last_click_key == key && (now - app.last_click_time) <= 0.35
+	app.last_click_key = key
+	app.last_click_time = now
+	return is_double
+}
+
+panel_row_key :: proc(panel: ^Panel, index: int) -> u64 {
+	// Mix panel pointer and row index into a stable per-frame key.
+	return (u64(uintptr(panel)) * 131542391) ~ u64(u32(index + 1))
+}
+
 /*
 Shared geometry and input for virtualized rows.
 

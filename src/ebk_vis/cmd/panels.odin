@@ -129,43 +129,50 @@ default_alg_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
 	inner_w := max(right - left, 220)
 	half := (inner_w - gap) / 2
 
-	// Standardized 3-row layout: stack/vertices, symbols, topology/components.
-	stack_h := clamp(avail * 0.34, 150, 240)
-	symbols_h := clamp(avail * 0.16, 90, 130)
-	lower_y := top + stack_h + gap + symbols_h + gap
-	lower_h := bottom - lower_y
-	if lower_h < 90 {
-		// Keep windows non-overlapping: shrink symbols first, then stack.
-		shrink := 90 - lower_h
-		take_symbols := min(shrink, max(symbols_h - 80, 0))
-		symbols_h -= take_symbols
+	// Standardized 3-row layout (explicit names so it is easy to tweak).
+	row1_h := clamp(avail * 0.34, 150, 240) // STACK / VERTICES
+	row2_h := clamp(avail * 0.16, 90, 130)  // SYMBOLS
+	row3_y := top + row1_h + gap + row2_h + gap
+	row3_h := bottom - row3_y // TOPOLOGY / COMPONENTS
+	if row3_h < 90 {
+		// Keep windows non-overlapping: shrink symbols first, then top row.
+		shrink := 90 - row3_h
+		take_symbols := min(shrink, max(row2_h - 80, 0))
+		row2_h -= take_symbols
 		shrink -= take_symbols
-		stack_h = max(stack_h - shrink, 130)
-		lower_y = top + stack_h + gap + symbols_h + gap
-		lower_h = bottom - lower_y
+		row1_h = max(row1_h - shrink, 130)
+		row3_y = top + row1_h + gap + row2_h + gap
+		row3_h = bottom - row3_y
 	}
-	if lower_h < 80 {
-		lower_h = 80
-		lower_y = bottom - lower_h
+	if row3_h < 80 {
+		row3_h = 80
+		row3_y = bottom - row3_h
 	}
+
+	row1_y := top
+	row2_y := top + row1_h + gap
+	left_col := rl.Rectangle{left, 0, half, 0}
+	right_col := rl.Rectangle{left + half + gap, 0, half, 0}
+	_ = left_col
+	_ = right_col
 
 	switch name {
 	case ebk.TABLE_STACK:
-		return {left, top, half, stack_h}
+		return {left, row1_y, half, row1_h}
 	case ebk.TABLE_VERTICES:
-		return {left + half + gap, top, half, stack_h}
+		return {left + half + gap, row1_y, half, row1_h}
 	case ebk.TABLE_SYMBOLS:
-		return {left, top + stack_h + gap, inner_w, symbols_h}
+		return {left, row2_y, inner_w, row2_h}
 	case ebk.TABLE_TOPOLOGY:
-		return {left, lower_y, half, lower_h}
+		return {left, row3_y, half, row3_h}
 	case ebk.TABLE_COMPONENTS:
-		return {left + half + gap, lower_y, half, lower_h}
+		return {left + half + gap, row3_y, half, row3_h}
 	case ebk.TABLE_GLUES, ebk.TABLE_HANDLE_S:
-		return {left, lower_y, half, lower_h}
+		return {left, row3_y, half, row3_h}
 	case ebk.TABLE_HOLES:
-		return {left + half + gap, lower_y, half, lower_h}
+		return {left + half + gap, row3_y, half, row3_h}
 	}
-	return {left, top, inner_w, stack_h}
+	return {left, row1_y, inner_w, row1_h}
 }
 
 ensure_alg_window :: proc(app: ^App, name: string) -> ^Alg_Window {
@@ -775,6 +782,12 @@ draw_vertices_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle,
 		if row % 2 == 1 {
 			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
 		}
+		if layout.clicked == layout.scroll + row && double_clicked(app, panel_row_key(&window.panel, index)) {
+			orig := pb.vertex_row_orig[index] if index < len(pb.vertex_row_orig) else -1
+			if orig >= 0 {
+				focus_vertex(app, orig)
+			}
+		}
 		orig := pb.vertex_row_orig[index] if index < len(pb.vertex_row_orig) else -1
 		val := pb.vertex_rows[index]
 		text := fmt.bprintf(row_text[:], "%d\t%d\t(%.2f %.2f %.2f)", index, orig, val[0], val[1], val[2])
@@ -816,6 +829,10 @@ draw_topology_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle,
 		v := pb.topology_rows[index]
 		side: u8 = 'R'
 		if index < len(pb.topology_sides) && pb.topology_sides[index] != 0 { side = pb.topology_sides[index] }
+		if layout.clicked == layout.scroll + row && double_clicked(app, panel_row_key(&window.panel, index)) {
+			// arrival triangle is the most useful focus target for this row.
+			focus_triangle(app, v[1])
+		}
 		// s_step L <> arrival{side}   hole_len
 		_ = fmt.bprintf(row_text[:], "%dL <> %d%c\t%d", v[0], v[1], side, v[2])
 		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
@@ -876,6 +893,23 @@ draw_symbol_history :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, 
 	layout := list_layout(content, total_lines, line_h, &window.scroll, &window.scrolling, interactive)
 
 	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
+
+	// Double-click a symbol to focus its triangle (best-effort). No playback seek.
+	if layout.clicked >= 0 {
+		mouse := rl.GetMousePosition()
+		line := layout.scroll + (layout.clicked - layout.scroll)
+		// compute from actual click row
+		clicked_row := int((mouse.y - layout.rect.y) / line_h)
+		clicked_line := layout.scroll + clicked_row
+		if clicked_line >= 0 && clicked_line < total_lines {
+			col := int((mouse.x - layout.rect.x) / char_w)
+			idx := clicked_line * per_line + col
+			if idx >= 0 && idx < symbol_count && double_clicked(app, panel_row_key(&window.panel, idx + 1_000_000)) {
+				focus_symbol_index(app, idx)
+			}
+		}
+		_ = line
+	}
 
 	row_text: [2]u8
 	for row in 0 ..< layout.visible {
@@ -951,6 +985,9 @@ draw_stack_cells :: proc(
 		active := index == table.last_index
 		rl.DrawRectangleRec(gate, active ? CELL_ACTIVE_BG : CELL_BG)
 		rl.DrawRectangleLinesEx(gate, 1, CELL_BORDER)
+		if layout.clicked == layout.scroll + row && double_clicked(app, panel_row_key(&window.panel, index)) {
+			focus_corner(app, table.values[index])
+		}
 		_ = fmt.bprintf(gate_buf[:], "%d", table.values[index])
 		rl.DrawTextEx(font, to_cstr(gate_buf[:]), {gate.x + 10, gate.y + 4}, UI_TEXT_SIZE, 1, CELL_TEXT)
 		_ = fmt.bprintf(idx_text[:], "[%d]", index)
@@ -1010,6 +1047,14 @@ draw_table_rows :: proc(
 			rl.DrawRectangleRec(row_rect, rl.Color{255, 235, 170, 255})
 		} else if row % 2 == 1 {
 			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
+		}
+		if layout.clicked == layout.scroll + row && double_clicked(app, panel_row_key(&window.panel, index)) {
+			// COMPONENTS table stores (index -> outer boundary vertex id).
+			if window.name == ebk.TABLE_COMPONENTS {
+				focus_vertex(app, table.values[index])
+			} else {
+				focus_vertex(app, table.values[index])
+			}
 		}
 		row_s := fmt.bprintf(row_text[:], "%d\t%d", index, table.values[index])
 		row_text[len(row_s)] = 0

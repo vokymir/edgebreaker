@@ -645,6 +645,110 @@ project_to_viewport_depth :: proc(rect: rl.Rectangle, cam: rl.Camera3D, p: ct.Ve
 	return screen, depth, inside
 }
 
+// Move/zoom camera to a point without changing playback state.
+focus_camera_on_point :: proc(app: ^App, point: ct.Vec3, radius_hint: f32 = 0) {
+	c := &app.camera
+	radius := max(radius_hint, c.scene_radius * 0.18, 0.05)
+	c.target = point
+	if c.mode == .ORBIT {
+		c.dist = min(c.dist, fit_distance(radius, viewport_aspect(app)))
+		c.dist = max(c.dist, 0.02)
+	} else {
+		forward := camera_forward(c^)
+		c.pos = point - forward * max(linalg.length(c.pos - point) * 0.35, fit_distance(radius, viewport_aspect(app)))
+	}
+}
+
+triangle_center :: proc(pb: ^vis.Playback, mesh: ^ct.Corner_Table, ti: int, jitter: f32) -> (ct.Vec3, bool) {
+	a, b, c, ok := triangle_positions(pb, mesh, ti, jitter)
+	if !ok {
+		return {}, false
+	}
+	return (a + b + c) / 3, true
+}
+
+corner_focus_point :: proc(pb: ^vis.Playback, mesh: ^ct.Corner_Table, corner: int, jitter: f32) -> (ct.Vec3, bool) {
+	if corner < 0 || corner >= len(mesh.c2v) {
+		return {}, false
+	}
+	c := ct.Corner(corner)
+	v := int(mesh.c2v[c])
+	if v < 0 || v >= len(mesh.pos) {
+		return {}, false
+	}
+	// Focus near the corner vertex but biased into the triangle for context.
+	p := display_position(pb, mesh, v, jitter)
+	if ti_center, ok := triangle_center(pb, mesh, int(c/3), jitter); ok {
+		return p + (ti_center - p) * 0.25, true
+	}
+	return p, true
+}
+
+focus_corner :: proc(app: ^App, corner: int) {
+	r := current_result(app)
+	if r == nil { return }
+	jitter := max(app.camera.scene_radius, 0.001) * 2 * DISPLAY_JITTER_FRACTION
+	if p, ok := corner_focus_point(&app.playback_state, &r.mesh, corner, jitter); ok {
+		focus_camera_on_point(app, p, app.camera.scene_radius * 0.12)
+	}
+}
+
+focus_vertex :: proc(app: ^App, vertex: int) {
+	r := current_result(app)
+	if r == nil || vertex < 0 || vertex >= len(r.mesh.pos) { return }
+	jitter := max(app.camera.scene_radius, 0.001) * 2 * DISPLAY_JITTER_FRACTION
+	p := display_position(&app.playback_state, &r.mesh, vertex, jitter)
+	focus_camera_on_point(app, p, app.camera.scene_radius * 0.10)
+}
+
+focus_triangle :: proc(app: ^App, tri: int) {
+	r := current_result(app)
+	if r == nil { return }
+	jitter := max(app.camera.scene_radius, 0.001) * 2 * DISPLAY_JITTER_FRACTION
+	if p, ok := triangle_center(&app.playback_state, &r.mesh, tri, jitter); ok {
+		focus_camera_on_point(app, p, app.camera.scene_radius * 0.16)
+	}
+}
+
+focus_symbol_index :: proc(app: ^App, symbol_index: int) {
+	pb := &app.playback_state
+	if symbol_index < 0 { return }
+	// Compression symbol history is in traversal/step order.
+	if pb.mode == .COMPRESS {
+		if symbol_index >= 0 && symbol_index < len(pb.tri_of_step) {
+			focus_triangle(app, pb.tri_of_step[symbol_index])
+		}
+		return
+	}
+	// Decompression remaining string is shown in traversal order; best-effort map
+	// by counting non-consumed symbols in the same order.
+	if pb.reverse {
+		// Spirale Reversi consumes from back; remaining is still front-to-back.
+		// Map displayed index to the nth remaining step in forward order.
+		remaining := 0
+		for step in 0 ..< len(pb.decode_symbols) {
+			consumed := step < len(pb.decode_consumed) && pb.decode_consumed[step]
+			if consumed { continue }
+			if remaining == symbol_index {
+				if step < len(pb.tri_of_step) { focus_triangle(app, pb.tri_of_step[step]) }
+				return
+			}
+			remaining += 1
+		}
+	} else {
+		remaining := 0
+		for step in 0 ..< len(pb.decode_symbols) {
+			consumed := step < len(pb.decode_consumed) && pb.decode_consumed[step]
+			if consumed { continue }
+			if remaining == symbol_index {
+				if step < len(pb.tri_of_step) { focus_triangle(app, pb.tri_of_step[step]) }
+				return
+			}
+			remaining += 1
+		}
+	}
+}
+
 Depth_Buffer :: struct {
 	w, h:  int,
 	depth: [dynamic]f32,
