@@ -95,6 +95,11 @@ App :: struct {
 	// Double-click detection for table rows (move camera only, no playback seek).
 	last_click_time: f64,
 	last_click_key:  u64,
+	// Pending camera focus (applied when viewport is drawn).
+	focus_pending: bool,
+	focus_point:   ct.Vec3,
+	focus_radius:  f32,
+	focus_dir:     ct.Vec3,
 
 	status:     [STATUS_CAP]u8,
 	status_len: int,

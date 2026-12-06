@@ -650,26 +650,30 @@ project_to_viewport_depth :: proc(rect: rl.Rectangle, cam: rl.Camera3D, p: ct.Ve
 	return screen, depth, inside
 }
 
+request_focus_camera :: proc(app: ^App, point: ct.Vec3, radius_hint: f32 = 0, view_dir: ct.Vec3 = {}) {
+	app.focus_pending = true
+	app.focus_point = point
+	app.focus_radius = radius_hint
+	app.focus_dir = view_dir
+}
+
 // Move/zoom camera to a point without changing playback state.
 focus_camera_on_point :: proc(app: ^App, point: ct.Vec3, radius_hint: f32 = 0, view_dir: ct.Vec3 = {}) {
 	c := &app.camera
 	radius := max(radius_hint, c.scene_radius * 0.18, 0.05)
-	has_view := linalg.length(view_dir) > 0.0001
-	old_pos := camera_pos(c^)
-	if has_view {
+	dist := max(fit_distance(radius, viewport_aspect(app)), 0.02)
+	if linalg.length(view_dir) > 0.0001 {
 		outward := linalg.normalize(view_dir)
-		// Orbit: camera_dir = target->eye = outward. Fly: camera_dir = view forward = -outward.
+		// Orbit stores target->eye in camera_dir(). Fly stores view-forward in camera_dir().
 		dir := outward if c.mode == .ORBIT else -outward
 		c.yaw = math.atan2(dir.x, dir.z)
-		c.pitch = clamp(math.asin(clamp(dir.y, -1, 1)), -1.2, 1.2)
+		c.pitch = clamp(math.asin(clamp(dir.y, -1, 1)), -1.55, 1.55)
 	}
 	c.target = point
 	if c.mode == .ORBIT {
-		c.dist = min(c.dist, fit_distance(radius, viewport_aspect(app)))
-		c.dist = max(c.dist, 0.02)
+		c.dist = dist
 	} else {
-		forward := camera_forward(c^)
-		c.pos = point - forward * max(linalg.length(old_pos - point) * 0.35, fit_distance(radius, viewport_aspect(app)))
+		c.pos = point - camera_forward(c^) * dist
 	}
 }
 
@@ -705,11 +709,9 @@ focus_corner :: proc(app: ^App, corner: int) {
 	if p, ok := corner_focus_point(&app.playback_state, &r.mesh, corner, jitter); ok {
 		view_dir := ct.Vec3{}
 		if a, b, c, tok := triangle_positions(&app.playback_state, &r.mesh, corner / 3, jitter); tok {
-			n := linalg.normalize(linalg.cross(b - a, c - a))
-			cam_pos := camera_pos(app.camera)
+			n := linalg.cross(b - a, c - a)
 			if linalg.length(n) > 0.0001 {
-				if linalg.dot(n, cam_pos - (a+b+c)/3) < 0 { n = -n }
-				view_dir = n
+				view_dir = linalg.normalize(n)
 			}
 		}
 		focus_camera_on_point(app, p, app.camera.scene_radius * 0.12, view_dir)
@@ -719,9 +721,35 @@ focus_corner :: proc(app: ^App, corner: int) {
 focus_vertex :: proc(app: ^App, vertex: int) {
 	r := current_result(app)
 	if r == nil || vertex < 0 || vertex >= len(r.mesh.pos) { return }
+	pb := &app.playback_state
 	jitter := max(app.camera.scene_radius, 0.001) * 2 * DISPLAY_JITTER_FRACTION
-	p := display_position(&app.playback_state, &r.mesh, vertex, jitter)
-	focus_camera_on_point(app, p, app.camera.scene_radius * 0.10)
+	p := display_position(pb, &r.mesh, vertex, jitter)
+	// Pick a visible incident triangle normal so double-click also rotates.
+	view_dir := ct.Vec3{}
+	cam_pos := camera_pos(app.camera)
+	n_triangles := len(r.mesh.c2v) / 3
+	for ti in 0 ..< n_triangles {
+		if !vis.visible_triangle(pb, ti) { continue }
+		hit := false
+		for e in 0..<3 {
+			if int(r.mesh.c2v[3*ti+e]) == vertex { hit = true; break }
+		}
+		if !hit { continue }
+		a, b, c, ok := triangle_positions(pb, &r.mesh, ti, jitter)
+		if !ok { continue }
+		n := linalg.cross(b-a, c-a)
+		if linalg.length(n) <= 0.0001 { continue }
+		n = linalg.normalize(n)
+		center := (a + b + c) / 3
+		front := linalg.dot(n, cam_pos - center) > 0
+		if !front {
+			n = -n
+			front = true
+		}
+		view_dir = n
+		if front { break }
+	}
+	focus_camera_on_point(app, p, app.camera.scene_radius * 0.10, view_dir)
 }
 
 focus_triangle :: proc(app: ^App, tri: int) {
@@ -731,15 +759,15 @@ focus_triangle :: proc(app: ^App, tri: int) {
 	a, b, c, ok := triangle_positions(&app.playback_state, &r.mesh, tri, jitter)
 	if !ok { return }
 	center := (a + b + c) / 3
-	normal := linalg.normalize(linalg.cross(b - a, c - a))
-	cam_pos := camera_pos(app.camera)
-	if linalg.length(normal) < 0.0001 {
-		normal = linalg.normalize(cam_pos - center)
-	} else if linalg.dot(normal, cam_pos - center) < 0 {
-		// Prefer the side facing the camera to avoid flipping to the backface.
-		normal = -normal
+	n := linalg.cross(b - a, c - a)
+	if linalg.length(n) < 0.0001 {
+		n = camera_pos(app.camera) - center
 	}
-	focus_camera_on_point(app, center, app.camera.scene_radius * 0.16, normal)
+	if linalg.length(n) < 0.0001 {
+		n = {0, 1, 0}
+	}
+	// Winding/front normal: this is the side the mesh renders as front-facing.
+	focus_camera_on_point(app, center, app.camera.scene_radius * 0.16, linalg.normalize(n))
 }
 
 focus_step_triangle :: proc(app: ^App, step: int) {
