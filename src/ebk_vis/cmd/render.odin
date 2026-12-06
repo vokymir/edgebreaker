@@ -651,16 +651,25 @@ project_to_viewport_depth :: proc(rect: rl.Rectangle, cam: rl.Camera3D, p: ct.Ve
 }
 
 // Move/zoom camera to a point without changing playback state.
-focus_camera_on_point :: proc(app: ^App, point: ct.Vec3, radius_hint: f32 = 0) {
+focus_camera_on_point :: proc(app: ^App, point: ct.Vec3, radius_hint: f32 = 0, view_dir: ct.Vec3 = {}) {
 	c := &app.camera
 	radius := max(radius_hint, c.scene_radius * 0.18, 0.05)
+	has_view := linalg.length(view_dir) > 0.0001
+	old_pos := camera_pos(c^)
+	if has_view {
+		outward := linalg.normalize(view_dir)
+		// Orbit: camera_dir = target->eye = outward. Fly: camera_dir = view forward = -outward.
+		dir := outward if c.mode == .ORBIT else -outward
+		c.yaw = math.atan2(dir.x, dir.z)
+		c.pitch = clamp(math.asin(clamp(dir.y, -1, 1)), -1.2, 1.2)
+	}
 	c.target = point
 	if c.mode == .ORBIT {
 		c.dist = min(c.dist, fit_distance(radius, viewport_aspect(app)))
 		c.dist = max(c.dist, 0.02)
 	} else {
 		forward := camera_forward(c^)
-		c.pos = point - forward * max(linalg.length(c.pos - point) * 0.35, fit_distance(radius, viewport_aspect(app)))
+		c.pos = point - forward * max(linalg.length(old_pos - point) * 0.35, fit_distance(radius, viewport_aspect(app)))
 	}
 }
 
@@ -694,7 +703,16 @@ focus_corner :: proc(app: ^App, corner: int) {
 	if r == nil { return }
 	jitter := max(app.camera.scene_radius, 0.001) * 2 * DISPLAY_JITTER_FRACTION
 	if p, ok := corner_focus_point(&app.playback_state, &r.mesh, corner, jitter); ok {
-		focus_camera_on_point(app, p, app.camera.scene_radius * 0.12)
+		view_dir := ct.Vec3{}
+		if a, b, c, tok := triangle_positions(&app.playback_state, &r.mesh, corner / 3, jitter); tok {
+			n := linalg.normalize(linalg.cross(b - a, c - a))
+			cam_pos := camera_pos(app.camera)
+			if linalg.length(n) > 0.0001 {
+				if linalg.dot(n, cam_pos - (a+b+c)/3) < 0 { n = -n }
+				view_dir = n
+			}
+		}
+		focus_camera_on_point(app, p, app.camera.scene_radius * 0.12, view_dir)
 	}
 }
 
@@ -710,9 +728,18 @@ focus_triangle :: proc(app: ^App, tri: int) {
 	r := current_result(app)
 	if r == nil { return }
 	jitter := max(app.camera.scene_radius, 0.001) * 2 * DISPLAY_JITTER_FRACTION
-	if p, ok := triangle_center(&app.playback_state, &r.mesh, tri, jitter); ok {
-		focus_camera_on_point(app, p, app.camera.scene_radius * 0.16)
+	a, b, c, ok := triangle_positions(&app.playback_state, &r.mesh, tri, jitter)
+	if !ok { return }
+	center := (a + b + c) / 3
+	normal := linalg.normalize(linalg.cross(b - a, c - a))
+	cam_pos := camera_pos(app.camera)
+	if linalg.length(normal) < 0.0001 {
+		normal = linalg.normalize(cam_pos - center)
+	} else if linalg.dot(normal, cam_pos - center) < 0 {
+		// Prefer the side facing the camera to avoid flipping to the backface.
+		normal = -normal
 	}
+	focus_camera_on_point(app, center, app.camera.scene_radius * 0.16, normal)
 }
 
 focus_step_triangle :: proc(app: ^App, step: int) {

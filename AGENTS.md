@@ -89,7 +89,7 @@ Last updated: 2026-12-06. Branch: `master` (`/home/vokolovic/school/edgebreaker`
 
 ### Done recently (compressed)
 - Compression UI fixes/polish: layout, table formats/scroll, playback slider, marks/IDs/corner rendering, cheap occlusion (3D marks + low-res depth buffer for 2D labels), label corruption fix, menu/settings naming, symbols auto-scroll.
-- QoL: double-click table entries focuses viewport target (move/zoom only, no playback seek). Wired for STACK gate, VERTICES original vertex, TOPOLOGY arrival (step->triangle), COMPONENTS row value vertex, SYMBOLS best-effort symbol->triangle.
+- QoL: double-click table entries focuses viewport target (move/zoom + rotate to face target triangle when applicable; no playback seek). Wired for STACK gate, VERTICES original vertex, TOPOLOGY arrival (step->triangle), COMPONENTS row value vertex, SYMBOLS best-effort symbol->triangle.
 - Viewport IDs: added `Only near IDs` toggle (off=all IDs, on=labels near camera target only).
 - Readability: added `src/ebk_vis/cmd/doc.odin` (package/frame/layout/render map) and clarified compression layout naming in `panels.odin`.
 
