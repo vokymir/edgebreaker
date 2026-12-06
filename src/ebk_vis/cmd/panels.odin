@@ -292,9 +292,8 @@ draw_panel_colored :: proc(app: ^App, p: ^Panel, min_w, min_h: f32, interactive:
 	clamp_panel(app, p)
 
 	mouse := rl.GetMousePosition()
-	close_rect := rl.Rectangle{p.rect.x + p.rect.width - 33, p.rect.y + 5, 28, 24}
-	min_rect := rl.Rectangle{p.rect.x + p.rect.width - 65, p.rect.y + 5, 28, 24}
-	title_rect := rl.Rectangle{p.rect.x + 6, p.rect.y + 5, max(p.rect.width - 74, 1), TITLE_H - 10}
+	min_rect := rl.Rectangle{p.rect.x + p.rect.width - 33, p.rect.y + 5, 28, 24}
+	title_rect := rl.Rectangle{p.rect.x + 6, p.rect.y + 5, max(p.rect.width - 42, 1), TITLE_H - 10}
 	grip_rect := panel_grip_rect(p)
 
 	if interactive {

@@ -76,7 +76,6 @@ App :: struct {
 	step_slider_dragging: bool,
 	playback_state:      vis.Playback,
 	camera:              Camera,
-	camera_mode_open:    bool,
 	op_colors:           bool,
 
 	show_triangle_ids: bool,

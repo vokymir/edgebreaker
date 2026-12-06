@@ -260,19 +260,22 @@ Viewport_Overlays :: struct {
 }
 
 viewport_overlay_rects :: proc(rect: rl.Rectangle) -> Viewport_Overlays {
-	gap := f32(4)
-	w := min(f32(72), max((rect.width - 20) / 7 - gap, 44))
-	y1 := rect.y + 34
-	y2 := rect.y + 62
-	x := rect.x + 10
+	// GuiCheckBox bounds are the box itself; label is drawn by raygui to the right.
+	box :: f32(18)
+	col1 := rect.x + 10
+	col2 := rect.x + 110
+	col3 := rect.x + 176
+	y1 := rect.y + 36
+	y2 := rect.y + 60
+	y3 := rect.y + 84
 	return {
-		tri       = {x, y1, w, 24},
-		tri_orig  = {x + (w + gap), y1, w, 24},
-		tri_new   = {x + 2 * (w + gap), y1, w, 24},
-		vert      = {x, y2, w, 24},
-		vert_orig = {x + (w + gap), y2, w, 24},
-		vert_new  = {x + 2 * (w + gap), y2, w, 24},
-		marks     = {x + 3 * (w + gap), y2, w, 24},
+		tri       = {col1, y1, box, box},
+		tri_orig  = {col2, y1, box, box},
+		tri_new   = {col3, y1, box, box},
+		vert      = {col1, y2, box, box},
+		vert_orig = {col2, y2, box, box},
+		vert_new  = {col3, y2, box, box},
+		marks     = {col1, y3, box, box},
 	}
 }
 
@@ -351,26 +354,33 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 					face = color
 				}
 			}
-			a2, b2, c2 := shrink_triangle(a, b, c, 0.965)
-			rl.DrawTriangle3D(a2, b2, c2, face)
+			rl.DrawTriangle3D(a, b, c, face)
+			rl.DrawTriangle3D(c, b, a, face)
 			draw_triangle_edges(pb, &r.mesh, ti, jitter, ghost ? 110 : 255)
 		}
 	}
 
 	draw_current_edge(pb, &r.mesh, pb.current_corner, view_dist, jitter)
 
-	dot_radius := max(view_dist * 0.009, 0.012)
+	dot_radius := max(app.camera.scene_radius * 0.012, 0.008)
 	if pb.current_vertex >= 0 && pb.current_vertex < len(r.mesh.pos) {
-		rl.DrawSphere(display_position(pb, &r.mesh, pb.current_vertex, jitter), dot_radius * 1.2, VERTEX_COLOR)
+		pos := display_position(pb, &r.mesh, pb.current_vertex, jitter)
+		cam_pos := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
+		d := cam_pos - pos
+		l := linalg.length(d)
+		if l > 0.0001 {
+			pos = pos + d / l * dot_radius * 0.2
+		}
+		rl.DrawSphere(pos, dot_radius, VERTEX_COLOR)
 	}
 	// Draw current corner last in 3D with depth test disabled so it never
 	// z-fights or hides behind triangles.
 	rl.EndMode3D()
 	rl.BeginMode3D(cam)
 	rlgl.SetMatrixProjection(rl.MatrixPerspective(FOVY * math.RAD_PER_DEG, aspect, near, far))
-	cam_pos := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
+	corner_cam_pos := ct.Vec3{cam.position.x, cam.position.y, cam.position.z}
 	rlgl.DisableDepthTest()
-	draw_corner_marker(pb, &r.mesh, pb.current_corner, jitter, cam_pos)
+	draw_corner_marker(pb, &r.mesh, pb.current_corner, jitter, corner_cam_pos)
 	rlgl.EnableDepthTest()
 	rl.EndMode3D()
 	rlgl.Viewport(0, 0, i32(rl.GetScreenWidth()), i32(rl.GetScreenHeight()))
@@ -407,37 +417,13 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 
 	draw_wrap_direction_cue(app, rect)
 
-	camera_y := rect.y + 34
-	gui_label({rect.x + 10, camera_y + 30, 60, 24}, "Camera")
-	cam_mode: c.int = 0 if app.camera.mode == .ORBIT else 1
-	if rl.GuiDropdownBox(
-		{rect.x + 76, camera_y + 30, 80, 24},
-		"Orbit;Fly",
-		&cam_mode,
-		app.camera_mode_open,
-	) {
-		app.camera_mode_open = !app.camera_mode_open
-		if !app.camera_mode_open {
-			switch cam_mode {
-			case 1:
-				app.camera.mode = .FLY
-			case:
-				app.camera.mode = .ORBIT
-			}
-		}
-	}
-	if !app.camera_mode_open && rl.GuiButton({rect.x + 162, camera_y + 30, 46, 24}, "Fit") {
-		frame_camera(&app.camera, &r.mesh)
-	}
-	if !app.camera_mode_open {
-		rl.GuiCheckBox(overlays.tri, "Tri IDs", &app.show_triangle_ids)
-		rl.GuiCheckBox(overlays.tri_orig, "orig", &app.show_triangle_orig)
-		rl.GuiCheckBox(overlays.tri_new, "new", &app.show_triangle_new)
-		rl.GuiCheckBox(overlays.vert, "Vert IDs", &app.show_vertex_ids)
-		rl.GuiCheckBox(overlays.vert_orig, "orig", &app.show_vertex_orig)
-		rl.GuiCheckBox(overlays.vert_new, "new", &app.show_vertex_new)
-		rl.GuiCheckBox(overlays.marks, "Marks", &app.show_vertex_marks)
-	}
+	rl.GuiCheckBox(overlays.tri, "Tri IDs", &app.show_triangle_ids)
+	rl.GuiCheckBox(overlays.tri_orig, "orig", &app.show_triangle_orig)
+	rl.GuiCheckBox(overlays.tri_new, "new", &app.show_triangle_new)
+	rl.GuiCheckBox(overlays.vert, "Vert IDs", &app.show_vertex_ids)
+	rl.GuiCheckBox(overlays.vert_orig, "orig", &app.show_vertex_orig)
+	rl.GuiCheckBox(overlays.vert_new, "new", &app.show_vertex_new)
+	rl.GuiCheckBox(overlays.marks, "Marks", &app.show_vertex_marks)
 	draw_viewport_legend(app, rect)
 
 	hint := "orbit: drag | pan: right-drag | zoom: wheel | arrows: orbit | R: reset" if app.camera.mode == .ORBIT && !app.event_focus else
@@ -757,11 +743,11 @@ draw_vertex_marks_3d :: proc(app: ^App, cam: rl.Camera3D, mesh: ^ct.Corner_Table
 			mark = pb.marks[v]
 		}
 		if mark == 0 {
-			rl.DrawSphere(p, size * 0.35, VERTEX_COLOR)
+			rl.DrawSphere(p, size * 0.55, VERTEX_COLOR)
 		} else if mark == 2 {
-			draw_billboard_ring(p, cam, size * 0.45, VERTEX_COLOR)
+			draw_billboard_ring(p, cam, size * 0.75, VERTEX_COLOR)
 		} else {
-			draw_billboard_x(p, cam, size * 0.55, VERTEX_COLOR)
+			draw_billboard_x(p, cam, size * 0.85, VERTEX_COLOR)
 		}
 	}
 }
