@@ -217,6 +217,7 @@ begin_closed_component :: proc(wz: ^Wrap_a_Zip_State, tip: ct.Corner) -> ct.Vert
 	wz.t.c2v[gate_start(tip)] = first
 	wz.t.c2v[gate_end(tip)] = first + 1
 	wz.t.op[tip] = FREE_LEFT
+	emit_free(wz.common.listener, tip, .LEFT)
 
 	return first
 }
@@ -234,6 +235,7 @@ decode_component_triangles :: proc(wz: ^Wrap_a_Zip_State, start: ct.Corner) {
 
 		symbol := read_symbol(wz)
 		edge := apply_symbol(wz, tip, symbol)
+		emit_state(wz.common.listener, int(wz.last_tri), int(wz.last_vertex))
 		if edge == ct.INVALID_CORNER {return} 	// finished component
 
 		assert(!exist(wz.t.op[edge]), "enc/dec mismatch: next gate is already linked")
@@ -292,19 +294,19 @@ apply_symbol :: proc(
 
 // new vertex, left is open, return right
 apply_C :: proc(wz: ^Wrap_a_Zip_State, tip: ct.Corner) -> ct.Corner {
-	set_free(wz.t, left_edge(tip), FREE_LEFT)
+	set_free(wz.t, left_edge(tip), FREE_LEFT, wz.common.listener)
 	wz.t.c2v[tip] = reserve_vertex_id(wz)
 	return right_edge(tip)
 }
 // left triangle already exists, close it (zip), continue right
 apply_L :: proc(wz: ^Wrap_a_Zip_State, tip: ct.Corner) -> ct.Corner {
-	set_free(wz.t, left_edge(tip), FREE_RIGHT)
+	set_free(wz.t, left_edge(tip), FREE_RIGHT, wz.common.listener)
 	zip_if_free_right(wz, left_edge(tip))
 	return right_edge(tip)
 }
 // right triangle already exists, continue left
 apply_R :: proc(wz: ^Wrap_a_Zip_State, tip: ct.Corner) -> ct.Corner {
-	set_free(wz.t, right_edge(tip), FREE_RIGHT)
+	set_free(wz.t, right_edge(tip), FREE_RIGHT, wz.common.listener)
 	return left_edge(tip)
 }
 // split: push left, return right
@@ -318,8 +320,8 @@ apply_S :: proc(wz: ^Wrap_a_Zip_State, tip: ct.Corner) -> ct.Corner {
 apply_E :: proc(wz: ^Wrap_a_Zip_State, tip: ct.Corner) -> ct.Corner {
 	l := left_edge(tip)
 	r := right_edge(tip)
-	set_free(wz.t, r, FREE_RIGHT)
-	set_free(wz.t, l, FREE_RIGHT)
+	set_free(wz.t, r, FREE_RIGHT, wz.common.listener)
+	set_free(wz.t, l, FREE_RIGHT, wz.common.listener)
 	zip_if_free_right(wz, l) // might be no-op if was previously glued
 	zip_if_free_right(wz, r) // might be no-op if l was zipped
 	return pop_unlinked_gate(wz)
@@ -328,8 +330,11 @@ apply_E :: proc(wz: ^Wrap_a_Zip_State, tip: ct.Corner) -> ct.Corner {
 /*
 Mark edge as free ONLY if it isn't already linked.
 */
-set_free :: proc(t: ^ct.Corner_Table, edge, mark: ct.Corner) {
-	if !exist(t.op[edge]) {t.op[edge] = mark}
+set_free :: proc(t: ^ct.Corner_Table, edge, mark: ct.Corner, listener := Listener{}) {
+	if !exist(t.op[edge]) {
+		t.op[edge] = mark
+		emit_free(listener, edge, mark == FREE_RIGHT ? .RIGHT : .LEFT)
+	}
 }
 
 /****************************** HOLES & HANDLES *******************************/
@@ -355,6 +360,9 @@ reserve_hole_vertices :: proc(wz: ^Wrap_a_Zip_State, tip: ct.Corner) {
 	first := reserve_vertex_ids(wz, n)
 	wz.t.c2v[tip] = first
 	append(&wz.pending_holes, Pending_Hole{tip = tip, first = first, len = n})
+	emit_set_table(wz.common.listener, TABLE_PENDING_HOLES, int(tip), n)
+	emit_set_table(wz.common.listener, TABLE_HOLES, int(tip), -1)
+	delete_key(&wz.holes, tip)
 	emit_hole(wz.common.listener, tip, n)
 }
 
@@ -368,6 +376,8 @@ glue_side :: proc(wz: ^Wrap_a_Zip_State, corner: ct.Corner) {
 	if !is_arrival {return}
 
 	glue_corners(wz.t, s_left, corner, wz.common.listener, .CONNECTIVITY)
+	emit_set_table(wz.common.listener, TABLE_GLUES, int(corner), -1)
+	delete_key(&wz.glues, corner)
 
 	unify_vertices(t, next(corner), prev(s_left), wz.common.listener)
 	unify_vertices(t, prev(corner), next(s_left), wz.common.listener)
@@ -400,6 +410,7 @@ finish_component :: proc(
 ) {
 	for h in wz.pending_holes {
 		set_border(wz.t, h.tip, h.first, h.len)
+		emit_set_table(wz.common.listener, TABLE_PENDING_HOLES, int(h.tip), 0)
 	}
 	clear(&wz.pending_holes)
 
@@ -531,6 +542,7 @@ new_triangle :: proc(wz: ^Wrap_a_Zip_State) -> ct.Corner {
 	tip := peek_next_tip(wz^)
 	wz.last_tri += 1
 	emit_tri(wz.common.listener, int(wz.last_tri), int(tip))
+	emit_state(wz.common.listener, int(wz.last_tri), int(wz.last_vertex))
 	return tip
 }
 

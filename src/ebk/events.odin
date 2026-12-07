@@ -203,6 +203,24 @@ emit_hole :: #force_inline proc(l: Listener, corner: ct.Corner, length: int) {
 	}
 }
 
+emit_free :: #force_inline proc(l: Listener, corner: ct.Corner, side: Side) {
+	when TRACE {
+		emit_event(l, {kind = .FREE, a = int(corner), text = side_name(side)})
+	}
+}
+
+emit_state :: #force_inline proc(l: Listener, last_tri, last_vertex: int) {
+	when TRACE {
+		emit_event(l, {kind = .STATE, a = last_tri, b = last_vertex})
+	}
+}
+
+emit_correction :: #force_inline proc(l: Listener, vertex: int, pos: Vector3) {
+	when TRACE {
+		emit_event(l, {kind = .CORRECTION, a = vertex, pos = pos})
+	}
+}
+
 emit_topology_event :: #force_inline proc(
 	l: Listener,
 	s_step, arrival_step: int,

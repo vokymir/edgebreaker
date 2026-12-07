@@ -22,6 +22,14 @@ Screen :: enum {
 	VIS,
 }
 
+// Element pinned by the right-click info window / reported by the bottom hover
+// strip. NONE means the pointer is not over a mesh element.
+Info_Kind :: enum {
+	NONE,
+	TRIANGLE,
+	VERTEX,
+}
+
 Panel :: struct {
 	title:     string,
 	rect:      rl.Rectangle,
@@ -87,10 +95,28 @@ App :: struct {
 	show_vertex_new:    bool,
 	show_vertex_marks: bool,
 	show_only_near_ids: bool,
+	show_vertex_positions: bool,
 	// Scratch bitmap: a vertex gets an ID label when at least one incident
 	// triangle is currently visible.
 	vertex_visible:    [dynamic]bool,
 	depth:             Depth_Buffer,
+
+	// Hovered element under the pointer (updated once per frame) and the element
+	// pinned by the right-click info window.
+	hover_kind:     Info_Kind,
+	hover_tri:      int,
+	hover_vertex:   int,
+	info_panel:     Panel,
+	info_kind:      Info_Kind,
+	info_tri:       int,
+	info_vertex:    int,
+	info_step:      int,
+	info_symbol:    u8,
+	info_press:     bool,
+	info_press_pos: rl.Vector2,
+	info_press_kind: Info_Kind,
+	info_press_tri: int,
+	info_press_vertex: int,
 
 	// Double-click detection for table rows (move camera only, no playback seek).
 	last_click_time: f64,
@@ -159,6 +185,13 @@ init_app :: proc(app: ^App) {
 	app.show_triangle_new = true
 	app.show_vertex_orig = true
 	app.show_vertex_new = true
+	app.hover_tri = -1
+	app.hover_vertex = -1
+	app.info_tri = -1
+	app.info_vertex = -1
+	app.info_step = -1
+	app.info_press_tri = -1
+	app.info_press_vertex = -1
 
 	cache, cache_err := os.user_cache_dir(context.allocator)
 	out_path := "ebk-vis-out"

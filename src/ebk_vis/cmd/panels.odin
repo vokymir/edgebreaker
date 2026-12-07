@@ -105,9 +105,79 @@ clamp_all_panels :: proc(app: ^App) {
 	clamp_panel(app, &app.viewport)
 	clamp_panel(app, &app.playback)
 	clamp_panel(app, &app.events)
+	if app.info_panel.open {
+		clamp_panel(app, &app.info_panel)
+	}
 	for &window in app.alg_windows {
 		clamp_panel(app, &window.panel)
 	}
+}
+
+is_wrap_zip :: proc(app: ^App) -> bool {
+	if app == nil {
+		return false
+	}
+	pb := &app.playback_state
+	return pb.mode == .DECOMPRESS && pb.decoder == .WRAP_AND_ZIP
+}
+
+/*
+Wrap & zip layout. Received tables stay together at the top, temporary tables
+below, so the colour split also reads as a spatial split. Topology is kept in
+the received block but is minimized by default (its data lives in the temp
+holes/glues tables).
+*/
+wrap_zip_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
+	gap := f32(10)
+	left := app.playback.rect.x
+	right := f32(app.win_width) - 16
+	top := app.playback.rect.y + app.playback.rect.height + gap
+	viewport_bottom := app.viewport.rect.y + app.viewport.rect.height
+	bottom := viewport_bottom
+	if bottom <= top + 220 {
+		bottom = f32(app.win_height) - 16
+	}
+	avail := max(bottom - top, 220)
+	inner_w := max(right - left, 220)
+	half := (inner_w - gap) / 2
+
+	// Received block: symbols row, vertices/components row, topology title.
+	recv_h := clamp(avail * 0.52, 220, avail - 200)
+	sym_h := clamp(recv_h * 0.28, 80, 130)
+	topo_h := f32(TITLE_H)
+	recv_row2_y := top + sym_h + gap
+	recv_row2_h := max(recv_h - sym_h - gap - topo_h - gap, 70)
+	topo_y := recv_row2_y + recv_row2_h + gap
+
+	// Temporary block: stack row, holes/glues pair, pending holes row.
+	temp_top := top + recv_h + gap
+	temp_h := max(bottom - temp_top, 160)
+	stack_h := clamp(temp_h * 0.34, 90, 180)
+	pair_y := temp_top + stack_h + gap
+	pair_space := max(temp_h - stack_h - gap, 100)
+	pending_h := clamp(pair_space * 0.4, 60, 120)
+	pair_h := max(pair_space - pending_h - gap, 50)
+	pending_y := pair_y + pair_h + gap
+
+	switch name {
+	case ebk.TABLE_SYMBOLS:
+		return {left, top, inner_w, sym_h}
+	case ebk.TABLE_VERTICES:
+		return {left, recv_row2_y, half, recv_row2_h}
+	case ebk.TABLE_COMPONENTS:
+		return {left + half + gap, recv_row2_y, half, recv_row2_h}
+	case ebk.TABLE_TOPOLOGY:
+		return {left, topo_y, inner_w, topo_h}
+	case ebk.TABLE_STACK:
+		return {left, temp_top, inner_w, stack_h}
+	case ebk.TABLE_HOLES:
+		return {left, pair_y, half, pair_h}
+	case ebk.TABLE_GLUES:
+		return {left + half + gap, pair_y, half, pair_h}
+	case ebk.TABLE_PENDING_HOLES:
+		return {left, pending_y, inner_w, pending_h}
+	}
+	return {left, top, inner_w, sym_h}
 }
 
 /*
@@ -116,6 +186,9 @@ bottom): Playback, then STACK+VERTICES, then SYMBOLS, then TOPOLOGY+COMPONENTS.
 Gaps are uniform and the bottom row aligns with the viewport bottom.
 */
 default_alg_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
+	if is_wrap_zip(app) {
+		return wrap_zip_window_rect(app, name)
+	}
 	gap := f32(10)
 	left := app.playback.rect.x
 	right := f32(app.win_width) - 16
@@ -189,11 +262,27 @@ ensure_alg_window :: proc(app: ^App, name: string) -> ^Alg_Window {
 	rect := default_alg_window_rect(app, name)
 	init_panel(&window.panel, owned, rect.x, rect.y, rect.width, rect.height)
 	window.panel.open = true
+	if is_wrap_zip(app) && name == ebk.TABLE_TOPOLOGY {
+		// Topology is received data, but its content is duplicated by the
+		// temporary holes/glues tables; start it minimized.
+		window.panel.minimized = true
+		window.panel.rect.height = TITLE_H
+	}
 	focus_panel(app, &window.panel)
 	return window
 }
 
-window_kind_label :: proc(name: string) -> string {
+window_kind_label :: proc(app: ^App, name: string) -> string {
+	if is_wrap_zip(app) {
+		switch name {
+		case ebk.TABLE_SYMBOLS, ebk.TABLE_TOPOLOGY, ebk.TABLE_VERTICES, ebk.TABLE_COMPONENTS:
+			return "received"
+		case ebk.TABLE_STACK, ebk.TABLE_HOLES, ebk.TABLE_GLUES, ebk.TABLE_PENDING_HOLES:
+			return "temporary"
+		}
+		return "table"
+	}
+	// Compression keeps its original saved/temporary wording.
 	switch name {
 	case ebk.TABLE_SYMBOLS, ebk.TABLE_TOPOLOGY, ebk.TABLE_VERTICES, ebk.TABLE_COMPONENTS:
 		return "saved"
@@ -207,7 +296,7 @@ window_bg :: proc(name: string) -> rl.Color {
 	switch name {
 	case ebk.TABLE_SYMBOLS, ebk.TABLE_TOPOLOGY, ebk.TABLE_VERTICES, ebk.TABLE_COMPONENTS:
 		return WINDOW_SAVED_BG
-	case ebk.TABLE_STACK:
+	case ebk.TABLE_STACK, ebk.TABLE_HOLES, ebk.TABLE_GLUES, ebk.TABLE_PENDING_HOLES, ebk.TABLE_HANDLE_S:
 		return WINDOW_TEMP_BG
 	}
 	return PANEL_BG
@@ -217,7 +306,7 @@ window_title_bg :: proc(name: string) -> rl.Color {
 	switch name {
 	case ebk.TABLE_SYMBOLS, ebk.TABLE_TOPOLOGY, ebk.TABLE_VERTICES, ebk.TABLE_COMPONENTS:
 		return WINDOW_SAVED_TITLE
-	case ebk.TABLE_STACK:
+	case ebk.TABLE_STACK, ebk.TABLE_HOLES, ebk.TABLE_GLUES, ebk.TABLE_PENDING_HOLES, ebk.TABLE_HANDLE_S:
 		return WINDOW_TEMP_TITLE
 	}
 	return TITLE_BG
@@ -359,6 +448,10 @@ collect_panels :: proc(app: ^App, panels: []^Panel) -> int {
 		panels[count] = &app.events
 		count += 1
 	}
+	if app.info_panel.open && count < len(panels) {
+		panels[count] = &app.info_panel
+		count += 1
+	}
 	pb := &app.playback_state
 	for &window in app.alg_windows {
 		if count >= len(panels) {
@@ -385,6 +478,8 @@ draw_one_panel :: proc(app: ^App, p: ^Panel, interactive: bool) {
 		min_w, min_h = 280, 164
 	} else if p == &app.events {
 		min_w, min_h = 280, 180
+	} else if p == &app.info_panel {
+		min_w, min_h = 220, 130
 	}
 
 	bg := PANEL_BG
@@ -394,7 +489,7 @@ draw_one_panel :: proc(app: ^App, p: ^Panel, interactive: bool) {
 		if &window.panel == p {
 			bg = window_bg(window.name)
 			title_bg = window_title_bg(window.name)
-			kind = window_kind_label(window.name)
+			kind = window_kind_label(app, window.name)
 			break
 		}
 	}
@@ -410,6 +505,8 @@ draw_one_panel :: proc(app: ^App, p: ^Panel, interactive: bool) {
 			draw_playback_content(app, panel_content(p), interactive)
 		} else if p == &app.events {
 			draw_events_content(app, panel_content(p), interactive)
+		} else if p == &app.info_panel {
+			draw_info_content(app, panel_content(p))
 		} else {
 			for &window in app.alg_windows {
 				if &window.panel == p {
@@ -746,6 +843,12 @@ draw_alg_window_content :: proc(
 		draw_vertices_window(app, window, rect, interactive)
 	case ebk.TABLE_TOPOLOGY:
 		draw_topology_window(app, window, rect, interactive)
+	case ebk.TABLE_HOLES:
+		draw_holes_window(app, window, table, rect, interactive)
+	case ebk.TABLE_GLUES:
+		draw_glues_window(app, window, table, rect, interactive)
+	case ebk.TABLE_PENDING_HOLES:
+		draw_pending_holes_window(app, window, table, rect, interactive)
 	case:
 		draw_table_rows(app, window, table, rect, interactive)
 	}
@@ -753,6 +856,10 @@ draw_alg_window_content :: proc(
 
 draw_vertices_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, interactive: bool = true) {
 	pb := &app.playback_state
+	if pb.mode == .DECOMPRESS {
+		draw_decoder_vertices(app, window, rect, interactive)
+		return
+	}
 	count := len(pb.vertex_rows)
 	row_h := f32(LIST_ROW_H)
 	header_h := f32(24)
@@ -796,6 +903,190 @@ draw_vertices_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle,
 	}
 	rl.EndScissorMode()
 	draw_vscrollbar(layout, count)
+}
+
+draw_decoder_vertices :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, interactive: bool = true) {
+	pb := &app.playback_state
+	row_h := f32(LIST_ROW_H)
+	count := 0
+	for done in pb.correction_set {
+		if done {
+			count += 1
+		}
+	}
+
+	y := rect.y
+	buf: [128]u8
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "VERTICES   %d decoded", count))
+	y += 24
+	if count == 0 {
+		gui_label({rect.x, y, rect.width, 20}, "(no vertices decoded yet)")
+		return
+	}
+
+	header := rl.Rectangle{rect.x, y, rect.width, 22}
+	rl.DrawRectangleRec(header, rl.Color{228, 234, 242, 255})
+	rl.DrawTextEx(ui_font(app), "vertex\tcorrection", {header.x + 6, header.y + 2}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	y += 24
+
+	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, row_h)}
+	layout := list_layout(list_rect, count, row_h, &window.scroll, &window.scrolling, interactive)
+	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
+	font := ui_font(app)
+	row_text: [192]u8
+	for row in 0 ..< layout.visible {
+		k := layout.scroll + row
+		if k >= count {
+			break
+		}
+		vertex := nth_true_index(pb.correction_set[:], k)
+		if vertex < 0 {
+			break
+		}
+		row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * row_h, layout.rect.width, row_h}
+		if vertex == pb.current_vertex {
+			rl.DrawRectangleRec(row_rect, rl.Color{255, 235, 170, 255})
+		} else if row % 2 == 1 {
+			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
+		}
+		if layout.clicked == layout.scroll + row && double_clicked(app, panel_row_key(&window.panel, vertex)) {
+			focus_vertex(app, vertex)
+		}
+		correction := pb.corrections[vertex]
+		text := fmt.bprintf(row_text[:], "%d\t(%.3f %.3f %.3f)", vertex, correction[0], correction[1], correction[2])
+		row_text[len(text)] = 0
+		rl.DrawTextEx(font, cstring(&row_text[0]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	}
+	rl.EndScissorMode()
+	draw_vscrollbar(layout, count)
+}
+
+// Index of the k-th true entry (0-based), or -1.
+nth_true_index :: proc(flags: []bool, k: int) -> int {
+	if k < 0 {
+		return -1
+	}
+	seen := 0
+	for flag, i in flags {
+		if !flag {
+			continue
+		}
+		if seen == k {
+			return i
+		}
+		seen += 1
+	}
+	return -1
+}
+
+// Index of the k-th integer that satisfies either `> 0` or `>= 0`.
+nth_active_index :: proc(values: []int, k: int, drop_negative: bool) -> int {
+	if k < 0 {
+		return -1
+	}
+	seen := 0
+	for value, i in values {
+		active := value >= 0 if !drop_negative else value > 0
+		if !active {
+			continue
+		}
+		if seen == k {
+			return i
+		}
+		seen += 1
+	}
+	return -1
+}
+
+active_value_count :: proc(values: []int, drop_negative: bool) -> int {
+	count := 0
+	for value in values {
+		if (value >= 0 if !drop_negative else value > 0) {
+			count += 1
+		}
+	}
+	return count
+}
+
+/*
+Sparse corner-keyed tables (holes, glues, pending holes). Entries disappear when
+they become negative (glues) or zero (holes/pending holes), which is exactly the
+decoder's own "consumed" state.
+*/
+draw_sparse_table :: proc(
+	app: ^App,
+	window: ^Alg_Window,
+	table: ^vis.Alg_Table,
+	rect: rl.Rectangle,
+	interactive: bool,
+	title: string,
+	header: string,
+	drop_negative: bool,
+	pair: bool,
+) {
+	row_h := f32(LIST_ROW_H)
+	count := active_value_count(table.values[:], drop_negative)
+	y := rect.y
+	title_buf: [128]u8
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(title_buf[:], "%s   %d", title, count))
+	y += 24
+	if count == 0 {
+		gui_label({rect.x, y, rect.width, 20}, "(empty)")
+		return
+	}
+
+	header_rect := rl.Rectangle{rect.x, y, rect.width, 22}
+	rl.DrawRectangleRec(header_rect, rl.Color{228, 234, 242, 255})
+	header_buf: [64]u8
+	rl.DrawTextEx(ui_font(app), cstr(header, header_buf[:]), {header_rect.x + 6, header_rect.y + 2}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	y += 24
+
+	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, row_h)}
+	layout := list_layout(list_rect, count, row_h, &window.scroll, &window.scrolling, interactive)
+	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
+	font := ui_font(app)
+	row_text: [128]u8
+	for row in 0 ..< layout.visible {
+		k := layout.scroll + row
+		if k >= count {
+			break
+		}
+		corner := nth_active_index(table.values[:], k, drop_negative)
+		if corner < 0 {
+			break
+		}
+		row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * row_h, layout.rect.width, row_h}
+		if row % 2 == 1 {
+			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
+		}
+		if layout.clicked == layout.scroll + row &&
+		   double_clicked(app, panel_row_key(&window.panel, corner)) {
+			focus_corner(app, corner)
+		}
+		value := table.values[corner]
+		if pair {
+			text := fmt.bprintf(row_text[:], "%d <> %d", corner, value)
+			row_text[len(text)] = 0
+		} else {
+			text := fmt.bprintf(row_text[:], "%d\t%d", corner, value)
+			row_text[len(text)] = 0
+		}
+		rl.DrawTextEx(font, cstring(&row_text[0]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	}
+	rl.EndScissorMode()
+	draw_vscrollbar(layout, count)
+}
+
+draw_holes_window :: proc(app: ^App, window: ^Alg_Window, table: ^vis.Alg_Table, rect: rl.Rectangle, interactive: bool = true) {
+	draw_sparse_table(app, window, table, rect, interactive, "HOLES (not consumed)", "tip corner\thole len", true, false)
+}
+
+draw_glues_window :: proc(app: ^App, window: ^Alg_Window, table: ^vis.Alg_Table, rect: rl.Rectangle, interactive: bool = true) {
+	draw_sparse_table(app, window, table, rect, interactive, "GLUES", "corner <> corner", false, true)
+}
+
+draw_pending_holes_window :: proc(app: ^App, window: ^Alg_Window, table: ^vis.Alg_Table, rect: rl.Rectangle, interactive: bool = true) {
+	draw_sparse_table(app, window, table, rect, interactive, "PENDING HOLES", "tip corner\thole len", true, false)
 }
 
 draw_topology_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, interactive: bool = true) {
@@ -846,9 +1137,23 @@ draw_symbol_history :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, 
 	decoding := pb.mode == .DECOMPRESS
 	symbols: []u8
 	symbol_count := 0
+	highlight := -1
+	display: [dynamic]u8
 	if decoding {
-		symbols = vis.remaining_symbols(pb)
-		symbol_count = len(symbols)
+		remaining := vis.remaining_symbols(pb)
+		if pb.decoder == .WRAP_AND_ZIP && pb.current_step >= 0 && pb.current_symbol != 0 && !pb.finished {
+			// The symbol being processed is already consumed from `remaining`;
+			// keep it visible at the front as the highlighted current one.
+			display = make([dynamic]u8, 0, len(remaining) + 1, context.temp_allocator)
+			append(&display, pb.current_symbol)
+			append(&display, ..remaining)
+			symbols = display[:]
+			symbol_count = len(symbols)
+			highlight = 0
+		} else {
+			symbols = remaining
+			symbol_count = len(symbols)
+		}
 	} else {
 		symbols = pb.symbol_text[:]
 		symbol_count = len(symbols)
@@ -885,7 +1190,7 @@ draw_symbol_history :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, 
 	max_scroll := max(total_lines - visible_lines, 0)
 	// Auto-follow when new symbols arrive (or when content shrinks after seek).
 	if symbol_count != window.last_symbol_len {
-		window.scroll = c.int(max_scroll)
+		window.scroll = 0 if decoding else c.int(max_scroll)
 		window.last_symbol_len = symbol_count
 	} else if window.scroll > c.int(max_scroll) {
 		window.scroll = c.int(max_scroll)
@@ -922,8 +1227,8 @@ draw_symbol_history :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, 
 		line_y := layout.rect.y + f32(row) * line_h
 		for i in start ..< end {
 			// Compression grows a history and highlights the newest symbol.
-			// Decoding removes symbols, so there is nothing to highlight.
-			active := !decoding && i == symbol_count - 1
+			// Decoding keeps the symbol being processed highlighted at the front.
+			active := i == highlight if decoding else i == symbol_count - 1
 			x := layout.rect.x + f32(i - start) * char_w
 			if active {
 				rl.DrawRectangleRec({x - 1, line_y - 2, char_w + 2, line_h}, HISTORY_ACTIVE_BG)

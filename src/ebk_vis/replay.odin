@@ -96,6 +96,19 @@ Playback :: struct {
 	vertex_done: [dynamic]bool,
 	vid: [dynamic]int,
 
+	// Wrap & zip replay state. `free` mirrors the FREE_LEFT/FREE_RIGHT markers
+	// stored in the decoder's corner table `op`; `attached` turns false when a
+	// TRI event creates a triangle and true again on ZIP (or component end).
+	free: [dynamic]u8,
+	attached: [dynamic]bool,
+	corrections: [dynamic][3]f32,
+	correction_set: [dynamic]bool,
+	last_tri: int,
+	last_vertex: int,
+	last_kind: ebk.Trace_Kind,
+	zip_corner_a: int,
+	zip_corner_b: int,
+
 	// Compression vertices window: emission order -> (original vertex, encoded value).
 	vertex_rows: [dynamic][4]f32,
 	vertex_row_orig: [dynamic]int,
@@ -126,6 +139,10 @@ init_playback :: proc(pb: ^Playback) {
 	pb.current_triangle = -1
 	pb.current_component = -1
 	pb.geometry_fixed_vertex = -1
+	pb.last_tri = -1
+	pb.last_vertex = -1
+	pb.zip_corner_a = -1
+	pb.zip_corner_b = -1
 	set_playback_status(pb, "ready")
 }
 
@@ -144,6 +161,10 @@ destroy_playback :: proc(pb: ^Playback) {
 	delete(pb.marks)
 	delete(pb.vertex_done)
 	delete(pb.vid)
+	delete(pb.free)
+	delete(pb.attached)
+	delete(pb.corrections)
+	delete(pb.correction_set)
 	delete(pb.vertex_rows)
 	delete(pb.vertex_row_orig)
 	delete(pb.vertex_emit_of_orig)
@@ -185,6 +206,8 @@ prepare_playback :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 	resize_filled(&pb.vid, n_vertices, -1)
 	resize_filled(&pb.tri_component, n_triangles, -1)
 	resize_filled(&pb.vertex_emit_of_orig, n_vertices, -1)
+	resize_filled(&pb.free, 3 * n_triangles, 0)
+	resize_filled(&pb.attached, n_triangles, false)
 
 	pb.mode = log.mode
 	pb.component_count = max(log.components, 0)
@@ -297,6 +320,7 @@ decoder_from_name :: proc(name: string) -> ebk.Decoder_Kind {
 }
 
 apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
+	pb.last_kind = ev.kind
 	switch ev.kind {
 	case .MODE:
 		pb.mode = ebk.trace_mode_from_string(ev.text)
@@ -308,8 +332,11 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 	case .PHASE:
 		pb.phase = ebk.trace_phase_from_string(ev.text)
 		if pb.phase == .GEOMETRY {
-			// A fresh geometry pass has not fixed a vertex yet.
+			// The connectivity markers are resolved before the geometry pass,
+			// and every triangle is in its final topological place by then.
 			pb.geometry_fixed_vertex = -1
+			clear_free_markers(pb)
+			attach_all_triangles(pb)
 		}
 
 	case .DEF_TABLE:
@@ -327,6 +354,9 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 			if pb.current_component >= 0 {
 				set_at(&pb.tri_component, tri, pb.current_component, -1)
 			}
+			// A freshly created triangle is drawn detached: only its gate edge
+			// is known, the tip waits for a ZIP.
+			set_at(&pb.attached, tri, false, false)
 			// SET TABLE TRI_STEP is 1-based; mirror it for traces that only emit
 			// the semantic event.
 			update_named_table(pb, ebk.TABLE_TRI_STEP, tri, ev.a + 1)
@@ -412,20 +442,55 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		pop_table(pb, ev.text)
 
 	case .GLUE:
-		set_at(&pb.glues, ev.a, ev.b, -1)
-		update_named_table(pb, ebk.TABLE_GLUES, ev.a, ev.b)
+		// A GLUE here is a connectivity gate attachment. The topology GLUES
+		// table has its own SET TABLE events, so this must not add rows to it.
+		clear_free_marker(pb, ev.a)
+		clear_free_marker(pb, ev.b)
 		pb.current_corner = ev.a
 
 	case .ZIP:
+		clear_free_marker(pb, ev.a)
+		clear_free_marker(pb, ev.b)
+		attach_triangle(pb, ev.a / 3)
+		attach_triangle(pb, ev.b / 3)
+		pb.zip_corner_a = ev.a
+		pb.zip_corner_b = ev.b
 		set_at(&pb.zips, ev.a, ev.c, -1)
 		pb.current_corner = ev.a
 
+	case .FREE:
+		if ev.a >= 0 {
+			marker: u8 = 1
+			if ev.text == "RIGHT" {
+				marker = 2
+			}
+			set_at(&pb.free, ev.a, marker, 0)
+		}
+
+	case .STATE:
+		pb.last_tri = ev.a
+		pb.last_vertex = ev.b
+
+	case .CORRECTION:
+		if ev.a >= 0 {
+			set_at(&pb.corrections, ev.a, ev.pos, [3]f32{0, 0, 0})
+			set_at(&pb.correction_set, ev.a, true, false)
+			update_named_table(pb, ebk.TABLE_VERTICES, ev.a, ev.a)
+		}
+
 	case .HOLE:
-		set_at(&pb.holes, ev.a, ev.b, 0)
-		update_named_table(pb, ebk.TABLE_HOLES, ev.a, ev.b)
+		// HOLE is also emitted when a pending hole is reserved and for the outer
+		// boundary. The visible HOLES table is driven by its SET TABLE events.
 		pb.current_corner = ev.a
 
 	case .COMPONENT:
+		if pb.mode == .DECOMPRESS && pb.phase != .GEOMETRY &&
+		   pb.current_component >= 0 && pb.current_component != ev.a {
+			// Previous component is finished: its remaining free edges are
+			// real borders, so the fully decoded component can settle.
+			attach_component(pb, pb.current_component)
+			clear_free_markers(pb)
+		}
 		pb.current_component = ev.a
 		pb.component_count = max(pb.component_count, ev.a + 1)
 		update_named_table(pb, ebk.TABLE_COMPONENTS, ev.a, ev.b)
@@ -445,6 +510,8 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 	case .DONE:
 		pb.finished = true
 		pb.playing = false
+		clear_free_markers(pb)
+		attach_all_triangles(pb)
 
 	case .HEADER, .SOURCE, .CODEC, .TRIANGLES, .COMPONENTS, .NOTE:
 		// Kept in the raw log and table views; no extra state to replay.
@@ -509,15 +576,13 @@ trace tables still exist in `pb.tables` and remain available to code/tests; they
 are just not opened as windows.
 */
 visible_table_name :: proc(mode: ebk.Trace_Mode, decoder: ebk.Decoder_Kind, name: string) -> bool {
-	// Both decoders currently use the same small table set. Keep the decoder in
-	// the signature so a decoder-specific table can be added without changing
-	// every caller.
-	_ = decoder
 	switch name {
 	case ebk.TABLE_SYMBOLS, ebk.TABLE_STACK:
 		return true
 	case ebk.TABLE_TOPOLOGY, ebk.TABLE_COMPONENTS, ebk.TABLE_VERTICES:
-		return mode == .COMPRESS
+		return mode == .COMPRESS || (mode == .DECOMPRESS && decoder == .WRAP_AND_ZIP)
+	case ebk.TABLE_GLUES, ebk.TABLE_HOLES, ebk.TABLE_PENDING_HOLES:
+		return mode == .DECOMPRESS && decoder == .WRAP_AND_ZIP
 	}
 	return false
 }
@@ -596,12 +661,110 @@ apply_table_set :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 	}
 }
 
+/*
+Wrap & zip attachment helpers. `attached` is only meaningful for decompressed
+wrap & zip playback; compression and spirale reversi always draw final geometry.
+*/
+attach_triangle :: proc(pb: ^Playback, triangle: int) {
+	if pb == nil || triangle < 0 {
+		return
+	}
+	set_at(&pb.attached, triangle, true, false)
+}
+
+attach_component :: proc(pb: ^Playback, component: int) {
+	if pb == nil || component < 0 {
+		return
+	}
+	for tri in 0 ..< len(pb.attached) {
+		if triangle_component(pb, tri) == component {
+			pb.attached[tri] = true
+		}
+	}
+}
+
+attach_all_triangles :: proc(pb: ^Playback) {
+	if pb == nil {
+		return
+	}
+	for tri in 0 ..< len(pb.attached) {
+		pb.attached[tri] = true
+	}
+}
+
+clear_free_marker :: proc(pb: ^Playback, corner: int) {
+	if pb != nil && corner >= 0 && corner < len(pb.free) {
+		pb.free[corner] = 0
+	}
+}
+
+clear_free_markers :: proc(pb: ^Playback) {
+	if pb == nil {
+		return
+	}
+	for &marker in pb.free {
+		marker = 0
+	}
+}
+
+// 0 = not marked, 1 = FREE_LEFT, 2 = FREE_RIGHT.
+corner_free_marker :: proc(pb: ^Playback, corner: int) -> u8 {
+	if pb == nil || corner < 0 || corner >= len(pb.free) {
+		return 0
+	}
+	return pb.free[corner]
+}
+
+triangle_attached :: proc(pb: ^Playback, triangle: int) -> bool {
+	if pb == nil || pb.mode != .DECOMPRESS || pb.decoder != .WRAP_AND_ZIP {
+		return true
+	}
+	if triangle < 0 || triangle >= len(pb.attached) {
+		return true
+	}
+	return pb.attached[triangle]
+}
+
+vertex_correction :: proc(pb: ^Playback, vertex: int) -> (correction: [3]f32, ok: bool) {
+	if pb == nil || vertex < 0 || vertex >= len(pb.correction_set) {
+		return {}, false
+	}
+	if !pb.correction_set[vertex] {
+		return {}, false
+	}
+	return pb.corrections[vertex], true
+}
+
 visible_triangle :: proc(pb: ^Playback, triangle: int) -> bool {
 	if triangle < 0 {
 		return false
 	}
 	if pb.mode == .COMPRESS || pb.finished {
 		return true
+	}
+	if pb.decoder == .WRAP_AND_ZIP {
+		if pb.phase == .GEOMETRY {
+			return true
+		}
+		comp := triangle_component(pb, triangle)
+		if comp >= 0 && pb.current_component >= 0 {
+			if comp < pb.current_component {
+				return true
+			}
+			if comp > pb.current_component {
+				return false
+			}
+		}
+		step := -1
+		if triangle < len(pb.step_of_tri) {
+			step = pb.step_of_tri[triangle]
+		}
+		if step < 0 {
+			return false
+		}
+		// The next triangle is created (TRI) right before its symbol is read,
+		// so keep it visible while the current symbol is highlighted.
+		return step <= pb.current_step + 1
 	}
 	// With several components the viewport keeps every component on screen;
 	// the renderer fades the ones that are not being decoded.

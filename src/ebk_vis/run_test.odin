@@ -156,13 +156,32 @@ test_curated_tables_match_replay_mode :: proc(t: ^testing.T) {
 			testing.expectf(t, visible_table_name(.DECOMPRESS, decoder, name), "%s should be visible while decompressing", name)
 		}
 
-		testing.expectf(t, visible_table_name(.COMPRESS, decoder, ebk.TABLE_TOPOLOGY), "TOPOLOGY should be visible while compressing")
-		testing.expectf(t, visible_table_name(.COMPRESS, decoder, ebk.TABLE_VERTICES), "VERTICES should be visible while compressing")
-		testing.expectf(t, visible_table_name(.COMPRESS, decoder, ebk.TABLE_COMPONENTS), "COMPONENTS should be visible while compressing")
-		testing.expectf(t, !visible_table_name(.DECOMPRESS, decoder, ebk.TABLE_TOPOLOGY), "TOPOLOGY is compression-only")
-		for name in ([?]string{ebk.TABLE_GLUES, ebk.TABLE_HOLES, ebk.TABLE_HANDLE_S}) {
-			testing.expectf(t, !visible_table_name(.DECOMPRESS, decoder, name), "%s should not be a default table", name)
+		// Received tables are shared by compression and wrap & zip decompression.
+		for name in ([?]string{ebk.TABLE_TOPOLOGY, ebk.TABLE_VERTICES, ebk.TABLE_COMPONENTS}) {
+			testing.expectf(t, visible_table_name(.COMPRESS, decoder, name), "%s should be visible while compressing", name)
+			want := decoder == .WRAP_AND_ZIP
+			testing.expectf(
+				t,
+				visible_table_name(.DECOMPRESS, decoder, name) == want,
+				"%s visibility in %v decompression is wrong",
+				name,
+				decoder,
+			)
 		}
+
+		// Temporary wrap & zip tables only exist for that decoder.
+		for name in ([?]string{ebk.TABLE_GLUES, ebk.TABLE_HOLES, ebk.TABLE_PENDING_HOLES}) {
+			want := decoder == .WRAP_AND_ZIP
+			testing.expectf(
+				t,
+				visible_table_name(.DECOMPRESS, decoder, name) == want,
+				"%s visibility in %v decompression is wrong",
+				name,
+				decoder,
+			)
+			testing.expectf(t, !visible_table_name(.COMPRESS, decoder, name), "%s is decompression-only", name)
+		}
+		testing.expectf(t, !visible_table_name(.DECOMPRESS, decoder, ebk.TABLE_HANDLE_S), "HANDLE_S should not be a default table")
 	}
 
 	testing.expectf(t, !visible_table_name(.COMPRESS, .WRAP_AND_ZIP, ebk.TABLE_VERTEX_MARKS), "the curated set must not open every trace table")
@@ -417,4 +436,70 @@ test_decompress_assigns_all_components_and_fades_context :: proc(t: ^testing.T) 
 	testing.expect_value(t, triangle_component(&pb, 2), 1)
 	testing.expectf(t, !triangle_is_context(&pb, 0), "active component was faded")
 	testing.expectf(t, triangle_is_context(&pb, 2), "pending component was not faded")
+}
+
+@(test)
+test_wrap_zip_free_markers_and_attachment :: proc(t: ^testing.T) {
+	events := [?]ebk.Trace_Event{
+		{kind = .MODE, text = "DECOMPRESS"},
+		{kind = .DECODER, text = "WRAP_AND_ZIP"},
+		{kind = .TRI, a = 0, b = 0},
+		{kind = .FREE, a = 3, text = "LEFT"},
+		{kind = .FREE, a = 4, text = "RIGHT"},
+		{kind = .STATE, a = 0, b = 0},
+		{kind = .GLUE, a = 3, b = 4},
+		{kind = .ZIP, a = 3, b = 0, c = 4},
+		{kind = .FREE, a = 5, text = "LEFT"},
+		{kind = .PHASE, text = "GEOMETRY"},
+	}
+	log := ebk.Trace_Log{events = events[:], mode = .DECOMPRESS, triangles = 2}
+
+	pb: Playback
+	defer destroy_playback(&pb)
+
+	seek_playback(&pb, log, 5)
+	testing.expect_value(t, corner_free_marker(&pb, 3), u8(1))
+	testing.expect_value(t, corner_free_marker(&pb, 4), u8(2))
+	testing.expect_value(t, pb.last_tri, 0)
+	testing.expect_value(t, pb.last_vertex, 0)
+	testing.expectf(t, !triangle_attached(&pb, 0), "a new TRI must start detached")
+
+	// A glue consumes both markers but does not attach the triangle.
+	seek_playback(&pb, log, 6)
+	testing.expect_value(t, corner_free_marker(&pb, 3), u8(0))
+	testing.expect_value(t, corner_free_marker(&pb, 4), u8(0))
+	testing.expectf(t, !triangle_attached(&pb, 0), "GLUE must not attach the triangle")
+
+	// ZIP attaches both touched triangles.
+	seek_playback(&pb, log, 7)
+	testing.expectf(t, triangle_attached(&pb, 0), "ZIP did not attach its first triangle")
+	testing.expectf(t, triangle_attached(&pb, 1), "ZIP did not attach its second triangle")
+
+	// Geometry resolves every remaining marker and settles the component.
+	seek_playback(&pb, log, 8)
+	testing.expect_value(t, corner_free_marker(&pb, 5), u8(1))
+	seek_playback(&pb, log, 9)
+	testing.expect_value(t, corner_free_marker(&pb, 5), u8(0))
+	testing.expectf(t, triangle_attached(&pb, 1), "geometry pass did not attach all triangles")
+}
+
+@(test)
+test_wrap_zip_corrections_are_replayed :: proc(t: ^testing.T) {
+	events := [?]ebk.Trace_Event{
+		{kind = .MODE, text = "DECOMPRESS"},
+		{kind = .DECODER, text = "WRAP_AND_ZIP"},
+		{kind = .DEF_TABLE, text = "VERTICES", extra = "N", a = 3},
+		{kind = .CORRECTION, a = 4, pos = {1.5, -2, 3}},
+	}
+	log := ebk.Trace_Log{events = events[:], mode = .DECOMPRESS}
+
+	pb: Playback
+	defer destroy_playback(&pb)
+
+	seek_playback(&pb, log, len(events) - 1)
+	correction, ok := vertex_correction(&pb, 4)
+	testing.expectf(t, ok, "CORRECTION was not stored")
+	testing.expect_value(t, correction, [3]f32{1.5, -2, 3})
+	_, missing := vertex_correction(&pb, 2)
+	testing.expectf(t, !missing, "an unset vertex reported a correction")
 }

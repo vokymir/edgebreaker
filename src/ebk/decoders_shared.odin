@@ -147,7 +147,9 @@ decode_gate_vertices :: proc(
 	gs_c := gate_start(tip)
 	gs := ct.c2v(t^, gs_c)
 
-	t.pos[gs] = read_vertex(dcs, dgs)
+	gs_residual := read_vertex(dcs, dgs)
+	emit_correction(dcs.listener, int(gs), gs_residual)
+	t.pos[gs] = gs_residual
 	dgs.vertex_done[gs] = true
 	emit_v(dcs.listener, int(gs), t.pos[gs], .GEOMETRY)
 
@@ -155,7 +157,9 @@ decode_gate_vertices :: proc(
 		decode_hole_vertices(dcs, dgs, gs_c)
 	} else {
 		ge := ct.c2v(t^, gate_end(tip))
-		t.pos[ge] = dgs.vtx_codec.decode_loop(t.pos[gs], read_vertex(dcs, dgs))
+		ge_residual := read_vertex(dcs, dgs)
+		emit_correction(dcs.listener, int(ge), ge_residual)
+		t.pos[ge] = dgs.vtx_codec.decode_loop(t.pos[gs], ge_residual)
 		dgs.vertex_done[ge] = true
 		emit_v(dcs.listener, int(ge), t.pos[ge], .GEOMETRY)
 	}
@@ -230,10 +234,14 @@ decode_tip_vertex :: proc(
 
 	if tip_prediction_available(t^, dgs^, gate) {
 		ctx := vertex_codec_context(t^, gate)
-		t.pos[v] = dgs.vtx_codec.decode_tip(ctx, read_vertex(dcs, dgs))
+		residual := read_vertex(dcs, dgs)
+		emit_correction(dcs.listener, int(v), residual)
+		t.pos[v] = dgs.vtx_codec.decode_tip(ctx, residual)
 	} else {
 		ge := ct.c2v(t^, gate_end(gate))
-		t.pos[v] = dgs.vtx_codec.decode_loop(t.pos[ge], read_vertex(dcs, dgs))
+		residual := read_vertex(dcs, dgs)
+		emit_correction(dcs.listener, int(v), residual)
+		t.pos[v] = dgs.vtx_codec.decode_loop(t.pos[ge], residual)
 	}
 	dgs.vertex_done[v] = true
 	emit_v(dcs.listener, int(v), t.pos[v], .GEOMETRY)
@@ -274,7 +282,9 @@ decode_hole_vertices :: proc(
 		if v == initial {return} 	// the loop has endeth
 
 		prev_pos := t.pos[ct.c2v(t^, curr)]
-		t.pos[v] = dgs.vtx_codec.decode_loop(prev_pos, read_vertex(dcs, dgs))
+		residual := read_vertex(dcs, dgs)
+		emit_correction(dcs.listener, int(v), residual)
+		t.pos[v] = dgs.vtx_codec.decode_loop(prev_pos, residual)
 		dgs.vertex_done[v] = true
 		emit_v(dcs.listener, int(v), t.pos[v], .GEOMETRY)
 

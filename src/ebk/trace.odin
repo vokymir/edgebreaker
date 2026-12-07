@@ -60,6 +60,9 @@ Trace_Kind :: enum u8 {
 	ZIP,
 	COMPONENT,
 	HOLE,
+	FREE,
+	STATE,
+	CORRECTION,
 	TOPOLOGY,
 	MARK,
 	VID,
@@ -136,6 +139,9 @@ TRACE_KIND_NAMES := [Trace_Kind]string {
 	.ZIP        = "ZIP",
 	.COMPONENT  = "COMPONENT",
 	.HOLE       = "HOLE",
+	.FREE       = "FREE",
+	.STATE      = "STATE",
+	.CORRECTION = "CORR",
 	.TOPOLOGY   = "TOPO",
 	.MARK       = "MARK",
 	.VID        = "VID",
@@ -251,6 +257,18 @@ trace_format :: proc(ev: Trace_Event) -> string {
 		return fmt.tprintf("COMPONENT %d %d", ev.a, ev.b)
 	case .HOLE:
 		return fmt.tprintf("HOLE %d %d", ev.a, ev.b)
+	case .FREE:
+		return fmt.tprintf("FREE %d %s", ev.a, ev.text)
+	case .STATE:
+		return fmt.tprintf("STATE %d %d", ev.a, ev.b)
+	case .CORRECTION:
+		return fmt.tprintf(
+			"CORR %d %.5f %.5f %.5f",
+			ev.a,
+			f64(ev.pos[0]),
+			f64(ev.pos[1]),
+			f64(ev.pos[2]),
+		)
 	case .TOPOLOGY:
 		return fmt.tprintf("TOPO %d %d %s %d", ev.a, ev.b, ev.extra, ev.c)
 	case .MARK:
@@ -301,6 +319,18 @@ trace_summary :: proc(ev: Trace_Event) -> string {
 		return fmt.tprintf("component %d (boundary %d)", ev.a, ev.b)
 	case .HOLE:
 		return fmt.tprintf("hole at corner %d, length %d", ev.a, ev.b)
+	case .FREE:
+		return fmt.tprintf("corner %d freed to the %s", ev.a, ev.text)
+	case .STATE:
+		return fmt.tprintf("last triangle %d, last vertex %d", ev.a, ev.b)
+	case .CORRECTION:
+		return fmt.tprintf(
+			"vertex %d correction %.4f %.4f %.4f",
+			ev.a,
+			ev.pos[0],
+			ev.pos[1],
+			ev.pos[2],
+		)
 	case .PHASE:
 		return fmt.tprintf("phase %s", ev.text)
 	case .DECODER:
@@ -594,6 +624,39 @@ parse_trace :: proc(data: []byte, allocator := context.allocator, loc := #caller
 			ev.kind = head == "COMPONENT" ? .COMPONENT : .HOLE
 			ev.a = parse_trace_int(fields, 1, &log, line_index, allocator, loc)
 			ev.b = parse_trace_int(fields, 2, &log, line_index, allocator, loc)
+
+		case "FREE":
+			if len(fields) < 3 {
+				trace_issue(&log, line_index, "malformed FREE line", allocator, loc)
+				continue
+			}
+			ev.kind = .FREE
+			ev.a = parse_trace_int(fields, 1, &log, line_index, allocator, loc)
+			ev.text = clone_owned_string(fields[2], allocator, loc)
+
+		case "STATE":
+			if len(fields) < 3 {
+				trace_issue(&log, line_index, "malformed STATE line", allocator, loc)
+				continue
+			}
+			ev.kind = .STATE
+			ev.a = parse_trace_int(fields, 1, &log, line_index, allocator, loc)
+			ev.b = parse_trace_int(fields, 2, &log, line_index, allocator, loc)
+
+		case "CORR":
+			if len(fields) < 5 {
+				trace_issue(&log, line_index, "malformed CORR line", allocator, loc)
+				continue
+			}
+			ev.kind = .CORRECTION
+			ev.a = parse_trace_int(fields, 1, &log, line_index, allocator, loc)
+			for i in 0 ..< 3 {
+				value, ok := strconv.parse_f32(fields[2 + i])
+				if !ok {
+					trace_issue(&log, line_index, "malformed CORR value", allocator, loc)
+				}
+				ev.pos[i] = value
+			}
 
 		case "TOPO":
 			if len(fields) < 5 {
