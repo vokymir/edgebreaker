@@ -82,8 +82,14 @@ continue without re-reading the whole history.
 - Arrows rebuilt as flat in-plane geometry (quad shaft + filled head) instead of 3D line: length 42% of edge, thicker shaft, lifted toward the camera-facing side of the face so they never sink into/merge with the triangle. Direction unchanged (FREE_LEFT=CW, FREE_RIGHT=CCW).
 - Build + all tests pass (`ebk_vis` 16, `ebk_vis/cmd` 10, `ebk` 2).
 
+## Update (2026-12-07, follow-up 7)
+- Supersedes follow-up 6. ZIP now uses replay-time vertex groups instead of the final `op`/`c2v` tables: `Playback.corner_parent` is a union-find over corners, merged only when the trace replays GLUE/ZIP (`link_gate_vertices`, `link_zip_vertices`). Final topology is never consulted for connectivity splits.
+- Render rule: each corner's displayed position is derived from its group root (oldest/smallest triangle id). Wrapped copies therefore stay detached before a merge; at a ZIP the newer triangle's shared-edge corners move onto the older displayed edge, the older triangle does not move, and nothing snaps to decoded geometry (geometry pass still does the final snap).
+- Tip peel is applied to group roots that are still triangle tips, using the stable gate edge, so detached triangles stay readable across ZIP events.
+- Added regression test `src/ebk_vis/cmd/wrap_zip_test.odin`: for `paper`, `box`, `cesars_torus`, `multiple_meshes` it replays every ZIP and asserts (a) older triangle unchanged, (b) shared edge endpoints coincide after ZIP, (c) a detached edge moves the newer triangle, (d) newer triangle does not equal final decoded geometry, (e) movement stays within jitter scale.
+
 ## Next steps
-1. Manual smoke-test wrap&zip on mesh with holes/glues; confirm arrows are inside/lifted and ZIP leaves both triangles stable.
+1. Manual smoke-test wrap&zip on mesh with holes/glues; confirm arrows are inside/lifted and ZIP visibly attaches only the newer triangle (older stable, no snap to final).
 2. Add optional playback pause-on-ZIP if flash too subtle; keep compression unaffected.
 3. Investigate/fix `odin test src/ebk_vis/cmd` Windows runner slice-index failure.
 4. After wrap&zip accepted, start Spirale Reversi per INSTRUCTIONS.
@@ -92,4 +98,5 @@ continue without re-reading the whole history.
 - `src/ebk/events.odin`, `src/ebk/trace.odin`, `src/ebk/decoder_wrap_and_zip.odin`
 - `src/ebk_vis/replay.odin`, `src/ebk_vis/run_test.odin`
 - `src/ebk_vis/cmd/main.odin`, `src/ebk_vis/cmd/panels.odin`, `src/ebk_vis/cmd/render.odin`
+- `src/ebk_vis/cmd/wrap_zip_test.odin` (ZIP merge regression test)
 - `WORKLOG.md`

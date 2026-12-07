@@ -82,10 +82,11 @@ Layout is intentionally explicit: `default_alg_window_rect` computes compression
 
 ## Current work state
 
-Last updated: 2026-12-06. Branch: `master` (`/home/vokolovic/school/edgebreaker`). Do not push.
+Last updated: 2026-12-07. Branch: `master` (`/home/vokolovic/school/edgebreaker`). Do not push.
 
 ### Active
-- No active coding task; waiting for next decompression-method UI instructions.
+- Wrap&Zip ZIP merge rework: replay-time corner union-find (`Playback.corner_parent`) so wrapped triangles stay detached until their actual GLUE/ZIP; at ZIP only the newer triangle follows the older displayed edge, never the final decoded geometry.
+- Awaiting manual visual confirmation (older stable, newer adheres, no snap to final). Regression test: `src/ebk_vis/cmd/wrap_zip_test.odin`.
 
 ### Done recently (compressed)
 - Compression UI fixes/polish: layout, table formats/scroll, playback slider, marks/IDs/corner rendering, cheap occlusion (3D marks + low-res depth buffer for 2D labels), label corruption fix, menu/settings naming, symbols auto-scroll.

@@ -1,5 +1,6 @@
 package ebk_vis
 
+import ct "../corner_table"
 import ebk "../ebk"
 
 Trace_Log :: ebk.Trace_Log
@@ -101,6 +102,11 @@ Playback :: struct {
 	// TRI event creates a triangle and true again on ZIP (or component end).
 	free: [dynamic]u8,
 	attached: [dynamic]bool,
+	// Replay-time vertex groups. A corner whose vertex has been merged by a
+	// GLUE/ZIP event points at a common root corner (union-find). Rendering
+	// derives the displayed position from that root, so triangles stay visibly
+	// detached until their actual merge event and only the newer side moves.
+	corner_parent: [dynamic]int,
 	corrections: [dynamic][3]f32,
 	correction_set: [dynamic]bool,
 	last_tri: int,
@@ -163,6 +169,7 @@ destroy_playback :: proc(pb: ^Playback) {
 	delete(pb.vid)
 	delete(pb.free)
 	delete(pb.attached)
+	delete(pb.corner_parent)
 	delete(pb.corrections)
 	delete(pb.correction_set)
 	delete(pb.vertex_rows)
@@ -208,6 +215,7 @@ prepare_playback :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 	resize_filled(&pb.vertex_emit_of_orig, n_vertices, -1)
 	resize_filled(&pb.free, 3 * n_triangles, 0)
 	resize_filled(&pb.attached, n_triangles, false)
+	resize_filled(&pb.corner_parent, 3 * n_triangles, -1)
 
 	pb.mode = log.mode
 	pb.component_count = max(log.components, 0)
@@ -446,11 +454,13 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		// table has its own SET TABLE events, so this must not add rows to it.
 		clear_free_marker(pb, ev.a)
 		clear_free_marker(pb, ev.b)
+		link_edge_vertices(pb, ev.a, ev.b)
 		pb.current_corner = ev.a
 
 	case .ZIP:
 		clear_free_marker(pb, ev.a)
 		clear_free_marker(pb, ev.b)
+		link_edge_vertices(pb, ev.a, ev.b)
 		attach_triangle(pb, ev.a / 3)
 		attach_triangle(pb, ev.b / 3)
 		pb.zip_corner_a = ev.a
@@ -690,6 +700,68 @@ attach_all_triangles :: proc(pb: ^Playback) {
 	for tri in 0 ..< len(pb.attached) {
 		pb.attached[tri] = true
 	}
+}
+
+/*
+Replay-time vertex groups for wrap & zip. Corners are merged only when the
+decoder actually links their edges (GLUE/ZIP), not from the final corner table.
+That keeps wrapped copies of a vertex visually separate until the merge step.
+*/
+corner_group_root :: proc(pb: ^Playback, corner: int) -> int {
+	if pb == nil || corner < 0 || corner >= len(pb.corner_parent) {
+		return corner
+	}
+	root := corner
+	for pb.corner_parent[root] >= 0 && pb.corner_parent[root] != root {
+		root = pb.corner_parent[root]
+	}
+	c := corner
+	for c != root {
+		next := pb.corner_parent[c]
+		if next < 0 {
+			break
+		}
+		pb.corner_parent[c] = root
+		c = next
+	}
+	pb.corner_parent[root] = root
+	return root
+}
+
+corner_group_union :: proc(pb: ^Playback, a, b: int) {
+	if pb == nil || a < 0 || b < 0 {
+		return
+	}
+	if a >= len(pb.corner_parent) || b >= len(pb.corner_parent) {
+		return
+	}
+	ra := corner_group_root(pb, a)
+	rb := corner_group_root(pb, b)
+	if ra == rb {
+		return
+	}
+	// The older (smaller triangle id) group is authoritative. At a ZIP the
+	// newer triangle's shared-edge corners move onto the older displayed edge,
+	// and the older triangle never moves.
+	ta, tb := ra / 3, rb / 3
+	if ta < tb || (ta == tb && ra < rb) {
+		pb.corner_parent[rb] = ra
+	} else {
+		pb.corner_parent[ra] = rb
+	}
+}
+
+// A GLUE/ZIP links the edges opposite corners a and b. Both sides of that new
+// edge become one vertex, so merge the corresponding endpoint corners. This is
+// valid for gate attachment, seam glues, and wrapped-edge zips alike.
+link_edge_vertices :: proc(pb: ^Playback, a, b: int) {
+	if a < 0 || b < 0 {
+		return
+	}
+	ca := ct.Corner(a)
+	cb := ct.Corner(b)
+	corner_group_union(pb, int(ct.next(ca)), int(ct.prev(cb)))
+	corner_group_union(pb, int(ct.prev(ca)), int(ct.next(cb)))
 }
 
 clear_free_marker :: proc(pb: ^Playback, corner: int) {

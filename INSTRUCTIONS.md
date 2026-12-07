@@ -2,14 +2,9 @@
 
 Let's break it down between individual screens.
 
-## all screens
+### last prompt
 
-- the viewport MUST include (togglable) option to display vertex position. that
-  is, their absolute position. Therefore in compression window it must just show
-  the original vtx position & in decompression the final vtx position
-- all toglable info (orig/new V/T, vtx pos) should display in "panel" on mouse
-  right-click on it - and it should also be displayed on the bottom of the
-  viewport panel at all times & change based on what is hovered.
+well, the arrows are done. the ONLY but IMPORTANT ISSUE is the ZIP now. We didn't understand each other properly. before the two triangles are zipped they must be visible detached, ie their vertices are not all the same. that were done via the jitter. but when zip happens, the common edge between those two triangles need to merge into one, which requires at least one vertex to change its coordinates. what was happening is that all vertices in both triangles just snapped to their final positions, which is not what I need. I want only the "newer"=zipped triangle to adjust its according vertex positions to what the other triangle has. that is here because the user of the app will then understand, that at this step, those triangles are zipped together, but the final geometry is not yet known. For that a geometry pass works.
 
 ## compression
 
@@ -19,38 +14,13 @@ Let's break it down between individual screens.
 
 ## wrap & zip
 
-- the arrows - the visualizer window should in each triangle display its edges
-  arrow - its either FREE_LEFT or FREE_RIGHT. show it as an arrow in that
-  direction. These arrows can be found in decoders structure
-  Decoder_Common_State.t . This functionality is CRUCIAL for algorithm
-  understanding.
 - the other VERY IMPORTANT thing for alg understanding is to have a "zipping"
   phase for it. Therefore, the visualizer mustn't automaticaly show the
   triangles in their "correct places" but rather show them only disjointly - the
   only information the decoder knows is the edge which is shared with the
   previous triangle. SO, it must be visibly detached & on ZIP (emitted from
   encoder) visibly attached - each individual triangle.
-- the decoder does not know "original T/V" and it is not important, so please
-  don't show it here, just "T" and "V"
-- marks are also not important, so don't show them either
-- visible panels should be expicitely (and by colour) divided into (received)
-  (temporary). and the panels to show are: (received: symbols, vertices,
-  components - the topology should be also there, but by default minimized,
-  because its info is in temp panels) (temporary: stack (gates), holes, glues,
-  pending holes) 
-- the viewport panel info should on the up write last_tri & last vertex.
-- the symbols panel should initialy show all symbols and incrementaly remove
-  the last one after processing it, highlighting the one it is processing now
-- the vertices panel should just show the vtx index & correction
-- the components panel can be the same as in compression
-- the topology panel can be also the same
-- the stack panel can be also the same as in compression
-- the holes panel should display all not-yet-consumed holes, that is if that
-  becomes a pending hole, hide it. it should just simply display "tip
-  corner\thole len".
-- the glues panel should be very similar, displaying "corner <> corner" and also
-  disappear after it is used.
-- the pending holes panel should just do what would you expect
+- the "Wrap&Zip traversal" info box with just one arrow should be removed.
 
 ## spirale reversi
 

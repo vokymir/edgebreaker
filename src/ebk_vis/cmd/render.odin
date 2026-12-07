@@ -1626,9 +1626,12 @@ display_position :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, v: int, jitter:
 	return t.pos[v] + jitter_offset(v, jitter)
 }
 
-// Position of a triangle corner during wrap & zip replay.
-// Detached triangle keeps its known gate edge attached to the neighbor's
-// displayed edge (neighbor may itself be detached), and offsets only the tip.
+// Position of a triangle corner during wrap & zip replay. Vertex copies stay
+// separate (each with its own deterministic jitter) until a GLUE/ZIP event
+// unifies them. A merged group is anchored by its oldest triangle, so at a ZIP
+// only the newer triangle's shared-edge corners move onto the older displayed
+// edge; the older triangle keeps its position and nothing snaps to the final
+// decoded geometry (that is the later geometry pass).
 wrap_corner_position :: proc(
 	pb: ^vis.Playback,
 	t: ^ct.Corner_Table,
@@ -1639,88 +1642,16 @@ wrap_corner_position :: proc(
 		return {}
 	}
 	v := int(t.c2v[corner])
-	pos := display_position(pb, t, v, jitter)
 	if pb == nil || pb.mode != .DECOMPRESS || pb.decoder != .WRAP_AND_ZIP {
-		return pos
+		return display_position(pb, t, v, jitter)
 	}
 	if pb.phase != .CONNECTIVITY {
-		return pos
+		return display_position(pb, t, v, jitter)
 	}
-	return wrap_corner_position_live(pb, t, corner, pos, jitter, 0)
+	return wrap_corner_group_position(pb, t, corner, jitter, 0)
 }
 
-wrap_corner_position_live :: proc(
-	pb: ^vis.Playback,
-	t: ^ct.Corner_Table,
-	corner: int,
-	base: ct.Vec3,
-	jitter: f32,
-	depth: int,
-) -> ct.Vec3 {
-	if depth > 4096 || corner < 0 || corner >= len(t.c2v) {
-		return base
-	}
-	if pb.phase != .CONNECTIVITY {
-		return base
-	}
-	ti := corner / 3
-	c := ct.Corner(corner)
-
-	// Merge: a vertex is shared by a fan of triangles. Follow the oldest
-	// (smallest triangle id) linked neighbour on the fan, recursively. This
-	// gives every corner of the same vertex one displayed position, so gate
-	// and ZIP edges really coincide, while older triangles never move.
-	best_other := ti
-	best_mapped := -1
-	for edge_corner in ([2]ct.Corner{ct.next(c), ct.prev(c)}) {
-		ec := int(edge_corner)
-		if ec < 0 || ec >= len(t.op) {
-			continue
-		}
-		o := t.op[edge_corner]
-		if o < 0 || int(o) >= len(t.c2v) {
-			continue
-		}
-		other := int(o) / 3
-		if other >= best_other {
-			continue
-		}
-		mapped := -1
-		if corner == int(ct.next(edge_corner)) {
-			mapped = int(ct.prev(o))
-		} else if corner == int(ct.prev(edge_corner)) {
-			mapped = int(ct.next(o))
-		}
-		if mapped >= 0 {
-			best_other = other
-			best_mapped = mapped
-		}
-	}
-	if best_mapped >= 0 {
-		return wrap_corner_position_live_corner(pb, t, best_mapped, jitter, depth + 1)
-	}
-	if corner != 3 * ti {
-		return base
-	}
-
-	// Tip not shared with an older triangle: it is still unknown, so peel it
-	// away from its gate edge to keep detached triangles visibly separate.
-	p_next := wrap_corner_position_live_corner(pb, t, int(ct.next(c)), jitter, depth + 1)
-	p_prev := wrap_corner_position_live_corner(pb, t, int(ct.prev(c)), jitter, depth + 1)
-	gate_mid := (p_next + p_prev) * 0.5
-	away := base - gate_mid
-	away_len := linalg.length(away)
-	if away_len > 0.000001 {
-		away = away / away_len
-	} else {
-		normal := linalg.cross(p_next - base, p_prev - base)
-		n_len := linalg.length(normal)
-		away = normal / n_len if n_len > 0.000001 else ct.Vec3{0, 1, 0}
-	}
-	return base + away * max(jitter * 0.35, 0.02)
-}
-
-wrap_corner_position_live_corner :: proc(
+wrap_corner_group_position :: proc(
 	pb: ^vis.Playback,
 	t: ^ct.Corner_Table,
 	corner: int,
@@ -1730,9 +1661,48 @@ wrap_corner_position_live_corner :: proc(
 	if corner < 0 || corner >= len(t.c2v) {
 		return {}
 	}
-	v := int(t.c2v[corner])
-	base := display_position(pb, t, v, jitter)
-	return wrap_corner_position_live(pb, t, corner, base, jitter, depth)
+	if depth > 64 {
+		return display_position(pb, t, int(t.c2v[corner]), jitter)
+	}
+	root := vis.corner_group_root(pb, corner)
+	if root < 0 || root >= len(t.c2v) {
+		root = corner
+	}
+	v := int(t.c2v[root])
+	if v < 0 || v >= len(t.pos) {
+		v = int(t.c2v[corner])
+	}
+	if v < 0 || v >= len(t.pos) {
+		return {}
+	}
+	if v < len(pb.vertex_done) && pb.vertex_done[v] {
+		return t.pos[v]
+	}
+	// Seed the offset from the group root, not the final vertex id: wrapped
+	// copies of one vertex must stay apart until their actual merge event.
+	base := t.pos[v] + jitter_offset(root, jitter)
+	if root % 3 != 0 {
+		return base
+	}
+
+	// The root is still the unknown tip of its triangle. Peel it away from its
+	// displayed gate edge so detached triangles read as separate pieces. The
+	// tip follows the edge it is attached to instead of jumping to final
+	// geometry, so a ZIP on that edge simply carries the tip along.
+	c := ct.Corner(root)
+	gate_next := wrap_corner_group_position(pb, t, int(ct.next(c)), jitter, depth + 1)
+	gate_prev := wrap_corner_group_position(pb, t, int(ct.prev(c)), jitter, depth + 1)
+	gate_mid := (gate_next + gate_prev) * 0.5
+	away := base - gate_mid
+	away_len := linalg.length(away)
+	if away_len > 0.000001 {
+		away = away / away_len
+	} else {
+		normal := linalg.cross(gate_next - base, gate_prev - base)
+		n_len := linalg.length(normal)
+		away = normal / n_len if n_len > 0.000001 else ct.Vec3{0, 1, 0}
+	}
+	return base + away * max(jitter * 0.35, 0.02)
 }
 
 jitter_offset :: proc(v: int, amount: f32) -> ct.Vec3 {
