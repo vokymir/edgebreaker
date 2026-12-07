@@ -25,6 +25,7 @@ compress_file :: proc(
 	encoded: string,
 	codec: Vertex_Codec_Kind,
 	trace_path := "",
+	print_report_on_mesh_diagnostics_failure := false,
 	allocator := context.allocator,
 	loc := #caller_location,
 ) -> Step_Error {
@@ -41,7 +42,14 @@ compress_file :: proc(
 	}
 	defer if w.f != nil {close_trace_writer(&w)}
 
-	em, ok := compress(table, codec, listener, allocator, loc)
+	em, ok := compress(
+		table,
+		codec,
+		listener,
+		print_report_on_mesh_diagnostics_failure,
+		allocator,
+		loc,
+	)
 	if ok != .NONE {
 		return .COMPRESSION_FAILED
 	}

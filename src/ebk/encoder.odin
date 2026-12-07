@@ -98,13 +98,14 @@ compress_internal :: proc(
 	t: ct.Corner_Table,
 	vertex_codec := Vertex_Codec_Kind.RAW,
 	listener := Listener{},
+	print_report_on_mesh_diagnostics_failure := false,
 	allocator := context.allocator,
 	loc := #caller_location,
 ) -> (
 	em: ^Encoded_Mesh,
 	err := Edgebreaker_Error.NONE,
 ) {
-	e := diag.check_mesh(t, true, allocator, loc)
+	e := diag.check_mesh(t, print_report_on_mesh_diagnostics_failure, allocator, loc)
 	if e != .None {return nil, err_convert(e)}
 
 	es: Encoder_State
