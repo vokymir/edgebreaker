@@ -611,14 +611,13 @@ draw_free_arrows :: proc(app: ^App, pb: ^vis.Playback, t: ^ct.Corner_Table, jitt
 			p1 := wrap_corner_position(pb, t, int(ct.next(c)), jitter)
 			p2 := wrap_corner_position(pb, t, int(ct.prev(c)), jitter)
 			center := (tip + p1 + p2) / 3
-			// Arrow inside the face, parallel to face, shorter than edge.
-			inset := f32(0.18)
-			a := p1 + (center - p1) * inset
-			b := p2 + (center - p2) * inset
+			// Arrow inside triangle, near edge, lying in triangle plane.
+			edge_a := p1 + (center - p1) * 0.06
+			edge_b := p2 + (center - p2) * 0.06
 			// CCW (front-face winding) = next(c)->prev(c). CW = prev(c)->next(c).
-			tail, head_tip := b, a
+			tail, head_tip := edge_b, edge_a
 			if marker == 2 { // FREE_RIGHT = CCW
-				tail, head_tip = a, b
+				tail, head_tip = edge_a, edge_b
 			}
 			delta := head_tip - tail
 			length := linalg.length(delta)
@@ -633,7 +632,7 @@ draw_free_arrows :: proc(app: ^App, pb: ^vis.Playback, t: ^ct.Corner_Table, jitt
 				n_len = 1
 			}
 			normal = normal / n_len
-			// Shift arrow toward triangle interior (in-plane, away from edge).
+			// In-plane inward direction (toward triangle interior).
 			inward := linalg.cross(normal, dir)
 			mid := (tail + head_tip) * 0.5
 			if linalg.dot(inward, center - mid) < 0 {
@@ -643,16 +642,17 @@ draw_free_arrows :: proc(app: ^App, pb: ^vis.Playback, t: ^ct.Corner_Table, jitt
 			if inward_len > 0.000001 {
 				inward = inward / inward_len
 			}
-			offset := inward * min(max(length * 0.18, jitter * 0.06), length * 0.35)
+			// Move whole arrow inside triangle, close to the edge.
+			offset := inward * min(max(length * 0.12, jitter * 0.05), length * 0.22)
 			tail = tail + offset
 			head_tip = head_tip + offset
 
 			color := FREE_LEFT_COLOR if marker == 1 else FREE_RIGHT_COLOR
-			head := min(max(length * 0.35, jitter * 0.18), length * 0.45)
+			head := min(max(length * 0.22, jitter * 0.10), length * 0.30)
 			head_base := head_tip - dir * head
-			rlgl.SetLineWidth(2.5)
+			rlgl.SetLineWidth(4.5)
 			rl.DrawLine3D(tail, head_base, color)
-			// In-plane triangular head (parallel to triangle face).
+			// Flat head in triangle plane (parallel to triangle surface).
 			side := inward * head * 0.45
 			rl.DrawTriangle3D(head_tip, head_base + side, head_base - side, color)
 			rl.DrawTriangle3D(head_tip, head_base - side, head_base + side, color)
@@ -701,8 +701,8 @@ draw_current_edge :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, corner: int, v
 		return
 	}
 	c := ct.Corner(corner)
-	a := display_position(pb, t, int(t.c2v[ct.next(c)]), jitter)
-	b := display_position(pb, t, int(t.c2v[ct.prev(c)]), jitter)
+	a := wrap_corner_position(pb, t, int(ct.next(c)), jitter)
+	b := wrap_corner_position(pb, t, int(ct.prev(c)), jitter)
 	rlgl.SetLineWidth(4)
 	rl.DrawLine3D(a, b, MAGENTA_EDGE)
 	rlgl.SetLineWidth(1)
@@ -711,8 +711,8 @@ draw_current_edge :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, corner: int, v
 	if o < 0 || int(o) >= len(t.c2v) {
 		return
 	}
-	oa := display_position(pb, t, int(t.c2v[ct.next(o)]), jitter)
-	ob := display_position(pb, t, int(t.c2v[ct.prev(o)]), jitter)
+	oa := wrap_corner_position(pb, t, int(ct.next(o)), jitter)
+	ob := wrap_corner_position(pb, t, int(ct.prev(o)), jitter)
 	draw_dashed_line_3d(oa, ob, MAGENTA_EDGE, max(view_dist * 0.025, 0.01))
 }
 
@@ -725,14 +725,14 @@ draw_corner_marker :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, corner: int, 
 	if int(v) < 0 || int(v) >= len(t.pos) {
 		return
 	}
-	tip := display_position(pb, t, int(v), jitter)
+	tip := wrap_corner_position(pb, t, int(c), jitter)
 	r := t.c2v[ct.next(c)]
 	l := t.c2v[ct.prev(c)]
 	if int(r) < 0 || int(r) >= len(t.pos) || int(l) < 0 || int(l) >= len(t.pos) {
 		return
 	}
-	pr := display_position(pb, t, int(r), jitter)
-	pl := display_position(pb, t, int(l), jitter)
+	pr := wrap_corner_position(pb, t, int(ct.next(c)), jitter)
+	pl := wrap_corner_position(pb, t, int(ct.prev(c)), jitter)
 	// Small triangle at corner: tip at vertex, two points at 1/3 of incident edges.
 	a := tip + (pr - tip) * f32(1.0 / 3.0)
 	b := tip + (pl - tip) * f32(1.0 / 3.0)
@@ -1409,18 +1409,13 @@ positions, so no second geometry store is needed. A vertex is drawn at its
 decoded position once its V event has been replayed; before that it keeps a
 deterministic offset derived from its index. This makes the geometry phase read
 as vertices snapping into place instead of the completed model appearing all at
-once.
+once. Wrap&zip connectivity uses this same offset as base (no phase jump).
 */
 display_position :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, v: int, jitter: f32) -> ct.Vec3 {
 	if v < 0 || v >= len(t.pos) {
 		return {}
 	}
 	if pb == nil || pb.mode != .DECOMPRESS {
-		return t.pos[v]
-	}
-	if pb.decoder == .WRAP_AND_ZIP && pb.phase == .CONNECTIVITY {
-		// Connectivity has no geometry yet. Draw attached triangles at their
-		// final place; detached tips are offset by the caller per triangle.
 		return t.pos[v]
 	}
 	if v < len(pb.vertex_done) && pb.vertex_done[v] {
@@ -1465,8 +1460,17 @@ wrap_corner_position_live :: proc(
 	}
 	ti := corner / 3
 	tip := 3 * ti
-	if !vis.triangle_attached(pb, ti) {
-		c0 := ct.Corner(tip)
+	c0 := ct.Corner(tip)
+	self_attached := vis.triangle_attached(pb, ti)
+	o := ct.INVALID_CORNER
+	if tip < len(t.op) {
+		o = t.op[c0]
+	}
+	has_neighbor := o >= 0 && int(o) < len(t.c2v)
+	other := int(o) / 3 if has_neighbor else -1
+	other_attached := has_neighbor && vis.triangle_attached(pb, other)
+
+	if !self_attached {
 		if corner == tip {
 			p_next := wrap_corner_position_live_corner(pb, t, int(ct.next(c0)), jitter, depth + 1)
 			p_prev := wrap_corner_position_live_corner(pb, t, int(ct.prev(c0)), jitter, depth + 1)
@@ -1483,17 +1487,89 @@ wrap_corner_position_live :: proc(
 			amount := max(jitter * 0.35, 0.02)
 			return base + away * amount
 		}
-		// Gate corner: follow shared edge to the linked neighbor so detached
-		// chains stay hinged at the actually displayed edge.
-		if tip < len(t.op) {
-			o := t.op[c0]
-			if o >= 0 && int(o) < len(t.c2v) {
-				if corner == int(ct.next(c0)) {
-					return wrap_corner_position_live_corner(pb, t, int(ct.prev(o)), jitter, depth + 1)
-				}
-				if corner == int(ct.prev(c0)) {
-					return wrap_corner_position_live_corner(pb, t, int(ct.next(o)), jitter, depth + 1)
-				}
+		// Detached gate corner follows neighbor displayed edge.
+		if has_neighbor && (other_attached || other < ti) {
+			if corner == int(ct.next(c0)) {
+				return wrap_corner_position_live_corner(pb, t, int(ct.prev(o)), jitter, depth + 1)
+			}
+			if corner == int(ct.prev(c0)) {
+				return wrap_corner_position_live_corner(pb, t, int(ct.next(o)), jitter, depth + 1)
+			}
+		}
+		return base
+	}
+
+	// Attached: after ZIP newer triangle adheres to older (smaller-id) edge.
+	// Keep own jittered shape; translate gate corners to older edge and move tip by same delta.
+	if has_neighbor && other_attached && other < ti {
+		next_corner := int(ct.next(c0))
+		prev_corner := int(ct.prev(c0))
+		next_base := wrap_corner_position_live_corner_base(pb, t, next_corner, jitter)
+		prev_base := wrap_corner_position_live_corner_base(pb, t, prev_corner, jitter)
+		next_target := wrap_corner_position_live_corner(pb, t, int(ct.prev(o)), jitter, depth + 1)
+		prev_target := wrap_corner_position_live_corner(pb, t, int(ct.next(o)), jitter, depth + 1)
+		if corner == next_corner {
+			return next_target
+		}
+		if corner == prev_corner {
+			return prev_target
+		}
+		if corner == tip {
+			delta := ((next_target - next_base) + (prev_target - prev_base)) * 0.5
+			return base + delta
+		}
+	}
+	return base
+}
+
+// Displayed position without ZIP-adherence translation (used to compute delta).
+wrap_corner_position_live_corner_base :: proc(
+	pb: ^vis.Playback,
+	t: ^ct.Corner_Table,
+	corner: int,
+	jitter: f32,
+	depth: int = 0,
+) -> ct.Vec3 {
+	if depth > 4096 || corner < 0 || corner >= len(t.c2v) {
+		return {}
+	}
+	v := int(t.c2v[corner])
+	base := display_position(pb, t, v, jitter)
+	ti := corner / 3
+	tip := 3 * ti
+	c0 := ct.Corner(tip)
+	self_attached := vis.triangle_attached(pb, ti)
+	o := ct.INVALID_CORNER
+	if tip < len(t.op) {
+		o = t.op[c0]
+	}
+	has_neighbor := o >= 0 && int(o) < len(t.c2v)
+	other := int(o) / 3 if has_neighbor else -1
+	other_attached := has_neighbor && vis.triangle_attached(pb, other)
+
+	if !self_attached {
+		if corner == tip {
+			p_next := wrap_corner_position_live_corner_base(pb, t, int(ct.next(c0)), jitter, depth + 1)
+			p_prev := wrap_corner_position_live_corner_base(pb, t, int(ct.prev(c0)), jitter, depth + 1)
+			gate_mid := (p_next + p_prev) * 0.5
+			away := base - gate_mid
+			away_len := linalg.length(away)
+			if away_len > 0.000001 {
+				away = away / away_len
+			} else {
+				normal := linalg.cross(p_next - base, p_prev - base)
+				n_len := linalg.length(normal)
+				away = normal / n_len if n_len > 0.000001 else ct.Vec3{0, 1, 0}
+			}
+			amount := max(jitter * 0.35, 0.02)
+			return base + away * amount
+		}
+		if has_neighbor && (other_attached || other < ti) {
+			if corner == int(ct.next(c0)) {
+				return wrap_corner_position_live_corner_base(pb, t, int(ct.prev(o)), jitter, depth + 1)
+			}
+			if corner == int(ct.prev(c0)) {
+				return wrap_corner_position_live_corner_base(pb, t, int(ct.next(o)), jitter, depth + 1)
 			}
 		}
 	}

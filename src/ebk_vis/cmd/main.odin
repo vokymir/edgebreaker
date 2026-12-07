@@ -203,6 +203,7 @@ init_app :: proc(app: ^App) {
 		}
 	}
 	_ = copy_text(app.output_dir[:], out_path)
+	_ = vis.copy_text(app.obj_path[:], "/home/vokolovic/school/edgebreaker/assets/simple/paper.obj")
 	if joined != "" {
 		delete(joined)
 	}

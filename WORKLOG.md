@@ -56,6 +56,25 @@ continue without re-reading the whole history.
 - Arrows moved inside triangle (in-plane inward offset from edge) and arrow head made parallel to face (`side = inward * ...`), not orthogonal to triangle.
 - Build + all tests pass.
 
+## Update (2026-12-07, follow-up 3)
+- Wrap&zip connectivity uses same deterministic vertex jitter base as geometry (`display_position` no longer special-cases CONNECTIVITY). Detached tip peel is on top of jitter base -> no phase jump, geometry snaps to true.
+- Gate edge + current-corner marker use `wrap_corner_position` (displayed positions).
+- ZIP displayed-edge rule: when both triangles attached, gate corner follows smaller-triangle-id neighbor (`follow = !other_attached || other < ti`).
+- Arrows: inside face near edge, smaller in-plane head parallel to face, wider line.
+- Build + tests pass.
+
+## Update (2026-12-07, follow-up 4)
+- Refined gate-corner authority: detached follows attached neighbor; if both detached smaller id wins; attached follows only smaller attached neighbor. Prevents cycles, keeps ZIP on smaller-id edge.
+- Manual visual verification still pending.
+
+## Update (2026-12-07, follow-up 5)
+- Connectivity uses deterministic jitter base (same as geometry pre-snap) to avoid phase jump; tip peel on top.
+- ZIP: newer attached triangle translates to older (smaller-id) displayed edge, keeps own jittered shape (delta from base corners to older edge; tip gets same delta). No snap-to-true until geometry.
+- Gate/corner markers use displayed wrap&zip positions.
+- Arrows: in-plane, inside triangle near edge, smaller flat head, wider line.
+- Temp default OBJ path set to `/home/vokolovic/school/edgebreaker/assets/simple/paper.obj` (remove before release).
+- Build + `odin test src/ebk_vis` pass.
+
 ## Next steps
 1. Manual smoke-test wrap&zip on mesh with holes/glues; tune detach amount/arrow size if needed.
 2. Add optional playback pause-on-ZIP if flash too subtle; keep compression unaffected.
