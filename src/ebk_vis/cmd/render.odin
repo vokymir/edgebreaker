@@ -586,8 +586,8 @@ draw_triangle_edges :: proc(
 
 /*
 Wrap & zip free-edge arrows. Each FREE marker is stored on the corner opposite
-its edge, exactly like the decoder's `op` table. The arrow runs along the free
-edge in winding order (`next -> prev`); LEFT is green, RIGHT is blue.
+its edge, like the decoder's `op` table. Arrow sits inside the face, shorter
+than the edge. FREE_LEFT points CW, FREE_RIGHT points CCW (seen from front).
 */
 draw_free_arrows :: proc(app: ^App, pb: ^vis.Playback, t: ^ct.Corner_Table, jitter: f32) {
 	if pb == nil || pb.mode != .DECOMPRESS || pb.decoder != .WRAP_AND_ZIP {
@@ -611,29 +611,36 @@ draw_free_arrows :: proc(app: ^App, pb: ^vis.Playback, t: ^ct.Corner_Table, jitt
 			p1 := wrap_corner_position(pb, t, int(ct.next(c)), jitter)
 			p2 := wrap_corner_position(pb, t, int(ct.prev(c)), jitter)
 			center := (tip + p1 + p2) / 3
-			// Keep the arrow just inside the face so it does not hide the edge.
-			a := p1 + (center - p1) * 0.10
-			b := p2 + (center - p2) * 0.10
-			delta := b - a
+			// Keep the arrow inside the face and shorter than the edge.
+			inset := f32(0.18)
+			a := p1 + (center - p1) * inset
+			b := p2 + (center - p2) * inset
+			// CCW (front-face winding) = next(c)->prev(c). CW = prev(c)->next(c).
+			tail, head_tip := b, a
+			if marker == 2 { // FREE_RIGHT = CCW
+				tail, head_tip = a, b
+			}
+			delta := head_tip - tail
 			length := linalg.length(delta)
 			if length < 0.0001 {
 				continue
 			}
 			dir := delta / length
 			color := FREE_LEFT_COLOR if marker == 1 else FREE_RIGHT_COLOR
-			head := min(max(length * 0.28, jitter * 0.25), length * 0.45)
-			shaft_end := b - dir * head
-			rlgl.SetLineWidth(3)
-			rl.DrawLine3D(a, shaft_end, color)
+			head := min(max(length * 0.35, jitter * 0.18), length * 0.45)
+			head_base := head_tip - dir * head
+			rlgl.SetLineWidth(2.5)
+			rl.DrawLine3D(tail, head_base, color)
 			normal := linalg.cross(p1 - tip, p2 - tip)
 			if linalg.length(normal) < 0.000001 {
 				normal = ct.Vec3{0, 1, 0}
 			}
 			side := linalg.cross(dir, linalg.normalize(normal))
 			if linalg.length(side) > 0.000001 {
-				side = linalg.normalize(side)
-				rl.DrawLine3D(b, b - dir * head + side * head * 0.55, color)
-				rl.DrawLine3D(b, b - dir * head - side * head * 0.55, color)
+				side = linalg.normalize(side) * head * 0.55
+				// Filled triangular head (both windings for visibility).
+				rl.DrawTriangle3D(head_tip, head_base + side, head_base - side, color)
+				rl.DrawTriangle3D(head_tip, head_base - side, head_base + side, color)
 			}
 			rlgl.SetLineWidth(1)
 		}
@@ -1409,7 +1416,8 @@ display_position :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, v: int, jitter:
 }
 
 // Position of a triangle corner during wrap & zip replay. A detached triangle
-// keeps its known gate edge at the final position and only jitters the free tip.
+// keeps its known gate edge at the final position and offsets only the free tip
+// away from that edge, so it reads as "hinged but not zipped yet".
 wrap_corner_position :: proc(
 	pb: ^vis.Playback,
 	t: ^ct.Corner_Table,
@@ -1429,7 +1437,22 @@ wrap_corner_position :: proc(
 	}
 	ti := corner / 3
 	if corner == 3 * ti && !vis.triangle_attached(pb, ti) {
-		return pos + jitter_offset(WRAP_TIP_JITTER_BASE + ti, jitter)
+		c0 := ct.Corner(3 * ti)
+		p_next := display_position(pb, t, int(t.c2v[ct.next(c0)]), jitter)
+		p_prev := display_position(pb, t, int(t.c2v[ct.prev(c0)]), jitter)
+		gate_mid := (p_next + p_prev) * 0.5
+		away := pos - gate_mid
+		away_len := linalg.length(away)
+		if away_len > 0.000001 {
+			away = away / away_len
+		} else {
+			normal := linalg.cross(p_next - pos, p_prev - pos)
+			n_len := linalg.length(normal)
+			away = normal / n_len if n_len > 0.000001 else ct.Vec3{0, 1, 0}
+		}
+		// Small deterministic peel: enough to see separation, not random chaos.
+		amount := max(jitter * 0.35, 0.02)
+		return pos + away * amount
 	}
 	return pos
 }

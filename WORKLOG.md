@@ -46,10 +46,15 @@ continue without re-reading the whole history.
 - Confirm "instant snap + flash" is sufficient; INSTRUCTIONS also says "each one gets its own visible frame/pulse (playback briefly holds on ZIP)" — **no playback hold implemented yet** (only flash). Add a small ZIP hold in playback advance if desired.
 - Confirm FREE arrows should appear for *all* live markers on visible triangles (current) vs only specific edges.
 
+## Update (2026-12-07, follow-up)
+- Fixed wrap&zip detached-triangle positions: tip now peels away from gate-edge midpoint by small deterministic amount (`max(jitter*0.35, 0.02)`), gate edge stays fixed. No random 3D jitter. (`src/ebk_vis/cmd/render.odin` `wrap_corner_position`)
+- Fixed wrap&zip FREE arrows: FREE_LEFT points CW, FREE_RIGHT points CCW; filled triangular head (both faces), inset inside triangle, shorter than edge. (`draw_free_arrows`)
+- Build + `odin test src/ebk_vis` + `odin test src/ebk` pass.
+
 ## Next steps
-1. Manual smoke-test wrap&zip replay on a mesh with holes/glues (e.g. assets with handles) and tune layout/colors/sizes.
-2. Add optional playback pause-on-ZIP (frame/short delay) if flash is too subtle; keep compression unaffected.
-3. Investigate/fix `odin test src/ebk_vis/cmd` Windows runner slice-index failure (may be environment/Odin version issue).
+1. Manual smoke-test wrap&zip on mesh with holes/glues; tune detach amount/arrow size if needed.
+2. Add optional playback pause-on-ZIP if flash too subtle; keep compression unaffected.
+3. Investigate/fix `odin test src/ebk_vis/cmd` Windows runner slice-index failure.
 4. After wrap&zip accepted, start Spirale Reversi per INSTRUCTIONS.
 
 ## Files touched (this session)
