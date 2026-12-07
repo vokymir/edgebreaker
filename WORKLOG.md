@@ -75,8 +75,15 @@ continue without re-reading the whole history.
 - Temp default OBJ path set to `/home/vokolovic/school/edgebreaker/assets/simple/paper.obj` (remove before release).
 - Build + `odin test src/ebk_vis` pass.
 
+## Update (2026-12-07, follow-up 6)
+- ZIP no-jump simplified: `wrap_corner_position_live` follows the *oldest* (smallest-id) linked neighbour around the vertex fan, for every corner including the tip. This converges every corner of the same vertex to one displayed position, so gate/ZIP edges truly coincide, older triangles never move, and newer ones merge without snapping to decoded geometry.
+- Unshared tip corners still peel away from their gate during connectivity.
+- Verified event-by-event with a temporary debug harness (since removed) on `paper`, `cesars_torus`, `hole`, `multiple_meshes`, `initial_s`: no triangle position changes at ZIP/GLUE events; both endpoints of every ZIP edge coincide (distance 0).
+- Arrows rebuilt as flat in-plane geometry (quad shaft + filled head) instead of 3D line: length 42% of edge, thicker shaft, lifted toward the camera-facing side of the face so they never sink into/merge with the triangle. Direction unchanged (FREE_LEFT=CW, FREE_RIGHT=CCW).
+- Build + all tests pass (`ebk_vis` 16, `ebk_vis/cmd` 10, `ebk` 2).
+
 ## Next steps
-1. Manual smoke-test wrap&zip on mesh with holes/glues; tune detach amount/arrow size if needed.
+1. Manual smoke-test wrap&zip on mesh with holes/glues; confirm arrows are inside/lifted and ZIP leaves both triangles stable.
 2. Add optional playback pause-on-ZIP if flash too subtle; keep compression unaffected.
 3. Investigate/fix `odin test src/ebk_vis/cmd` Windows runner slice-index failure.
 4. After wrap&zip accepted, start Spirale Reversi per INSTRUCTIONS.

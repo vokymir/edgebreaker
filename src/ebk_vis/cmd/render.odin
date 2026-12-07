@@ -642,6 +642,7 @@ draw_free_arrows :: proc(app: ^App, pb: ^vis.Playback, t: ^ct.Corner_Table, jitt
 		return
 	}
 	n_triangles := len(t.c2v) / 3
+	cam_pos := camera_pos(app.camera)
 	for ti in 0 ..< n_triangles {
 		if !vis.visible_triangle(pb, ti) {
 			continue
@@ -649,25 +650,24 @@ draw_free_arrows :: proc(app: ^App, pb: ^vis.Playback, t: ^ct.Corner_Table, jitt
 		for e in 0 ..< 3 {
 			c := ct.Corner(3 * ti + e)
 			marker := vis.corner_free_marker(pb, int(c))
-			if marker == 0 {continue}
+			if marker == 0 {
+				continue
+			}
 			tip := wrap_corner_position(pb, t, int(c), jitter)
 			p1 := wrap_corner_position(pb, t, int(ct.next(c)), jitter)
 			p2 := wrap_corner_position(pb, t, int(ct.prev(c)), jitter)
 			center := (tip + p1 + p2) / 3
-			// Arrow inside triangle, near edge, lying in triangle plane.
-			edge_a := p1 + (center - p1) * 0.06
-			edge_b := p2 + (center - p2) * 0.06
-			// CCW (front-face winding) = next(c)->prev(c). CW = prev(c)->next(c).
-			tail, head_tip := edge_b, edge_a
-			if marker == 2 { 	// FREE_RIGHT = CCW
-				tail, head_tip = edge_a, edge_b
-			}
-			delta := head_tip - tail
-			length := linalg.length(delta)
-			if length < 0.0001 {
+
+			edge := p1 - p2
+			edge_len := linalg.length(edge)
+			if edge_len < 0.0001 {
 				continue
 			}
-			dir := delta / length
+			// CCW (front-face winding) = next(c)->prev(c), CW = prev(c)->next(c).
+			dir := edge / edge_len // CW: p2 -> p1
+			if marker == 2 { // FREE_RIGHT = CCW
+				dir = -dir
+			}
 			normal := linalg.cross(p1 - tip, p2 - tip)
 			n_len := linalg.length(normal)
 			if n_len < 0.000001 {
@@ -675,31 +675,52 @@ draw_free_arrows :: proc(app: ^App, pb: ^vis.Playback, t: ^ct.Corner_Table, jitt
 				n_len = 1
 			}
 			normal = normal / n_len
-			// In-plane inward direction (toward triangle interior).
+			// Keep the lift on the side the camera actually sees; otherwise the
+			// arrow can sink behind the face at some orbit angles.
+			if linalg.dot(normal, cam_pos - center) < 0 {
+				normal = -normal
+			}
 			inward := linalg.cross(normal, dir)
-			mid := (tail + head_tip) * 0.5
-			if linalg.dot(inward, center - mid) < 0 {
+			edge_mid := (p1 + p2) * 0.5
+			if linalg.dot(inward, center - edge_mid) < 0 {
 				inward = -inward
 			}
 			inward_len := linalg.length(inward)
-			if inward_len > 0.000001 {
-				inward = inward / inward_len
+			if inward_len < 0.000001 {
+				continue
 			}
-			// Move whole arrow inside triangle, close to the edge.
-			offset := inward * min(max(length * 0.12, jitter * 0.05), length * 0.22)
-			tail = tail + offset
-			head_tip = head_tip + offset
+			inward = inward / inward_len
+
+			// Compact arrow well inside the face, parallel to the edge.
+			arrow_len := edge_len * 0.42
+			head_len := arrow_len * 0.38
+			shaft_len := arrow_len - head_len
+			shaft_half_width := max(edge_len * 0.022, jitter * 0.012)
+			head_half_width := shaft_half_width * 2.2
+			inset := min(max(edge_len * 0.22, head_half_width * 1.2), edge_len * 0.40)
+			mid := edge_mid + inward * inset
+			// Lift along the face normal so the arrow never z-fights with the face.
+			lift := normal * max(edge_len * 0.035, jitter * 0.05)
+			mid = mid + lift
+
+			tail := mid - dir * (arrow_len * 0.5)
+			head_base := mid + dir * (shaft_len - arrow_len * 0.5)
+			head_tip := head_base + dir * head_len
+			tail_l := tail - inward * shaft_half_width
+			tail_r := tail + inward * shaft_half_width
+			hb_l := head_base - inward * shaft_half_width
+			hb_r := head_base + inward * shaft_half_width
 
 			color := FREE_LEFT_COLOR if marker == 1 else FREE_RIGHT_COLOR
-			head := min(max(length * 0.22, jitter * 0.10), length * 0.30)
-			head_base := head_tip - dir * head
-			rlgl.SetLineWidth(4.5)
-			rl.DrawLine3D(tail, head_base, color)
-			// Flat head in triangle plane (parallel to triangle surface).
-			side := inward * head * 0.45
-			rl.DrawTriangle3D(head_tip, head_base + side, head_base - side, color)
-			rl.DrawTriangle3D(head_tip, head_base - side, head_base + side, color)
-			rlgl.SetLineWidth(1)
+			// Draw the shaft as a thin quad: 3D line width is not reliable on all
+			// GL backends, while a quad gives a consistent, slightly thicker arrow.
+			rl.DrawTriangle3D(tail_l, tail_r, hb_r, color)
+			rl.DrawTriangle3D(tail_l, hb_r, hb_l, color)
+			rl.DrawTriangle3D(tail_r, tail_l, hb_l, color)
+			rl.DrawTriangle3D(tail_r, hb_l, hb_r, color)
+			// Filled flat head lies in the same plane as the shaft and face.
+			rl.DrawTriangle3D(head_tip, head_base + inward * head_half_width, head_base - inward * head_half_width, color)
+			rl.DrawTriangle3D(head_tip, head_base - inward * head_half_width, head_base + inward * head_half_width, color)
 		}
 	}
 }
@@ -1629,146 +1650,64 @@ wrap_corner_position_live :: proc(
 	if depth > 4096 || corner < 0 || corner >= len(t.c2v) {
 		return base
 	}
-	ti := corner / 3
-	tip := 3 * ti
-	c0 := ct.Corner(tip)
-	self_attached := vis.triangle_attached(pb, ti)
-	o := ct.INVALID_CORNER
-	if tip < len(t.op) {
-		o = t.op[c0]
+	if pb.phase != .CONNECTIVITY {
+		return base
 	}
-	has_neighbor := o >= 0 && int(o) < len(t.c2v)
-	other := int(o) / 3 if has_neighbor else -1
-	other_attached := has_neighbor && vis.triangle_attached(pb, other)
+	ti := corner / 3
+	c := ct.Corner(corner)
 
-	if !self_attached {
-		if corner == tip {
-			p_next := wrap_corner_position_live_corner(pb, t, int(ct.next(c0)), jitter, depth + 1)
-			p_prev := wrap_corner_position_live_corner(pb, t, int(ct.prev(c0)), jitter, depth + 1)
-			gate_mid := (p_next + p_prev) * 0.5
-			away := base - gate_mid
-			away_len := linalg.length(away)
-			if away_len > 0.000001 {
-				away = away / away_len
-			} else {
-				normal := linalg.cross(p_next - base, p_prev - base)
-				n_len := linalg.length(normal)
-				away = normal / n_len if n_len > 0.000001 else ct.Vec3{0, 1, 0}
-			}
-			amount := max(jitter * 0.35, 0.02)
-			return base + away * amount
+	// Merge: a vertex is shared by a fan of triangles. Follow the oldest
+	// (smallest triangle id) linked neighbour on the fan, recursively. This
+	// gives every corner of the same vertex one displayed position, so gate
+	// and ZIP edges really coincide, while older triangles never move.
+	best_other := ti
+	best_mapped := -1
+	for edge_corner in ([2]ct.Corner{ct.next(c), ct.prev(c)}) {
+		ec := int(edge_corner)
+		if ec < 0 || ec >= len(t.op) {
+			continue
 		}
-		// Detached gate corner follows neighbor displayed edge.
-		if has_neighbor && (other_attached || other < ti) {
-			if corner == int(ct.next(c0)) {
-				return wrap_corner_position_live_corner(pb, t, int(ct.prev(o)), jitter, depth + 1)
-			}
-			if corner == int(ct.prev(c0)) {
-				return wrap_corner_position_live_corner(pb, t, int(ct.next(o)), jitter, depth + 1)
-			}
+		o := t.op[edge_corner]
+		if o < 0 || int(o) >= len(t.c2v) {
+			continue
 		}
+		other := int(o) / 3
+		if other >= best_other {
+			continue
+		}
+		mapped := -1
+		if corner == int(ct.next(edge_corner)) {
+			mapped = int(ct.prev(o))
+		} else if corner == int(ct.prev(edge_corner)) {
+			mapped = int(ct.next(o))
+		}
+		if mapped >= 0 {
+			best_other = other
+			best_mapped = mapped
+		}
+	}
+	if best_mapped >= 0 {
+		return wrap_corner_position_live_corner(pb, t, best_mapped, jitter, depth + 1)
+	}
+	if corner != 3 * ti {
 		return base
 	}
 
-	// Attached: after ZIP newer triangle adheres to older (smaller-id) edge.
-	// Keep own jittered shape; translate gate corners to older edge and move tip by same delta.
-	if has_neighbor && other_attached && other < ti {
-		next_corner := int(ct.next(c0))
-		prev_corner := int(ct.prev(c0))
-		next_base := wrap_corner_position_live_corner_base(pb, t, next_corner, jitter)
-		prev_base := wrap_corner_position_live_corner_base(pb, t, prev_corner, jitter)
-		next_target := wrap_corner_position_live_corner(pb, t, int(ct.prev(o)), jitter, depth + 1)
-		prev_target := wrap_corner_position_live_corner(pb, t, int(ct.next(o)), jitter, depth + 1)
-		if corner == next_corner {
-			return next_target
-		}
-		if corner == prev_corner {
-			return prev_target
-		}
-		if corner == tip {
-			delta := ((next_target - next_base) + (prev_target - prev_base)) * 0.5
-			return base + delta
-		}
+	// Tip not shared with an older triangle: it is still unknown, so peel it
+	// away from its gate edge to keep detached triangles visibly separate.
+	p_next := wrap_corner_position_live_corner(pb, t, int(ct.next(c)), jitter, depth + 1)
+	p_prev := wrap_corner_position_live_corner(pb, t, int(ct.prev(c)), jitter, depth + 1)
+	gate_mid := (p_next + p_prev) * 0.5
+	away := base - gate_mid
+	away_len := linalg.length(away)
+	if away_len > 0.000001 {
+		away = away / away_len
+	} else {
+		normal := linalg.cross(p_next - base, p_prev - base)
+		n_len := linalg.length(normal)
+		away = normal / n_len if n_len > 0.000001 else ct.Vec3{0, 1, 0}
 	}
-	return base
-}
-
-// Displayed position without ZIP-adherence translation (used to compute delta).
-wrap_corner_position_live_corner_base :: proc(
-	pb: ^vis.Playback,
-	t: ^ct.Corner_Table,
-	corner: int,
-	jitter: f32,
-	depth: int = 0,
-) -> ct.Vec3 {
-	if depth > 4096 || corner < 0 || corner >= len(t.c2v) {
-		return {}
-	}
-	v := int(t.c2v[corner])
-	base := display_position(pb, t, v, jitter)
-	ti := corner / 3
-	tip := 3 * ti
-	c0 := ct.Corner(tip)
-	self_attached := vis.triangle_attached(pb, ti)
-	o := ct.INVALID_CORNER
-	if tip < len(t.op) {
-		o = t.op[c0]
-	}
-	has_neighbor := o >= 0 && int(o) < len(t.c2v)
-	other := int(o) / 3 if has_neighbor else -1
-	other_attached := has_neighbor && vis.triangle_attached(pb, other)
-
-	if !self_attached {
-		if corner == tip {
-			p_next := wrap_corner_position_live_corner_base(
-				pb,
-				t,
-				int(ct.next(c0)),
-				jitter,
-				depth + 1,
-			)
-			p_prev := wrap_corner_position_live_corner_base(
-				pb,
-				t,
-				int(ct.prev(c0)),
-				jitter,
-				depth + 1,
-			)
-			gate_mid := (p_next + p_prev) * 0.5
-			away := base - gate_mid
-			away_len := linalg.length(away)
-			if away_len > 0.000001 {
-				away = away / away_len
-			} else {
-				normal := linalg.cross(p_next - base, p_prev - base)
-				n_len := linalg.length(normal)
-				away = normal / n_len if n_len > 0.000001 else ct.Vec3{0, 1, 0}
-			}
-			amount := max(jitter * 0.35, 0.02)
-			return base + away * amount
-		}
-		if has_neighbor && (other_attached || other < ti) {
-			if corner == int(ct.next(c0)) {
-				return wrap_corner_position_live_corner_base(
-					pb,
-					t,
-					int(ct.prev(o)),
-					jitter,
-					depth + 1,
-				)
-			}
-			if corner == int(ct.prev(c0)) {
-				return wrap_corner_position_live_corner_base(
-					pb,
-					t,
-					int(ct.next(o)),
-					jitter,
-					depth + 1,
-				)
-			}
-		}
-	}
-	return base
+	return base + away * max(jitter * 0.35, 0.02)
 }
 
 wrap_corner_position_live_corner :: proc(
