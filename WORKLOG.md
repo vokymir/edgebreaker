@@ -51,6 +51,11 @@ continue without re-reading the whole history.
 - Fixed wrap&zip FREE arrows: FREE_LEFT points CW, FREE_RIGHT points CCW; filled triangular head (both faces), inset inside triangle, shorter than edge. (`draw_free_arrows`)
 - Build + `odin test src/ebk_vis` + `odin test src/ebk` pass.
 
+## Update (2026-12-07, follow-up 2)
+- Main issue fixed: detached triangles now hinge to neighbor's *displayed* gate edge, not final pos. `wrap_corner_position_live` follows `op` across gate corners recursively (depth-guarded), so attached-next-to-detached stays connected.
+- Arrows moved inside triangle (in-plane inward offset from edge) and arrow head made parallel to face (`side = inward * ...`), not orthogonal to triangle.
+- Build + all tests pass.
+
 ## Next steps
 1. Manual smoke-test wrap&zip on mesh with holes/glues; tune detach amount/arrow size if needed.
 2. Add optional playback pause-on-ZIP if flash too subtle; keep compression unaffected.
