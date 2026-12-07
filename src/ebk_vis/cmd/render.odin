@@ -665,7 +665,7 @@ draw_free_arrows :: proc(app: ^App, pb: ^vis.Playback, t: ^ct.Corner_Table, jitt
 			}
 			// CCW (front-face winding) = next(c)->prev(c), CW = prev(c)->next(c).
 			dir := edge / edge_len // CW: p2 -> p1
-			if marker == 2 { // FREE_RIGHT = CCW
+			if marker == 2 { 	// FREE_RIGHT = CCW
 				dir = -dir
 			}
 			normal := linalg.cross(p1 - tip, p2 - tip)
@@ -697,7 +697,7 @@ draw_free_arrows :: proc(app: ^App, pb: ^vis.Playback, t: ^ct.Corner_Table, jitt
 			shaft_len := arrow_len - head_len
 			shaft_half_width := max(edge_len * 0.022, jitter * 0.012)
 			head_half_width := shaft_half_width * 2.2
-			inset := min(max(edge_len * 0.22, head_half_width * 1.2), edge_len * 0.40)
+			inset := min(max(edge_len * 0.05, head_half_width * 1.2), edge_len * 0.40)
 			mid := edge_mid + inward * inset
 			// Lift along the face normal so the arrow never z-fights with the face.
 			lift := normal * max(edge_len * 0.035, jitter * 0.05)
@@ -719,8 +719,18 @@ draw_free_arrows :: proc(app: ^App, pb: ^vis.Playback, t: ^ct.Corner_Table, jitt
 			rl.DrawTriangle3D(tail_r, tail_l, hb_l, color)
 			rl.DrawTriangle3D(tail_r, hb_l, hb_r, color)
 			// Filled flat head lies in the same plane as the shaft and face.
-			rl.DrawTriangle3D(head_tip, head_base + inward * head_half_width, head_base - inward * head_half_width, color)
-			rl.DrawTriangle3D(head_tip, head_base - inward * head_half_width, head_base + inward * head_half_width, color)
+			rl.DrawTriangle3D(
+				head_tip,
+				head_base + inward * head_half_width,
+				head_base - inward * head_half_width,
+				color,
+			)
+			rl.DrawTriangle3D(
+				head_tip,
+				head_base - inward * head_half_width,
+				head_base + inward * head_half_width,
+				color,
+			)
 		}
 	}
 }
