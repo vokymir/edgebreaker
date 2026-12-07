@@ -10,6 +10,7 @@ import "core:log"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "core:time"
 
 Error :: enum u8 {
 	OK          = 0,
@@ -60,6 +61,9 @@ Global :: struct {
 	//
 	tried_objs:             int,
 	errors:                 map[Work_Error][dynamic]Bad_Mesh,
+	//
+	compression_times:      [dynamic]time.Duration,
+	decompression_times:    [dynamic]time.Duration,
 }
 
 GLOB := Global{}
@@ -75,7 +79,9 @@ bad_path_is_string :: proc(
 	codec: Codec = .IRRELEVANT,
 	decoder: Decoder = .IRRELEVANT,
 ) {
-	append(&GLOB.errors[err], {path = path, codec = codec, decoder = decoder})
+	list := GLOB.errors[err]
+	append(&list, Bad_Mesh{path = path, codec = codec, decoder = decoder})
+	GLOB.errors[err] = list
 }
 
 bad_path_is_info :: proc(
@@ -84,7 +90,7 @@ bad_path_is_info :: proc(
 	codec: Codec = .IRRELEVANT,
 	decoder: Decoder = .IRRELEVANT,
 ) {
-	append(&GLOB.errors[err], {path = info.fullpath, codec = codec, decoder = decoder})
+	bad_path_is_string(err, info.fullpath, codec, decoder)
 }
 
 main :: proc() {
@@ -103,6 +109,8 @@ main :: proc() {
 	convert_everything_to_obj(false)
 	fmt.println("Testing all .obj files in assets directory")
 	test_all_objs(false)
+
+	write_wonderfulous_report()
 }
 
 convert_everything_to_obj :: proc(force: bool) {
@@ -123,6 +131,7 @@ convert_everything_to_obj :: proc(force: bool) {
 		}
 
 		if ext_lower(info.fullpath) == ".stx" {
+			done += 1
 			dir := filepath.dir(info.fullpath)
 			name := filepath.stem(info.fullpath)
 			out, _ := filepath.join(
@@ -133,7 +142,6 @@ convert_everything_to_obj :: proc(force: bool) {
 			err := obj.convert_file(info.fullpath, out)
 			if err == .None {GLOB.converted_from_stx += 1} else {GLOB.failed_stx_conversions += 1}
 
-			done += 1
 			print_progress(done, total)
 		}
 	}
@@ -160,10 +168,10 @@ test_all_objs :: proc(force: bool) {
 		}
 
 		if ext_lower(info.fullpath) == ".obj" {
+			done += 1
 			GLOB.tried_objs += 1
 			test_file(info, force)
 
-			done += 1
 			print_progress(done, total)
 		}
 	}
@@ -199,8 +207,14 @@ test_one_compression :: proc(
 	orig_mesh: ct.Corner_Table,
 	codec: ebk.Vertex_Codec_Kind,
 ) {
-	err := ebk.compress_file(info.fullpath, out, codec)
+	start := time.tick_now()
+	err, em := ebk.compress_table(orig_mesh, codec)
+	elapsed := time.tick_since(start)
 	if err != .NONE {bad(.FAILED_COMPRESSION, info, codec); return}
+	append(&GLOB.compression_times, elapsed)
+	defer ebk.destroy_em(em) // TODO: must also save the compressed file & also
+	// time the decompression & also this must be
+	// barebones
 	test_one_decompression(info, out, orig_mesh, codec, .WRAP_AND_ZIP)
 	test_one_decompression(info, out, orig_mesh, codec, .SPIRALE_REVERSI)
 }
@@ -335,4 +349,91 @@ print_progress :: proc(done, total: int) {
 
 ext_lower :: proc(path: string) -> string {
 	return strings.to_lower(filepath.ext(path), context.temp_allocator)
+}
+
+// WONDERFULOUS REPORT
+codec_str :: proc(c: Codec) -> string {
+	switch v in c {
+	case ebk.Vertex_Codec_Kind:
+		return fmt.tprintf("%v", v)
+	case My_Obscure_Codec_Info_Dont_Use_Directly:
+		return "-"
+	}
+	return "-" // nil
+}
+
+decoder_str :: proc(d: Decoder) -> string {
+	switch v in d {
+	case ebk.Decoder_Kind:
+		return fmt.tprintf("%v", v)
+	case My_Obscure_Decoder_Info_Dont_Use_Directly:
+		return "-"
+	}
+	return "-"
+}
+
+write_wonderfulous_report :: proc(path := "report.txt") -> bool {
+	sb := strings.builder_make(context.temp_allocator)
+
+	// ---- summary ----
+	total_bad := 0
+	for _, list in GLOB.errors {total_bad += len(list)}
+
+	fmt.sbprintfln(&sb, "==================== MESH TEST REPORT ====================")
+	fmt.sbprintfln(&sb, "")
+	fmt.sbprintfln(&sb, "STX -> OBJ conversion")
+	fmt.sbprintfln(&sb, "  converted : %d", GLOB.converted_from_stx)
+	fmt.sbprintfln(&sb, "  failed    : %d", GLOB.failed_stx_conversions)
+	fmt.sbprintfln(&sb, "")
+	fmt.sbprintfln(&sb, "OBJ compression tests")
+	fmt.sbprintfln(&sb, "  objs tried       : %d", GLOB.tried_objs)
+	fmt.sbprintfln(&sb, "  problems in total: %d", total_bad)
+	fmt.sbprintfln(&sb, "")
+	fmt.sbprintfln(&sb, "  %-24s %6s", "problem", "count")
+	fmt.sbprintfln(&sb, "  %-24s %6s", "-------", "-----")
+	for e in Work_Error { 	// enum order -> stable output (map order is arbitrary)
+		fmt.sbprintfln(&sb, "  %-24v %6d", e, len(GLOB.errors[e]))
+	}
+
+	// ---- details ----
+	for e in Work_Error {
+		list, ok := GLOB.errors[e]
+		if !ok || len(list) == 0 {continue}
+
+		fmt.sbprintfln(&sb, "")
+		fmt.sbprintfln(&sb, "---- %v (%d) ----", e, len(list))
+		fmt.sbprintfln(&sb, "  %-22s %-18s %s", "codec", "decoder", "path")
+		for m in list {
+			fmt.sbprintfln(
+				&sb,
+				"  %-22s %-18s %s",
+				codec_str(m.codec),
+				decoder_str(m.decoder),
+				m.path,
+			)
+		}
+	}
+
+	// ---- per-path view: which meshes fail most ----
+	// (cheap aggregation by path)
+	per_path := make(map[string]int, allocator = context.temp_allocator)
+	for e in Work_Error {
+		if e == .SKIPPED {continue}
+		for m in GLOB.errors[e] {per_path[m.path] += 1}
+	}
+	if len(per_path) > 0 {
+		fmt.sbprintfln(&sb, "")
+		fmt.sbprintfln(&sb, "---- meshes with failures: %d distinct ----", len(per_path))
+	}
+
+	text := strings.to_string(sb)
+	fmt.print(text) // also to console
+
+	err := os.write_entire_file(path, transmute([]byte)text)
+	if err != nil {
+		log.errorf("cannot write report %v: %v", path, err)
+		return false
+	}
+	log.infof("report written to %v", path)
+	return true
 }

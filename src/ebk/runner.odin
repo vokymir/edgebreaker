@@ -61,6 +61,31 @@ compress_file :: proc(
 	return trace_result(&w)
 }
 
+compress_table :: proc(
+	t: ct.Corner_Table,
+	codec: Vertex_Codec_Kind,
+	print_report_on_mesh_diagnostics_failure := false,
+	allocator := context.allocator,
+	loc := #caller_location,
+) -> (
+	Step_Error,
+	^Encoded_Mesh,
+) {
+	em, ok := compress(
+		t,
+		codec,
+		Listener{},
+		print_report_on_mesh_diagnostics_failure,
+		allocator,
+		loc,
+	)
+	if ok != .NONE {
+		return .COMPRESSION_FAILED, {}
+	}
+
+	return .NONE, em
+}
+
 // Decode `encoded` into the caller-owned `t`.
 decode_file :: proc(
 	encoded: string,
