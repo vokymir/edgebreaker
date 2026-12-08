@@ -89,8 +89,9 @@ continue without re-reading the whole history.
 ## Update (2026-12-08, per INSTRUCTIONS.md)
 - Wrap&Zip: removed "Wrap&Zip traversal" overlay box (`draw_wrap_direction_cue` + call) from `src/ebk_vis/cmd/render.odin`.
 - Fixed geometry-phase boundary jump: `wrap_corner_position` now uses replay-time corner groups during both `CONNECTIVITY` and `GEOMETRY`; undecoded vertices keep detached/jittered position and snap only on their `V` event (`vertex_done`), so first geometry step no longer jumps all vertices.
+- Fixed "new triangle pops at wrong position then snaps": in `decoder_wrap_and_zip.attach_triangle` emit gate `GLUE` before `TRI`, so replay merges gate corners before the triangle becomes visible (no intermediate unmerged frame). Trace order changed for that attach only; compression unaffected.
 - Added regressions in `src/ebk_vis/cmd/wrap_zip_test.odin`: ZIP/GLUE merge invariants (older stable, edge coincides, detached edge moves newer, no snap to final, bounded movement) + geometry-boundary no-jump check.
-- Compression UI/behavior unchanged (Wrap&Zip-only path). Build/tests pass: `ebk_vis` 16, `ebk_vis/cmd` 12, `ebk` 2.
+- Build/tests pass: `ebk_vis` 16, `ebk_vis/cmd` 12, `ebk` 2.
 - Future note (from instructions): jitter/offset can make mesh appear too broken; tune later. Spirale Reversi waits until Wrap&Zip done.
 
 ## Next steps

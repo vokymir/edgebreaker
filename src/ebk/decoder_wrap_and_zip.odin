@@ -251,11 +251,15 @@ Returns:
 */
 attach_triangle :: proc(wz: ^Wrap_a_Zip_State, edge: ct.Corner) -> (tip: ct.Corner) {
 	t := wz.t
-	tip = new_triangle(wz)
+	tip = peek_next_tip(wz^)
 
+	// Link gate before TRI so replay never sees a new triangle at an
+	// unmerged intermediate position (TRI is what makes it visible).
 	t.op[edge] = tip
 	t.op[tip] = edge
 	emit_glue(wz.common.listener, edge, tip, .CONNECTIVITY)
+
+	tip = new_triangle(wz)
 
 	t.c2v[gate_start(tip)] = t.c2v[prev(edge)]
 	t.c2v[gate_end(tip)] = t.c2v[next(edge)]

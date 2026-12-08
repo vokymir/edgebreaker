@@ -10,13 +10,12 @@ Let's break it down between individual screens.
 
 ## wrap & zip
 
-- the "Wrap&Zip traversal" info box with just one arrow should be removed.
-- the "no jump after zip" you've done is just brilliant
-- there is a new issue (old issue reintroduced): on the first step of geometry
-  phase, all vertices jump to some other coordinates. It should be an easy fix,
-  let them be where they are & only snap them to position as the geometry pass
-  does it. the "drawn position" as displayed in the "selection info" panel
-  doesn't change between the passes, but it definitely changes.
+- wonderful work with the geometry, now it is just WOW
+- GRAVE ISSUE: when creating new triangle, you create it somewhere (I assume on
+  final position) and then change the position to the displayed one. This
+  shouldn't be visible, it shouldn't be a step. It must be that (for the
+  uneducated user watching this visualization) the triangle is created already
+  at the displayed positions, because this creates a weird inconsistency.
 
 ### future work, just written down here
 

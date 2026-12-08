@@ -85,7 +85,7 @@ Layout is intentionally explicit: `default_alg_window_rect` computes compression
 Last updated: 2026-12-07. Branch: `master` (`/home/vokolovic/school/edgebreaker`). Do not push.
 
 ### Active
-- Wrap&Zip (per `INSTRUCTIONS.md`): removed "Wrap&Zip traversal" info box; fixed geometry-phase boundary jump by keeping replay-time corner-group positions through GEOMETRY (snap only on `vertex_done`/`V`). ZIP/GLUE merge uses replay-time corner union-find (`Playback.corner_parent`, older-triangle authoritative) so only newer triangle adheres to older displayed edge; no final-geometry snap during connectivity.
+- Wrap&Zip (per `INSTRUCTIONS.md`): removed traversal box; geometry boundary no-jump (corner-group positions kept through GEOMETRY, snap only on `vertex_done`/`V`). New-triangle-pop fix: `decoder_wrap_and_zip.attach_triangle` emits gate `GLUE` before `TRI` so triangle appears already attached at displayed position. ZIP/GLUE merge = replay-time corner union-find (`Playback.corner_parent`, older authoritative), no final snap during connectivity.
 - Awaiting manual visual confirmation. Regression: `src/ebk_vis/cmd/wrap_zip_test.odin`. Future: jitter can make mesh too broken; Spirale Reversi after Wrap&Zip accepted. Temp default OBJ path still set in `src/ebk_vis/cmd/main.odin` (remove before release).
 
 ### Done recently (compressed)
