@@ -19,6 +19,7 @@ test_decompression_jitter_is_deterministic_and_snaps :: proc(t: ^testing.T) {
 	vis.init_playback(&pb)
 	defer vis.destroy_playback(&pb)
 	pb.mode = .DECOMPRESS
+	pb.decoder = .SPIRALE_REVERSI
 	pb.vertex_done = make([dynamic]bool, 3)
 	pb.vertex_done[1] = true
 
@@ -30,6 +31,11 @@ test_decompression_jitter_is_deterministic_and_snaps :: proc(t: ^testing.T) {
 
 	snapped := display_position(&pb, &mesh, 1, jitter)
 	testing.expectf(t, vec_close(snapped, mesh.pos[1]), "decoded vertex did not snap: %v", snapped)
+
+	// Wrap&Zip intentionally avoids random per-vertex jitter (can cause intersections).
+	pb.decoder = .WRAP_AND_ZIP
+	wrap_undecoded := display_position(&pb, &mesh, 0, jitter)
+	testing.expectf(t, vec_close(wrap_undecoded, mesh.pos[0]), "wrap&zip undecoded vertex should stay at true position: %v", wrap_undecoded)
 
 	pb.mode = .COMPRESS
 	testing.expectf(t, vec_close(display_position(&pb, &mesh, 0, jitter), mesh.pos[0]),

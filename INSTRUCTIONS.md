@@ -10,9 +10,17 @@ Let's break it down between individual screens.
 
 ## wrap & zip
 
-- panel placement: move all temporary panels a little up, make the vertical gap
-  between stack & vertices the same as between vertices & symbols
 - gate is a little off (maybe uses some older iteration vtx positions...)
+- those are (from typst) colors of operations & gate - use that please:
+#let palette = (
+  C: yellow,
+  L: rgb("#d9a066"),
+  R: rgb("#6fa8f0"),
+  S: rgb("#5fe05f"),
+  E: rgb("#f04040"),
+  M: rgb("#c58af9"),
+)
+#let gate-clr = rgb(255, 0, 255)
 
 ## spirale reversi
 

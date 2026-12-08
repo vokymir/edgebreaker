@@ -88,12 +88,13 @@ continue without re-reading the whole history.
 
 ## Update (2026-12-08, per INSTRUCTIONS.md)
 - Wrap&Zip: removed traversal overlay.
-- Geometry boundary no-jump: replay-time corner-group positions kept through `CONNECTIVITY`+`GEOMETRY`; vertices snap only on `V` (`vertex_done`).
-- New-triangle pop fixed: `decoder_wrap_and_zip.attach_triangle` emits gate `GLUE` before `TRI`.
-- Jitter/intersection fix: removed random 3D per-vertex jitter for Wrap&Zip undecoded corners. Only unknown tip root peeled from displayed gate edge by bounded gate-relative distance; other unmerged corners stay at true position. Non-wrap decompression jitter unchanged.
-- Viewport "V positions": drawn position only; undecoded vertices show `(?, ?, ?)` (decompression). Selection info / bottom hover strip unchanged.
-- Wrap&Zip layout (`panels.odin`): vertices/components lower (extra gap under symbols); temp block pulled up further and gap above stack matches vertices<->symbols gap; holes/glues separated from pending holes by larger gap.
-- Regressions: `src/ebk_vis/cmd/wrap_zip_test.odin` (ZIP/GLUE merge + geometry no-jump). Build/tests pass: `ebk_vis` 16, `ebk_vis/cmd` 12, `ebk` 2. Spirale Reversi waits.
+- Geometry boundary no-jump: corner-group positions kept through `CONNECTIVITY`+`GEOMETRY`; snap only on `V` (`vertex_done`).
+- New-triangle pop fixed: gate `GLUE` emitted before `TRI` in `decoder_wrap_and_zip.attach_triangle`.
+- Jitter/intersection fix: no random 3D per-vertex jitter for Wrap&Zip undecoded corners (`display_position` returns true pos for Wrap&Zip); only unmerged tip-root corners peeled from gate edge (bounded, gate-relative). Non-wrap jitter unchanged.
+- Gate/ops colors: gate `#ff00ff`; CLERS/M palette C yellow, L `#d9a066`, R `#6fa8f0`, S `#5fe05f`, E `#f04040`, M `#c58af9`.
+- Gate position: peel limited to unmerged tip-root group corners; merged/gate endpoint corners use true positions (prevents peel from offsetting gate). Needs manual visual confirmation.
+- UI: viewport "V positions" drawn-only, undecoded `(?, ?, ?)`; selection/hover unchanged. Layout: vertices/components lower, temp panels up, gap above STACK == vertices<->symbols gap, holes/glues separated from pending holes.
+- Regressions: `src/ebk_vis/cmd/wrap_zip_test.odin`; adjusted `render_test` for Wrap&Zip no-jitter rule. Build/tests pass: `ebk_vis` 16, `ebk_vis/cmd` 12, `ebk` 2. Spirale Reversi waits.
 
 ## Next steps
 1. Manual smoke-test wrap&zip on mesh with holes/glues; confirm arrows are inside/lifted and ZIP visibly attaches only the newer triangle (older stable, no snap to final).

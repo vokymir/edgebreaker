@@ -85,10 +85,11 @@ Layout is intentionally explicit: `default_alg_window_rect` computes compression
 Last updated: 2026-12-07. Branch: `master` (`/home/vokolovic/school/edgebreaker`). Do not push.
 
 ### Active
-- Wrap&Zip (per `INSTRUCTIONS.md`): removed traversal box; geometry boundary no-jump (positions kept through GEOMETRY, snap only on `vertex_done`/`V`); new-triangle pop fixed (gate `GLUE` emitted before `TRI` in `decoder_wrap_and_zip.attach_triangle`). ZIP/GLUE merge = replay-time corner union-find (`Playback.corner_parent`, older authoritative), no final snap during connectivity.
-- Jitter/intersections: Wrap&Zip no longer applies random 3D per-vertex jitter to undecoded corners. Only unknown tip root peeled from displayed gate edge by bounded gate-relative distance; other unmerged corners stay at true position. Non-wrap jitter unchanged.
-- UI (Wrap&Zip): viewport "V positions" shows drawn pos only, undecoded as `(?, ?, ?)`. Selection info / hover strip unchanged. Layout: vertices/components lower (gap under symbols); temp panels moved up, gap above STACK matches vertices<->symbols gap; holes/glues separated from pending holes.
-- Awaiting manual visual confirmation. Regression: `src/ebk_vis/cmd/wrap_zip_test.odin`. Spirale Reversi after Wrap&Zip accepted. Temp default OBJ path still in `src/ebk_vis/cmd/main.odin` (remove before release).
+- Wrap&Zip (per `INSTRUCTIONS.md`): removed traversal box; geometry boundary no-jump (positions kept through GEOMETRY, snap only on `vertex_done`/`V`); new-triangle pop fixed (gate `GLUE` before `TRI` in `decoder_wrap_and_zip.attach_triangle`). ZIP/GLUE merge = replay-time corner union-find (`Playback.corner_parent`, older authoritative), no final snap during connectivity.
+- Jitter/intersections: no random 3D per-vertex jitter for Wrap&Zip undecoded corners (`display_position` true pos for Wrap&Zip). Only unmerged tip-root group corners peeled from gate edge (bounded, gate-relative); merged/gate endpoint corners stay true. Non-wrap jitter unchanged.
+- Gate/ops colors: gate `#ff00ff`; C yellow, L `#d9a066`, R `#6fa8f0`, S `#5fe05f`, E `#f04040`, M `#c58af9`.
+- UI (Wrap&Zip): viewport "V positions" drawn-only, undecoded `(?, ?, ?)`. Selection/hover unchanged. Layout: vertices/components lower; temp panels up; gap above STACK == vertices<->symbols gap; holes/glues separated from pending holes.
+- Awaiting manual visual confirmation (especially gate position). Regression: `src/ebk_vis/cmd/wrap_zip_test.odin`. Spirale Reversi after Wrap&Zip accepted. Temp default OBJ path still in `src/ebk_vis/cmd/main.odin` (remove before release).
 
 ### Done recently (compressed)
 - Compression UI fixes/polish: layout, table formats/scroll, playback slider, marks/IDs/corner rendering, cheap occlusion (3D marks + low-res depth buffer for 2D labels), label corruption fix, menu/settings naming, symbols auto-scroll.

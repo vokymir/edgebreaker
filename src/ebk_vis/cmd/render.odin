@@ -27,9 +27,9 @@ HILITE_FACE :: rl.Color{255, 216, 76, 255}
 // Components that are not currently being decoded stay on screen but fade back.
 COMPONENT_GHOST_FACE :: rl.Color{200, 212, 230, 60}
 COMPONENT_GHOST_EDGE :: rl.Color{140, 158, 186, 110}
-MAGENTA_EDGE :: rl.Color{228, 20, 150, 255}
+GATE_COLOR :: rl.Color{255, 0, 255, 255}
 VERTEX_COLOR :: rl.Color{28, 30, 36, 255}
-CORNER_COLOR :: rl.Color{228, 20, 150, 255}
+CORNER_COLOR :: rl.Color{255, 0, 255, 255}
 LABEL_TEXT :: rl.Color{24, 28, 36, 255}
 LABEL_BG :: rl.Color{255, 255, 255, 235}
 // Wrap & zip connectors. LEFT/RIGHT match the FREE_LEFT/FREE_RIGHT markers
@@ -732,7 +732,7 @@ draw_current_edge :: proc(
 	a := wrap_corner_position(pb, t, int(ct.next(c)), jitter)
 	b := wrap_corner_position(pb, t, int(ct.prev(c)), jitter)
 	rlgl.SetLineWidth(4)
-	rl.DrawLine3D(a, b, MAGENTA_EDGE)
+	rl.DrawLine3D(a, b, GATE_COLOR)
 	rlgl.SetLineWidth(1)
 
 	o := t.op[c]
@@ -741,7 +741,7 @@ draw_current_edge :: proc(
 	}
 	oa := wrap_corner_position(pb, t, int(ct.next(o)), jitter)
 	ob := wrap_corner_position(pb, t, int(ct.prev(o)), jitter)
-	draw_dashed_line_3d(oa, ob, MAGENTA_EDGE, max(view_dist * 0.025, 0.01))
+	draw_dashed_line_3d(oa, ob, GATE_COLOR, max(view_dist * 0.025, 0.01))
 }
 
 draw_corner_marker :: proc(
@@ -782,8 +782,8 @@ draw_corner_marker :: proc(
 	tip = tip + offset
 	a = a + offset
 	b = b + offset
-	rl.DrawTriangle3D(tip, a, b, MAGENTA_EDGE)
-	rl.DrawTriangle3D(tip, b, a, MAGENTA_EDGE)
+	rl.DrawTriangle3D(tip, a, b, GATE_COLOR)
+	rl.DrawTriangle3D(tip, b, a, GATE_COLOR)
 }
 
 draw_dashed_line_3d :: proc(a, b: ct.Vec3, color: rl.Color, dash: f32) {
@@ -1433,7 +1433,11 @@ vertex_position_text :: proc(
 	v: int,
 	jitter: f32,
 ) -> string {
-	if pb != nil && pb.mode == .DECOMPRESS && v >= 0 && v < len(pb.vertex_done) && !pb.vertex_done[v] {
+	if pb != nil &&
+	   pb.mode == .DECOMPRESS &&
+	   v >= 0 &&
+	   v < len(pb.vertex_done) &&
+	   !pb.vertex_done[v] {
 		return "(?, ?, ?)"
 	}
 	drawn := display_position(pb, mesh, v, jitter)
@@ -1502,15 +1506,17 @@ draw_tag :: proc(app: ^App, pos: rl.Vector2, text: string) {
 operation_color :: proc(symbol: u8) -> (rl.Color, bool) {
 	switch symbol {
 	case 'C':
-		return rl.Color{236, 104, 96, 255}, true
+		return rl.Color{255, 220, 0, 255}, true // #ffdc00
 	case 'L':
-		return rl.Color{100, 196, 124, 255}, true
+		return rl.Color{217, 160, 102, 255}, true // #d9a066
 	case 'R':
-		return rl.Color{96, 154, 236, 255}, true
+		return rl.Color{111, 168, 240, 255}, true // #6fa8f0
 	case 'S':
-		return rl.Color{236, 190, 84, 255}, true
+		return rl.Color{95, 224, 95, 255}, true // #5fe05f
 	case 'E':
-		return rl.Color{190, 126, 230, 255}, true
+		return rl.Color{240, 64, 64, 255}, true // #f04040
+	case 'M':
+		return rl.Color{197, 138, 249, 255}, true // #c58af9
 	case:
 		return {}, false
 	}
@@ -1563,6 +1569,10 @@ display_position :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, v: int, jitter:
 		return t.pos[v]
 	}
 	// Non-wrap decompression keeps the deterministic pre-snap offset.
+	// Wrap&Zip: no random jitter (caused broken/intersecting mesh); keep true pos.
+	if pb.decoder == .WRAP_AND_ZIP {
+		return t.pos[v]
+	}
 	return t.pos[v] + jitter_offset(v, jitter)
 }
 
@@ -1618,9 +1628,9 @@ wrap_corner_group_position :: proc(
 	if root < 0 || root >= len(t.c2v) {
 		root = corner
 	}
-	v := int(t.c2v[root])
+	v := int(t.c2v[corner])
 	if v < 0 || v >= len(t.pos) {
-		v = int(t.c2v[corner])
+		v = int(t.c2v[root])
 	}
 	if v < 0 || v >= len(t.pos) {
 		return {}
@@ -1628,28 +1638,27 @@ wrap_corner_group_position :: proc(
 	if v < len(pb.vertex_done) && pb.vertex_done[v] {
 		return t.pos[v]
 	}
-	// Keep unmerged vertices at their true position; detachment comes only from
-	// peeling an unknown tip away from its gate edge. Random 3D jitter made
-	// detached triangles intersect existing ones.
 	base := t.pos[v]
+	// Peel only corners that still belong to an unmerged tip-root group.
+	// Root selection is by replay-time union-find (older triangle authoritative).
 	if root % 3 != 0 {
 		return base
 	}
-
-	// The root is still the unknown tip of its triangle. Peel it away from its
-	// displayed gate edge so detached triangles read as separate pieces. The
-	// tip follows the edge it is attached to instead of jumping to final
-	// geometry, so a ZIP on that edge simply carries the tip along.
 	c := ct.Corner(root)
+	root_v := int(t.c2v[root])
+	if root_v < 0 || root_v >= len(t.pos) {
+		return base
+	}
+	root_base := t.pos[root_v]
 	gate_next := wrap_corner_group_position(pb, t, int(ct.next(c)), jitter, depth + 1)
 	gate_prev := wrap_corner_group_position(pb, t, int(ct.prev(c)), jitter, depth + 1)
 	gate_mid := (gate_next + gate_prev) * 0.5
-	away := base - gate_mid
+	away := root_base - gate_mid
 	away_len := linalg.length(away)
 	if away_len > 0.000001 {
 		away = away / away_len
 	} else {
-		normal := linalg.cross(gate_next - base, gate_prev - base)
+		normal := linalg.cross(gate_next - root_base, gate_prev - root_base)
 		n_len := linalg.length(normal)
 		away = normal / n_len if n_len > 0.000001 else ct.Vec3{0, 1, 0}
 	}
