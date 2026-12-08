@@ -92,7 +92,7 @@ continue without re-reading the whole history.
 - New-triangle pop fixed: `decoder_wrap_and_zip.attach_triangle` emits gate `GLUE` before `TRI`.
 - Jitter/intersection fix: removed random 3D per-vertex jitter for Wrap&Zip undecoded corners. Only unknown tip root peeled from displayed gate edge by bounded gate-relative distance; other unmerged corners stay at true position. Non-wrap decompression jitter unchanged.
 - Viewport "V positions": drawn position only; undecoded vertices show `(?, ?, ?)` (decompression). Selection info / bottom hover strip unchanged.
-- Wrap&Zip layout (`panels.odin`): vertices/components row lower (extra gap under symbols), temp block higher (smaller gap above stack), holes/glues separated from pending holes by larger gap.
+- Wrap&Zip layout (`panels.odin`): vertices/components lower (extra gap under symbols); temp block pulled up further and gap above stack matches vertices<->symbols gap; holes/glues separated from pending holes by larger gap.
 - Regressions: `src/ebk_vis/cmd/wrap_zip_test.odin` (ZIP/GLUE merge + geometry no-jump). Build/tests pass: `ebk_vis` 16, `ebk_vis/cmd` 12, `ebk` 2. Spirale Reversi waits.
 
 ## Next steps

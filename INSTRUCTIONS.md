@@ -12,6 +12,7 @@ Let's break it down between individual screens.
 
 - panel placement: move all temporary panels a little up, make the vertical gap
   between stack & vertices the same as between vertices & symbols
+- gate is a little off (maybe uses some older iteration vtx positions...)
 
 ## spirale reversi
 

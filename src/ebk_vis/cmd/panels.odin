@@ -142,7 +142,7 @@ wrap_zip_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
 	half := (inner_w - gap) / 2
 
 	// Received block: symbols row, vertices/components row, topology title.
-	recv_h := clamp(avail * 0.50, 210, avail - 210)
+	recv_h := clamp(avail * 0.48, 200, avail - 220)
 	sym_h := clamp(recv_h * 0.26, 80, 120)
 	topo_h := f32(TITLE_H)
 	// Extra gap so vertices/components do not sit flush under symbols.
@@ -151,8 +151,9 @@ wrap_zip_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
 	topo_y := recv_row2_y + recv_row2_h + gap
 
 	// Temporary block: stack row, holes/glues pair, pending holes row.
-	// Tighten gap so temporary panels sit higher (less dead space above stack).
-	temp_top := top + recv_h + 4
+	// Move temporary panels a little up; keep gap above stack same as
+	// vertices<->symbols gap for consistent vertical rhythm.
+	temp_top := topo_y + topo_h - 3 * gap
 	temp_h := max(bottom - temp_top, 160)
 	stack_h := clamp(temp_h * 0.32, 90, 170)
 	pair_y := temp_top + stack_h + gap
@@ -207,7 +208,7 @@ default_alg_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
 
 	// Standardized 3-row layout (explicit names so it is easy to tweak).
 	row1_h := clamp(avail * 0.34, 150, 240) // STACK / VERTICES
-	row2_h := clamp(avail * 0.16, 90, 130)  // SYMBOLS
+	row2_h := clamp(avail * 0.16, 90, 130) // SYMBOLS
 	row3_y := top + row1_h + gap + row2_h + gap
 	row3_h := bottom - row3_y // TOPOLOGY / COMPONENTS
 	if row3_h < 90 {
@@ -299,7 +300,11 @@ window_bg :: proc(name: string) -> rl.Color {
 	switch name {
 	case ebk.TABLE_SYMBOLS, ebk.TABLE_TOPOLOGY, ebk.TABLE_VERTICES, ebk.TABLE_COMPONENTS:
 		return WINDOW_SAVED_BG
-	case ebk.TABLE_STACK, ebk.TABLE_HOLES, ebk.TABLE_GLUES, ebk.TABLE_PENDING_HOLES, ebk.TABLE_HANDLE_S:
+	case ebk.TABLE_STACK,
+	     ebk.TABLE_HOLES,
+	     ebk.TABLE_GLUES,
+	     ebk.TABLE_PENDING_HOLES,
+	     ebk.TABLE_HANDLE_S:
 		return WINDOW_TEMP_BG
 	}
 	return PANEL_BG
@@ -309,7 +314,11 @@ window_title_bg :: proc(name: string) -> rl.Color {
 	switch name {
 	case ebk.TABLE_SYMBOLS, ebk.TABLE_TOPOLOGY, ebk.TABLE_VERTICES, ebk.TABLE_COMPONENTS:
 		return WINDOW_SAVED_TITLE
-	case ebk.TABLE_STACK, ebk.TABLE_HOLES, ebk.TABLE_GLUES, ebk.TABLE_PENDING_HOLES, ebk.TABLE_HANDLE_S:
+	case ebk.TABLE_STACK,
+	     ebk.TABLE_HOLES,
+	     ebk.TABLE_GLUES,
+	     ebk.TABLE_PENDING_HOLES,
+	     ebk.TABLE_HANDLE_S:
 		return WINDOW_TEMP_TITLE
 	}
 	return TITLE_BG
@@ -343,7 +352,11 @@ clamp_panel :: proc(app: ^App, p: ^Panel) {
 		p.full_h = p.rect.height
 	}
 	p.rect.x = clamp(p.rect.x, 4, max(f32(app.win_width) - p.rect.width - 4, 4))
-	p.rect.y = clamp(p.rect.y, MENU_H + 4, max(f32(app.win_height) - p.rect.height - 4, MENU_H + 4))
+	p.rect.y = clamp(
+		p.rect.y,
+		MENU_H + 4,
+		max(f32(app.win_height) - p.rect.height - 4, MENU_H + 4),
+	)
 }
 
 panel_content :: proc(p: ^Panel) -> rl.Rectangle {
@@ -386,7 +399,13 @@ draw_panel :: proc(app: ^App, p: ^Panel, min_w, min_h: f32, interactive: bool = 
 // Draws a movable, resizable, minimizable in-window panel. Only the frontmost
 // panel under the mouse is interactive; the others are drawn with raygui locked
 // so they cannot steal clicks from the panel on top.
-draw_panel_colored :: proc(app: ^App, p: ^Panel, min_w, min_h: f32, interactive: bool, bg, title_bg: rl.Color) -> bool {
+draw_panel_colored :: proc(
+	app: ^App,
+	p: ^Panel,
+	min_w, min_h: f32,
+	interactive: bool,
+	bg, title_bg: rl.Color,
+) -> bool {
 	if p == nil || !p.open {
 		return false
 	}
@@ -402,7 +421,9 @@ draw_panel_colored :: proc(app: ^App, p: ^Panel, min_w, min_h: f32, interactive:
 			p.dragging = true
 			p.drag_off = {mouse.x - p.rect.x, mouse.y - p.rect.y}
 		}
-		if !p.minimized && rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(mouse, grip_rect) {
+		if !p.minimized &&
+		   rl.IsMouseButtonPressed(.LEFT) &&
+		   rl.CheckCollisionPointRec(mouse, grip_rect) {
 			p.resizing = true
 		}
 	}
@@ -641,7 +662,12 @@ draw_step_slider :: proc(
 		return
 	}
 	label_h := f32(16)
-	track := rl.Rectangle{rect.x, rect.y + label_h + 2, rect.width, max(rect.height - label_h - 2, 10)}
+	track := rl.Rectangle {
+		rect.x,
+		rect.y + label_h + 2,
+		rect.width,
+		max(rect.height - label_h - 2, 10),
+	}
 	hit := rl.Rectangle{track.x - 6, rect.y, track.width + 12, rect.height}
 	mouse := rl.GetMousePosition()
 
@@ -661,7 +687,7 @@ draw_step_slider :: proc(
 
 	// phase-colored background segments
 	for segment in pb.phase_segments {
-		if segment.count <= 0 { continue }
+		if segment.count <= 0 {continue}
 		x := track.x + track.width * f32(segment.start) / f32(total)
 		w := track.width * f32(segment.count) / f32(total)
 		rl.DrawRectangleRec({x, track.y, max(w, 1), track.height}, phase_color(segment.phase))
@@ -670,12 +696,22 @@ draw_step_slider :: proc(
 
 	progress := clamp(f32(pb.cursor + 1) / f32(total), 0, 1)
 	cursor_x := track.x + track.width * progress
-	rl.DrawRectangleRec({cursor_x - 2, track.y - 2, 4, track.height + 4}, rl.Color{40, 44, 52, 255})
+	rl.DrawRectangleRec(
+		{cursor_x - 2, track.y - 2, 4, track.height + 4},
+		rl.Color{40, 44, 52, 255},
+	)
 
 	label_buf: [128]u8
 	phase := phase_name(pb.phase)
 	_ = fmt.bprintf(label_buf[:], "phase: %s   step %d/%d", phase, max(pb.cursor + 1, 0), total)
-	rl.DrawTextEx(ui_font(app), to_cstr(label_buf[:]), {rect.x, rect.y - 1}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	rl.DrawTextEx(
+		ui_font(app),
+		to_cstr(label_buf[:]),
+		{rect.x, rect.y - 1},
+		UI_SMALL_TEXT_SIZE,
+		0,
+		ROW_TEXT_COLOR,
+	)
 }
 
 
@@ -683,7 +719,7 @@ draw_playback_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	log := current_log(app)
 	pb := &app.playback_state
 	if len(log.events) == 0 {
-			rl.GuiLabel({rect.x + 8, rect.y + 8, rect.width - 16, 24}, "No replay loaded.")
+		rl.GuiLabel({rect.x + 8, rect.y + 8, rect.width - 16, 24}, "No replay loaded.")
 		return
 	}
 
@@ -723,7 +759,15 @@ draw_playback_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	speed_buf: [64]u8
 	// Keep speed control inside panel bounds and aligned with content.
 	slider := rl.Rectangle{rect.x + 52, y, max(rect.width - 120, 80), 18}
-	if rl.GuiSliderBar(slider, "speed", cstr(fmt.tprintf("x%g", speed), speed_buf[:]), &speed, 1, 100) != 0 {
+	if rl.GuiSliderBar(
+		   slider,
+		   "speed",
+		   cstr(fmt.tprintf("x%g", speed), speed_buf[:]),
+		   &speed,
+		   1,
+		   100,
+	   ) !=
+	   0 {
 		pb.speed = clamp(speed, 1, 100)
 	}
 }
@@ -794,12 +838,19 @@ draw_events_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool = t
 			vis.seek_playback(&app.playback_state, log, layout.clicked)
 		}
 		cursor = app.playback_state.cursor
-	} else if interactive && rl.IsMouseButtonPressed(.LEFT) && !rl.CheckCollisionPointRec(mouse, app.events.rect) {
+	} else if interactive &&
+	   rl.IsMouseButtonPressed(.LEFT) &&
+	   !rl.CheckCollisionPointRec(mouse, app.events.rect) {
 		app.event_focus = false
 	}
 
 	list_rect := layout.rect
-	rl.BeginScissorMode(i32(list_rect.x), i32(list_rect.y), i32(list_rect.width), i32(list_rect.height))
+	rl.BeginScissorMode(
+		i32(list_rect.x),
+		i32(list_rect.y),
+		i32(list_rect.width),
+		i32(list_rect.height),
+	)
 	font := ui_font(app)
 	row_text: [768]u8
 	for row in 0 ..< layout.visible {
@@ -807,8 +858,13 @@ draw_events_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool = t
 		if index >= len(log.events) {
 			break
 		}
-		row_rect := rl.Rectangle{list_rect.x, list_rect.y + f32(row) * EVENT_ROW_H, list_rect.width, EVENT_ROW_H}
-			switch {
+		row_rect := rl.Rectangle {
+			list_rect.x,
+			list_rect.y + f32(row) * EVENT_ROW_H,
+			list_rect.width,
+			EVENT_ROW_H,
+		}
+		switch {
 		case index == cursor:
 			rl.DrawRectangleRec(row_rect, rl.Color{255, 235, 170, 255})
 		case row % 2 == 1:
@@ -816,7 +872,14 @@ draw_events_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool = t
 		}
 		ev := log.events[index]
 		_ = fmt.bprintf(row_text[:], "%5d  %s", ev.line, ebk.trace_format(ev))
-		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+		rl.DrawTextEx(
+			font,
+			to_cstr(row_text[:]),
+			{row_rect.x + 6, row_rect.y + 3},
+			UI_TEXT_SIZE,
+			0,
+			ROW_TEXT_COLOR,
+		)
 	}
 	rl.EndScissorMode()
 
@@ -857,7 +920,12 @@ draw_alg_window_content :: proc(
 	}
 }
 
-draw_vertices_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, interactive: bool = true) {
+draw_vertices_window :: proc(
+	app: ^App,
+	window: ^Alg_Window,
+	rect: rl.Rectangle,
+	interactive: bool = true,
+) {
 	pb := &app.playback_state
 	if pb.mode == .DECOMPRESS {
 		draw_decoder_vertices(app, window, rect, interactive)
@@ -868,7 +936,10 @@ draw_vertices_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle,
 	header_h := f32(24)
 	y := rect.y
 	buf: [128]u8
-	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "Vertices (saved)   %d emitted", count))
+	gui_label(
+		{rect.x, y, rect.width, 20},
+		fmt.bprintf(buf[:], "Vertices (saved)   %d emitted", count),
+	)
 	y += header_h
 	if count == 0 {
 		gui_label({rect.x, y, rect.width, 20}, "(no vertices emitted yet)")
@@ -876,11 +947,23 @@ draw_vertices_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle,
 	}
 	header := rl.Rectangle{rect.x, y, rect.width, 22}
 	rl.DrawRectangleRec(header, rl.Color{228, 234, 242, 255})
-	rl.DrawTextEx(ui_font(app), "new\torig\t(correction)", {header.x + 6, header.y + 2}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	rl.DrawTextEx(
+		ui_font(app),
+		"new\torig\t(correction)",
+		{header.x + 6, header.y + 2},
+		UI_SMALL_TEXT_SIZE,
+		0,
+		ROW_TEXT_COLOR,
+	)
 	y += 24
 	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, row_h)}
 	layout := list_layout(list_rect, count, row_h, &window.scroll, &window.scrolling, interactive)
-	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
+	rl.BeginScissorMode(
+		i32(layout.rect.x),
+		i32(layout.rect.y),
+		i32(layout.rect.width),
+		i32(layout.rect.height),
+	)
 	font := ui_font(app)
 	row_text: [192]u8
 	for row in 0 ..< layout.visible {
@@ -888,11 +971,17 @@ draw_vertices_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle,
 		if index >= count {
 			break
 		}
-		row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * row_h, layout.rect.width, row_h}
+		row_rect := rl.Rectangle {
+			layout.rect.x,
+			layout.rect.y + f32(row) * row_h,
+			layout.rect.width,
+			row_h,
+		}
 		if row % 2 == 1 {
 			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
 		}
-		if layout.clicked == layout.scroll + row && double_clicked(app, panel_row_key(&window.panel, index)) {
+		if layout.clicked == layout.scroll + row &&
+		   double_clicked(app, panel_row_key(&window.panel, index)) {
 			orig := pb.vertex_row_orig[index] if index < len(pb.vertex_row_orig) else -1
 			if orig >= 0 {
 				focus_vertex(app, orig)
@@ -900,15 +989,35 @@ draw_vertices_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle,
 		}
 		orig := pb.vertex_row_orig[index] if index < len(pb.vertex_row_orig) else -1
 		val := pb.vertex_rows[index]
-		text := fmt.bprintf(row_text[:], "%d\t%d\t(%.2f %.2f %.2f)", index, orig, val[0], val[1], val[2])
+		text := fmt.bprintf(
+			row_text[:],
+			"%d\t%d\t(%.2f %.2f %.2f)",
+			index,
+			orig,
+			val[0],
+			val[1],
+			val[2],
+		)
 		row_text[len(text)] = 0
-		rl.DrawTextEx(font, cstring(&row_text[0]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+		rl.DrawTextEx(
+			font,
+			cstring(&row_text[0]),
+			{row_rect.x + 6, row_rect.y + 3},
+			UI_SMALL_TEXT_SIZE,
+			0,
+			ROW_TEXT_COLOR,
+		)
 	}
 	rl.EndScissorMode()
 	draw_vscrollbar(layout, count)
 }
 
-draw_decoder_vertices :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, interactive: bool = true) {
+draw_decoder_vertices :: proc(
+	app: ^App,
+	window: ^Alg_Window,
+	rect: rl.Rectangle,
+	interactive: bool = true,
+) {
 	pb := &app.playback_state
 	row_h := f32(LIST_ROW_H)
 	count := 0
@@ -929,12 +1038,24 @@ draw_decoder_vertices :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle
 
 	header := rl.Rectangle{rect.x, y, rect.width, 22}
 	rl.DrawRectangleRec(header, rl.Color{228, 234, 242, 255})
-	rl.DrawTextEx(ui_font(app), "vertex\tcorrection", {header.x + 6, header.y + 2}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	rl.DrawTextEx(
+		ui_font(app),
+		"vertex\tcorrection",
+		{header.x + 6, header.y + 2},
+		UI_SMALL_TEXT_SIZE,
+		0,
+		ROW_TEXT_COLOR,
+	)
 	y += 24
 
 	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, row_h)}
 	layout := list_layout(list_rect, count, row_h, &window.scroll, &window.scrolling, interactive)
-	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
+	rl.BeginScissorMode(
+		i32(layout.rect.x),
+		i32(layout.rect.y),
+		i32(layout.rect.width),
+		i32(layout.rect.height),
+	)
 	font := ui_font(app)
 	row_text: [192]u8
 	for row in 0 ..< layout.visible {
@@ -946,19 +1067,39 @@ draw_decoder_vertices :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle
 		if vertex < 0 {
 			break
 		}
-		row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * row_h, layout.rect.width, row_h}
+		row_rect := rl.Rectangle {
+			layout.rect.x,
+			layout.rect.y + f32(row) * row_h,
+			layout.rect.width,
+			row_h,
+		}
 		if vertex == pb.current_vertex {
 			rl.DrawRectangleRec(row_rect, rl.Color{255, 235, 170, 255})
 		} else if row % 2 == 1 {
 			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
 		}
-		if layout.clicked == layout.scroll + row && double_clicked(app, panel_row_key(&window.panel, vertex)) {
+		if layout.clicked == layout.scroll + row &&
+		   double_clicked(app, panel_row_key(&window.panel, vertex)) {
 			focus_vertex(app, vertex)
 		}
 		correction := pb.corrections[vertex]
-		text := fmt.bprintf(row_text[:], "%d\t(%.3f %.3f %.3f)", vertex, correction[0], correction[1], correction[2])
+		text := fmt.bprintf(
+			row_text[:],
+			"%d\t(%.3f %.3f %.3f)",
+			vertex,
+			correction[0],
+			correction[1],
+			correction[2],
+		)
 		row_text[len(text)] = 0
-		rl.DrawTextEx(font, cstring(&row_text[0]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+		rl.DrawTextEx(
+			font,
+			cstring(&row_text[0]),
+			{row_rect.x + 6, row_rect.y + 3},
+			UI_SMALL_TEXT_SIZE,
+			0,
+			ROW_TEXT_COLOR,
+		)
 	}
 	rl.EndScissorMode()
 	draw_vscrollbar(layout, count)
@@ -1041,12 +1182,24 @@ draw_sparse_table :: proc(
 	header_rect := rl.Rectangle{rect.x, y, rect.width, 22}
 	rl.DrawRectangleRec(header_rect, rl.Color{228, 234, 242, 255})
 	header_buf: [64]u8
-	rl.DrawTextEx(ui_font(app), cstr(header, header_buf[:]), {header_rect.x + 6, header_rect.y + 2}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	rl.DrawTextEx(
+		ui_font(app),
+		cstr(header, header_buf[:]),
+		{header_rect.x + 6, header_rect.y + 2},
+		UI_SMALL_TEXT_SIZE,
+		0,
+		ROW_TEXT_COLOR,
+	)
 	y += 24
 
 	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, row_h)}
 	layout := list_layout(list_rect, count, row_h, &window.scroll, &window.scrolling, interactive)
-	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
+	rl.BeginScissorMode(
+		i32(layout.rect.x),
+		i32(layout.rect.y),
+		i32(layout.rect.width),
+		i32(layout.rect.height),
+	)
 	font := ui_font(app)
 	row_text: [128]u8
 	for row in 0 ..< layout.visible {
@@ -1058,7 +1211,12 @@ draw_sparse_table :: proc(
 		if corner < 0 {
 			break
 		}
-		row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * row_h, layout.rect.width, row_h}
+		row_rect := rl.Rectangle {
+			layout.rect.x,
+			layout.rect.y + f32(row) * row_h,
+			layout.rect.width,
+			row_h,
+		}
 		if row % 2 == 1 {
 			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
 		}
@@ -1074,25 +1232,85 @@ draw_sparse_table :: proc(
 			text := fmt.bprintf(row_text[:], "%d\t%d", corner, value)
 			row_text[len(text)] = 0
 		}
-		rl.DrawTextEx(font, cstring(&row_text[0]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+		rl.DrawTextEx(
+			font,
+			cstring(&row_text[0]),
+			{row_rect.x + 6, row_rect.y + 3},
+			UI_SMALL_TEXT_SIZE,
+			0,
+			ROW_TEXT_COLOR,
+		)
 	}
 	rl.EndScissorMode()
 	draw_vscrollbar(layout, count)
 }
 
-draw_holes_window :: proc(app: ^App, window: ^Alg_Window, table: ^vis.Alg_Table, rect: rl.Rectangle, interactive: bool = true) {
-	draw_sparse_table(app, window, table, rect, interactive, "HOLES (not consumed)", "tip corner\thole len", true, false)
+draw_holes_window :: proc(
+	app: ^App,
+	window: ^Alg_Window,
+	table: ^vis.Alg_Table,
+	rect: rl.Rectangle,
+	interactive: bool = true,
+) {
+	draw_sparse_table(
+		app,
+		window,
+		table,
+		rect,
+		interactive,
+		"HOLES (not consumed)",
+		"tip corner\thole len",
+		true,
+		false,
+	)
 }
 
-draw_glues_window :: proc(app: ^App, window: ^Alg_Window, table: ^vis.Alg_Table, rect: rl.Rectangle, interactive: bool = true) {
-	draw_sparse_table(app, window, table, rect, interactive, "GLUES", "corner <> corner", false, true)
+draw_glues_window :: proc(
+	app: ^App,
+	window: ^Alg_Window,
+	table: ^vis.Alg_Table,
+	rect: rl.Rectangle,
+	interactive: bool = true,
+) {
+	draw_sparse_table(
+		app,
+		window,
+		table,
+		rect,
+		interactive,
+		"GLUES",
+		"corner <> corner",
+		false,
+		true,
+	)
 }
 
-draw_pending_holes_window :: proc(app: ^App, window: ^Alg_Window, table: ^vis.Alg_Table, rect: rl.Rectangle, interactive: bool = true) {
-	draw_sparse_table(app, window, table, rect, interactive, "PENDING HOLES", "tip corner\thole len", true, false)
+draw_pending_holes_window :: proc(
+	app: ^App,
+	window: ^Alg_Window,
+	table: ^vis.Alg_Table,
+	rect: rl.Rectangle,
+	interactive: bool = true,
+) {
+	draw_sparse_table(
+		app,
+		window,
+		table,
+		rect,
+		interactive,
+		"PENDING HOLES",
+		"tip corner\thole len",
+		true,
+		false,
+	)
 }
 
-draw_topology_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, interactive: bool = true) {
+draw_topology_window :: proc(
+	app: ^App,
+	window: ^Alg_Window,
+	rect: rl.Rectangle,
+	interactive: bool = true,
+) {
 	pb := &app.playback_state
 	count := len(pb.topology_rows)
 	row_h := f32(LIST_ROW_H)
@@ -1106,36 +1324,67 @@ draw_topology_window :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle,
 	}
 	header := rl.Rectangle{rect.x, y, rect.width, 22}
 	rl.DrawRectangleRec(header, rl.Color{228, 234, 242, 255})
-	rl.DrawTextEx(ui_font(app), "triangles\thole length", {header.x + 6, header.y + 2}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+	rl.DrawTextEx(
+		ui_font(app),
+		"triangles\thole length",
+		{header.x + 6, header.y + 2},
+		UI_SMALL_TEXT_SIZE,
+		0,
+		ROW_TEXT_COLOR,
+	)
 	y += 24
 	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, row_h)}
 	layout := list_layout(list_rect, count, row_h, &window.scroll, &window.scrolling, interactive)
-	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
+	rl.BeginScissorMode(
+		i32(layout.rect.x),
+		i32(layout.rect.y),
+		i32(layout.rect.width),
+		i32(layout.rect.height),
+	)
 	font := ui_font(app)
 	row_text: [128]u8
 	for row in 0 ..< layout.visible {
 		index := layout.scroll + row
-		if index >= count { break }
-		row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * row_h, layout.rect.width, row_h}
+		if index >= count {break}
+		row_rect := rl.Rectangle {
+			layout.rect.x,
+			layout.rect.y + f32(row) * row_h,
+			layout.rect.width,
+			row_h,
+		}
 		if row % 2 == 1 {
 			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
 		}
 		v := pb.topology_rows[index]
 		side: u8 = 'R'
-		if index < len(pb.topology_sides) && pb.topology_sides[index] != 0 { side = pb.topology_sides[index] }
-		if layout.clicked == layout.scroll + row && double_clicked(app, panel_row_key(&window.panel, index)) {
+		if index < len(pb.topology_sides) &&
+		   pb.topology_sides[index] != 0 {side = pb.topology_sides[index]}
+		if layout.clicked == layout.scroll + row &&
+		   double_clicked(app, panel_row_key(&window.panel, index)) {
 			// Topology stores NEW/step IDs; map step -> original triangle before focus.
 			focus_step_triangle(app, v[1])
 		}
 		// s_step L <> arrival{side}   hole_len
 		_ = fmt.bprintf(row_text[:], "%dL <> %d%c\t%d", v[0], v[1], side, v[2])
-		rl.DrawTextEx(font, to_cstr(row_text[:]), {row_rect.x + 6, row_rect.y + 3}, UI_SMALL_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+		rl.DrawTextEx(
+			font,
+			to_cstr(row_text[:]),
+			{row_rect.x + 6, row_rect.y + 3},
+			UI_SMALL_TEXT_SIZE,
+			0,
+			ROW_TEXT_COLOR,
+		)
 	}
 	rl.EndScissorMode()
 	draw_vscrollbar(layout, count)
 }
 
-draw_symbol_history :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, interactive: bool = true) {
+draw_symbol_history :: proc(
+	app: ^App,
+	window: ^Alg_Window,
+	rect: rl.Rectangle,
+	interactive: bool = true,
+) {
 	pb := &app.playback_state
 	decoding := pb.mode == .DECOMPRESS
 	symbols: []u8
@@ -1144,7 +1393,10 @@ draw_symbol_history :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, 
 	display: [dynamic]u8
 	if decoding {
 		remaining := vis.remaining_symbols(pb)
-		if pb.decoder == .WRAP_AND_ZIP && pb.current_step >= 0 && pb.current_symbol != 0 && !pb.finished {
+		if pb.decoder == .WRAP_AND_ZIP &&
+		   pb.current_step >= 0 &&
+		   pb.current_symbol != 0 &&
+		   !pb.finished {
 			// The symbol being processed is already consumed from `remaining`;
 			// keep it visible at the front as the highlighted current one.
 			display = make([dynamic]u8, 0, len(remaining) + 1, context.temp_allocator)
@@ -1198,9 +1450,21 @@ draw_symbol_history :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, 
 	} else if window.scroll > c.int(max_scroll) {
 		window.scroll = c.int(max_scroll)
 	}
-	layout := list_layout(content, total_lines, line_h, &window.scroll, &window.scrolling, interactive)
+	layout := list_layout(
+		content,
+		total_lines,
+		line_h,
+		&window.scroll,
+		&window.scrolling,
+		interactive,
+	)
 
-	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
+	rl.BeginScissorMode(
+		i32(layout.rect.x),
+		i32(layout.rect.y),
+		i32(layout.rect.width),
+		i32(layout.rect.height),
+	)
 
 	// Double-click a symbol to focus its triangle (best-effort). No playback seek.
 	if layout.clicked >= 0 {
@@ -1212,7 +1476,9 @@ draw_symbol_history :: proc(app: ^App, window: ^Alg_Window, rect: rl.Rectangle, 
 		if clicked_line >= 0 && clicked_line < total_lines {
 			col := int((mouse.x - layout.rect.x) / char_w)
 			idx := clicked_line * per_line + col
-			if idx >= 0 && idx < symbol_count && double_clicked(app, panel_row_key(&window.panel, idx + 1_000_000)) {
+			if idx >= 0 &&
+			   idx < symbol_count &&
+			   double_clicked(app, panel_row_key(&window.panel, idx + 1_000_000)) {
 				focus_symbol_index(app, idx)
 			}
 		}
@@ -1260,7 +1526,10 @@ draw_stack_cells :: proc(
 ) {
 	buf: [96]u8
 	y := rect.y + 2
-	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "STACK   %d gates", len(table.values)))
+	gui_label(
+		{rect.x, y, rect.width, 20},
+		fmt.bprintf(buf[:], "STACK   %d gates", len(table.values)),
+	)
 	y += 26
 
 	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, 20)}
@@ -1277,7 +1546,12 @@ draw_stack_cells :: proc(
 		&window.scrolling,
 		interactive,
 	)
-	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
+	rl.BeginScissorMode(
+		i32(layout.rect.x),
+		i32(layout.rect.y),
+		i32(layout.rect.width),
+		i32(layout.rect.height),
+	)
 	defer rl.EndScissorMode()
 
 	font := ui_font(app)
@@ -1289,17 +1563,37 @@ draw_stack_cells :: proc(
 		if index < 0 {
 			break
 		}
-		gate := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * STACK_CELL_H, layout.rect.width, STACK_CELL_H - 3}
+		gate := rl.Rectangle {
+			layout.rect.x,
+			layout.rect.y + f32(row) * STACK_CELL_H,
+			layout.rect.width,
+			STACK_CELL_H - 3,
+		}
 		active := index == table.last_index
 		rl.DrawRectangleRec(gate, active ? CELL_ACTIVE_BG : CELL_BG)
 		rl.DrawRectangleLinesEx(gate, 1, CELL_BORDER)
-		if layout.clicked == layout.scroll + row && double_clicked(app, panel_row_key(&window.panel, index)) {
+		if layout.clicked == layout.scroll + row &&
+		   double_clicked(app, panel_row_key(&window.panel, index)) {
 			focus_corner(app, table.values[index])
 		}
 		_ = fmt.bprintf(gate_buf[:], "%d", table.values[index])
-		rl.DrawTextEx(font, to_cstr(gate_buf[:]), {gate.x + 10, gate.y + 4}, UI_TEXT_SIZE, 1, CELL_TEXT)
+		rl.DrawTextEx(
+			font,
+			to_cstr(gate_buf[:]),
+			{gate.x + 10, gate.y + 4},
+			UI_TEXT_SIZE,
+			1,
+			CELL_TEXT,
+		)
 		_ = fmt.bprintf(idx_text[:], "[%d]", index)
-		rl.DrawTextEx(font, cstr(buffer_string(idx_text[:]), idx_cstr[:]), {gate.x + gate.width - 54, gate.y + 5}, UI_SMALL_TEXT_SIZE, 1, rl.Color{110, 116, 126, 255})
+		rl.DrawTextEx(
+			font,
+			cstr(buffer_string(idx_text[:]), idx_cstr[:]),
+			{gate.x + gate.width - 54, gate.y + 5},
+			UI_SMALL_TEXT_SIZE,
+			1,
+			rl.Color{110, 116, 126, 255},
+		)
 	}
 	draw_vscrollbar(layout, len(table.values))
 }
@@ -1321,7 +1615,10 @@ draw_table_rows :: proc(
 	if table.last_index >= 0 {
 		last = fmt.bprintf(last_buf[:], "last [%d] = %d", table.last_index, table.last_value)
 	}
-	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(kind_buf[:], "%s   %d values", kind, len(table.values)))
+	gui_label(
+		{rect.x, y, rect.width, 20},
+		fmt.bprintf(kind_buf[:], "%s   %d values", kind, len(table.values)),
+	)
 	y += 19
 	if last != "" {
 		gui_label({rect.x, y, rect.width, 20}, last)
@@ -1342,7 +1639,12 @@ draw_table_rows :: proc(
 		&window.scrolling,
 		interactive,
 	)
-	rl.BeginScissorMode(i32(layout.rect.x), i32(layout.rect.y), i32(layout.rect.width), i32(layout.rect.height))
+	rl.BeginScissorMode(
+		i32(layout.rect.x),
+		i32(layout.rect.y),
+		i32(layout.rect.width),
+		i32(layout.rect.height),
+	)
 	font := ui_font(app)
 	row_text: [128]u8
 	for row in 0 ..< layout.visible {
@@ -1350,13 +1652,19 @@ draw_table_rows :: proc(
 		if index >= len(table.values) {
 			break
 		}
-		row_rect := rl.Rectangle{layout.rect.x, layout.rect.y + f32(row) * LIST_ROW_H, layout.rect.width, LIST_ROW_H}
+		row_rect := rl.Rectangle {
+			layout.rect.x,
+			layout.rect.y + f32(row) * LIST_ROW_H,
+			layout.rect.width,
+			LIST_ROW_H,
+		}
 		if index == table.last_index {
 			rl.DrawRectangleRec(row_rect, rl.Color{255, 235, 170, 255})
 		} else if row % 2 == 1 {
 			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
 		}
-		if layout.clicked == layout.scroll + row && double_clicked(app, panel_row_key(&window.panel, index)) {
+		if layout.clicked == layout.scroll + row &&
+		   double_clicked(app, panel_row_key(&window.panel, index)) {
 			// COMPONENTS table stores (index -> outer boundary vertex id).
 			if window.name == ebk.TABLE_COMPONENTS {
 				focus_vertex(app, table.values[index])
@@ -1366,7 +1674,14 @@ draw_table_rows :: proc(
 		}
 		row_s := fmt.bprintf(row_text[:], "%d\t%d", index, table.values[index])
 		row_text[len(row_s)] = 0
-		rl.DrawTextEx(font, cstring(&row_text[0]), {row_rect.x + 6, row_rect.y + 3}, UI_TEXT_SIZE, 0, ROW_TEXT_COLOR)
+		rl.DrawTextEx(
+			font,
+			cstring(&row_text[0]),
+			{row_rect.x + 6, row_rect.y + 3},
+			UI_TEXT_SIZE,
+			0,
+			ROW_TEXT_COLOR,
+		)
 	}
 	rl.EndScissorMode()
 	draw_vscrollbar(layout, len(table.values))
