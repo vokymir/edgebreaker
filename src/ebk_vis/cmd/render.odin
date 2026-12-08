@@ -1571,6 +1571,7 @@ display_position :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, v: int, jitter:
 	if v < len(pb.vertex_done) && pb.vertex_done[v] {
 		return t.pos[v]
 	}
+	// Non-wrap decompression keeps the deterministic pre-snap offset.
 	return t.pos[v] + jitter_offset(v, jitter)
 }
 
@@ -1620,7 +1621,7 @@ wrap_corner_group_position :: proc(
 		if v < len(pb.vertex_done) && pb.vertex_done[v] {
 			return t.pos[v]
 		}
-		return t.pos[v] + jitter_offset(corner, jitter)
+		return t.pos[v]
 	}
 	root := vis.corner_group_root(pb, corner)
 	if root < 0 || root >= len(t.c2v) {
@@ -1636,9 +1637,10 @@ wrap_corner_group_position :: proc(
 	if v < len(pb.vertex_done) && pb.vertex_done[v] {
 		return t.pos[v]
 	}
-	// Seed the offset from the group root, not the final vertex id: wrapped
-	// copies of one vertex must stay apart until their actual merge event.
-	base := t.pos[v] + jitter_offset(root, jitter)
+	// Keep unmerged vertices at their true position; detachment comes only from
+	// peeling an unknown tip away from its gate edge. Random 3D jitter made
+	// detached triangles intersect existing ones.
+	base := t.pos[v]
 	if root % 3 != 0 {
 		return base
 	}
@@ -1660,7 +1662,9 @@ wrap_corner_group_position :: proc(
 		n_len := linalg.length(normal)
 		away = normal / n_len if n_len > 0.000001 else ct.Vec3{0, 1, 0}
 	}
-	return base + away * max(jitter * 0.35, 0.02)
+	gate_len := linalg.length(gate_next - gate_prev)
+	peel := clamp(gate_len * 0.18, max(jitter * 0.05, 0.008), max(jitter * 0.18, 0.02))
+	return base + away * peel
 }
 
 jitter_offset :: proc(v: int, amount: f32) -> ct.Vec3 {

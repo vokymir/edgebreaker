@@ -109,8 +109,8 @@ test_wrap_zip_merges_only_newer_triangle :: proc(t: ^testing.T) {
 				vec_close(oa0, oa1) && vec_close(ob0, ob1) && vec_close(oc0, oc1)
 			newer_changed :=
 				!vec_close(na0, na1) || !vec_close(nb0, nb1) || !vec_close(nc0, nc1)
-			detached_before := pre1 > jitter * 0.01 || pre2 > jitter * 0.01
-			merged_after := post1 <= 1e-5 && post2 <= 1e-5
+			detached_before := pre1 > 1e-4 || pre2 > 1e-4
+			merged_after := post1 <= 1e-4 && post2 <= 1e-4
 			moved := max(
 				linalg.length(na0 - na1),
 				max(linalg.length(nb0 - nb1), linalg.length(nc0 - nc1)),
@@ -150,23 +150,25 @@ test_wrap_zip_merges_only_newer_triangle :: proc(t: ^testing.T) {
 				kind,
 				i,
 			)
+			// A merge may legitimately land on final coords when no jitter is used,
+			// but a visibly detached merge must not move more than the peel scale.
 			testing.expectf(
 				t,
-				!snapped_to_final,
-				"%s %s %d: newer triangle snapped to final decoded geometry",
+				!detached_before || !snapped_to_final || moved <= jitter * 0.5,
+				"%s %s %d: detached merge snapped unexpectedly to final decoded geometry",
 				name,
 				kind,
 				i,
 			)
 			testing.expectf(
 				t,
-				moved <= jitter * 4 + 0.001,
-				"%s %s %d: newer triangle snapped too far (%f > %f)",
+				moved <= jitter * 2 + 0.001,
+				"%s %s %d: newer triangle moved too far (%f > %f)",
 				name,
 				kind,
 				i,
 				moved,
-				jitter * 4,
+				jitter * 2,
 			)
 		}
 		vis.destroy_playback(&pb)

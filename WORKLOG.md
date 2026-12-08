@@ -87,12 +87,12 @@ continue without re-reading the whole history.
 - Display: corner position derived from replay-time group root + root-based jitter; unmerged tip roots get peel from displayed gate edge. Geometry pass still snaps via `vertex_done`.
 
 ## Update (2026-12-08, per INSTRUCTIONS.md)
-- Wrap&Zip: removed "Wrap&Zip traversal" overlay box (`draw_wrap_direction_cue` + call) from `src/ebk_vis/cmd/render.odin`.
-- Fixed geometry-phase boundary jump: `wrap_corner_position` now uses replay-time corner groups during both `CONNECTIVITY` and `GEOMETRY`; undecoded vertices keep detached/jittered position and snap only on their `V` event (`vertex_done`), so first geometry step no longer jumps all vertices.
-- Fixed "new triangle pops at wrong position then snaps": in `decoder_wrap_and_zip.attach_triangle` emit gate `GLUE` before `TRI`, so replay merges gate corners before the triangle becomes visible (no intermediate unmerged frame). Trace order changed for that attach only; compression unaffected.
-- Added regressions in `src/ebk_vis/cmd/wrap_zip_test.odin`: ZIP/GLUE merge invariants (older stable, edge coincides, detached edge moves newer, no snap to final, bounded movement) + geometry-boundary no-jump check.
-- Build/tests pass: `ebk_vis` 16, `ebk_vis/cmd` 12, `ebk` 2.
-- Future note (from instructions): jitter/offset can make mesh appear too broken; tune later. Spirale Reversi waits until Wrap&Zip done.
+- Wrap&Zip: removed "Wrap&Zip traversal" overlay box.
+- Geometry boundary no-jump: replay-time corner-group positions kept through `CONNECTIVITY`+`GEOMETRY`; vertices snap only on `V` (`vertex_done`).
+- New-triangle pop fixed: `decoder_wrap_and_zip.attach_triangle` emits gate `GLUE` before `TRI` (triangle appears already attached).
+- Jitter/intersection fix: removed random 3D per-vertex jitter for Wrap&Zip undecoded corners (it broke mesh / caused intersections). Unmerged non-tip corners stay at true position; only unknown tip root is peeled away from displayed gate edge by bounded gate-relative amount. Non-wrap decompression jitter unchanged.
+- Regressions: `src/ebk_vis/cmd/wrap_zip_test.odin` covers ZIP/GLUE merge invariants + geometry-boundary no-jump.
+- Build/tests pass: `ebk_vis` 16, `ebk_vis/cmd` 12, `ebk` 2. Spirale Reversi waits until Wrap&Zip accepted.
 
 ## Next steps
 1. Manual smoke-test wrap&zip on mesh with holes/glues; confirm arrows are inside/lifted and ZIP visibly attaches only the newer triangle (older stable, no snap to final).

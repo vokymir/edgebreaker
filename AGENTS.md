@@ -85,8 +85,9 @@ Layout is intentionally explicit: `default_alg_window_rect` computes compression
 Last updated: 2026-12-07. Branch: `master` (`/home/vokolovic/school/edgebreaker`). Do not push.
 
 ### Active
-- Wrap&Zip (per `INSTRUCTIONS.md`): removed traversal box; geometry boundary no-jump (corner-group positions kept through GEOMETRY, snap only on `vertex_done`/`V`). New-triangle-pop fix: `decoder_wrap_and_zip.attach_triangle` emits gate `GLUE` before `TRI` so triangle appears already attached at displayed position. ZIP/GLUE merge = replay-time corner union-find (`Playback.corner_parent`, older authoritative), no final snap during connectivity.
-- Awaiting manual visual confirmation. Regression: `src/ebk_vis/cmd/wrap_zip_test.odin`. Future: jitter can make mesh too broken; Spirale Reversi after Wrap&Zip accepted. Temp default OBJ path still set in `src/ebk_vis/cmd/main.odin` (remove before release).
+- Wrap&Zip (per `INSTRUCTIONS.md`): removed traversal box; geometry boundary no-jump (positions kept through GEOMETRY, snap only on `vertex_done`/`V`); new-triangle pop fixed (gate `GLUE` emitted before `TRI` in `decoder_wrap_and_zip.attach_triangle`). ZIP/GLUE merge = replay-time corner union-find (`Playback.corner_parent`, older authoritative), no final snap during connectivity.
+- Jitter/intersections: Wrap&Zip no longer applies random 3D per-vertex jitter to undecoded corners (caused broken/intersecting mesh). Only unknown tip root is peeled away from displayed gate edge by bounded gate-relative distance; other unmerged corners stay at true position. Non-wrap decompression jitter unchanged.
+- Awaiting manual visual confirmation. Regression: `src/ebk_vis/cmd/wrap_zip_test.odin`. Spirale Reversi after Wrap&Zip accepted. Temp default OBJ path still in `src/ebk_vis/cmd/main.odin` (remove before release).
 
 ### Done recently (compressed)
 - Compression UI fixes/polish: layout, table formats/scroll, playback slider, marks/IDs/corner rendering, cheap occlusion (3D marks + low-res depth buffer for 2D labels), label corruption fix, menu/settings naming, symbols auto-scroll.
