@@ -87,12 +87,13 @@ continue without re-reading the whole history.
 - Display: corner position derived from replay-time group root + root-based jitter; unmerged tip roots get peel from displayed gate edge. Geometry pass still snaps via `vertex_done`.
 
 ## Update (2026-12-08, per INSTRUCTIONS.md)
-- Wrap&Zip: removed "Wrap&Zip traversal" overlay box.
+- Wrap&Zip: removed traversal overlay.
 - Geometry boundary no-jump: replay-time corner-group positions kept through `CONNECTIVITY`+`GEOMETRY`; vertices snap only on `V` (`vertex_done`).
-- New-triangle pop fixed: `decoder_wrap_and_zip.attach_triangle` emits gate `GLUE` before `TRI` (triangle appears already attached).
-- Jitter/intersection fix: removed random 3D per-vertex jitter for Wrap&Zip undecoded corners (it broke mesh / caused intersections). Unmerged non-tip corners stay at true position; only unknown tip root is peeled away from displayed gate edge by bounded gate-relative amount. Non-wrap decompression jitter unchanged.
-- Regressions: `src/ebk_vis/cmd/wrap_zip_test.odin` covers ZIP/GLUE merge invariants + geometry-boundary no-jump.
-- Build/tests pass: `ebk_vis` 16, `ebk_vis/cmd` 12, `ebk` 2. Spirale Reversi waits until Wrap&Zip accepted.
+- New-triangle pop fixed: `decoder_wrap_and_zip.attach_triangle` emits gate `GLUE` before `TRI`.
+- Jitter/intersection fix: removed random 3D per-vertex jitter for Wrap&Zip undecoded corners. Only unknown tip root peeled from displayed gate edge by bounded gate-relative distance; other unmerged corners stay at true position. Non-wrap decompression jitter unchanged.
+- Viewport "V positions": drawn position only; undecoded vertices show `(?, ?, ?)` (decompression). Selection info / bottom hover strip unchanged.
+- Wrap&Zip layout (`panels.odin`): vertices/components row lower (extra gap under symbols), temp block higher (smaller gap above stack), holes/glues separated from pending holes by larger gap.
+- Regressions: `src/ebk_vis/cmd/wrap_zip_test.odin` (ZIP/GLUE merge + geometry no-jump). Build/tests pass: `ebk_vis` 16, `ebk_vis/cmd` 12, `ebk` 2. Spirale Reversi waits.
 
 ## Next steps
 1. Manual smoke-test wrap&zip on mesh with holes/glues; confirm arrows are inside/lifted and ZIP visibly attaches only the newer triangle (older stable, no snap to final).

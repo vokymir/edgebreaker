@@ -1425,28 +1425,19 @@ draw_vertex_ids :: proc(
 	}
 }
 
-// Absolute vertex position. During replay the final decoded coordinate is
-// shown first and the currently drawn coordinate follows when it differs.
+// Viewport overlay: show the current drawn position only. Before a vertex is
+// decoded, show unknown coords (selection/info panels keep full details).
 vertex_position_text :: proc(
 	pb: ^vis.Playback,
 	mesh: ^ct.Corner_Table,
 	v: int,
 	jitter: f32,
 ) -> string {
-	final := mesh.pos[v]
-	drawn := display_position(pb, mesh, v, jitter)
-	if linalg.length(drawn - final) > 0.0005 {
-		return fmt.tprintf(
-			"(%.3f %.3f %.3f)  drawn (%.3f %.3f %.3f)",
-			final.x,
-			final.y,
-			final.z,
-			drawn.x,
-			drawn.y,
-			drawn.z,
-		)
+	if pb != nil && pb.mode == .DECOMPRESS && v >= 0 && v < len(pb.vertex_done) && !pb.vertex_done[v] {
+		return "(?, ?, ?)"
 	}
-	return fmt.tprintf("(%.3f %.3f %.3f)", final.x, final.y, final.z)
+	drawn := display_position(pb, mesh, v, jitter)
+	return fmt.tprintf("(%.3f %.3f %.3f)", drawn.x, drawn.y, drawn.z)
 }
 
 // A vertex is visible when at least one incident visible triangle faces the

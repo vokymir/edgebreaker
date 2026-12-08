@@ -142,22 +142,25 @@ wrap_zip_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
 	half := (inner_w - gap) / 2
 
 	// Received block: symbols row, vertices/components row, topology title.
-	recv_h := clamp(avail * 0.52, 220, avail - 200)
-	sym_h := clamp(recv_h * 0.28, 80, 130)
+	recv_h := clamp(avail * 0.50, 210, avail - 210)
+	sym_h := clamp(recv_h * 0.26, 80, 120)
 	topo_h := f32(TITLE_H)
-	recv_row2_y := top + sym_h + gap
-	recv_row2_h := max(recv_h - sym_h - gap - topo_h - gap, 70)
+	// Extra gap so vertices/components do not sit flush under symbols.
+	recv_row2_y := top + sym_h + gap * 2
+	recv_row2_h := max(recv_h - sym_h - gap * 2 - topo_h - gap, 70)
 	topo_y := recv_row2_y + recv_row2_h + gap
 
 	// Temporary block: stack row, holes/glues pair, pending holes row.
-	temp_top := top + recv_h + gap
+	// Tighten gap so temporary panels sit higher (less dead space above stack).
+	temp_top := top + recv_h + 4
 	temp_h := max(bottom - temp_top, 160)
-	stack_h := clamp(temp_h * 0.34, 90, 180)
+	stack_h := clamp(temp_h * 0.32, 90, 170)
 	pair_y := temp_top + stack_h + gap
-	pair_space := max(temp_h - stack_h - gap, 100)
-	pending_h := clamp(pair_space * 0.4, 60, 120)
-	pair_h := max(pair_space - pending_h - gap, 50)
-	pending_y := pair_y + pair_h + gap
+	pair_space := max(temp_h - stack_h - gap, 110)
+	pending_h := clamp(pair_space * 0.38, 60, 120)
+	// Give holes/glues and pending holes a visible gap (they were overlapping).
+	pair_h := max(pair_space - pending_h - gap * 2, 50)
+	pending_y := pair_y + pair_h + gap * 2
 
 	switch name {
 	case ebk.TABLE_SYMBOLS:
