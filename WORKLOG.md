@@ -83,10 +83,15 @@ continue without re-reading the whole history.
 - Build + all tests pass (`ebk_vis` 16, `ebk_vis/cmd` 10, `ebk` 2).
 
 ## Update (2026-12-07, follow-up 7)
-- Supersedes follow-up 6. ZIP now uses replay-time vertex groups instead of the final `op`/`c2v` tables: `Playback.corner_parent` is a union-find over corners, merged only when the trace replays GLUE/ZIP (`link_gate_vertices`, `link_zip_vertices`). Final topology is never consulted for connectivity splits.
-- Render rule: each corner's displayed position is derived from its group root (oldest/smallest triangle id). Wrapped copies therefore stay detached before a merge; at a ZIP the newer triangle's shared-edge corners move onto the older displayed edge, the older triangle does not move, and nothing snaps to decoded geometry (geometry pass still does the final snap).
-- Tip peel is applied to group roots that are still triangle tips, using the stable gate edge, so detached triangles stay readable across ZIP events.
-- Added regression test `src/ebk_vis/cmd/wrap_zip_test.odin`: for `paper`, `box`, `cesars_torus`, `multiple_meshes` it replays every ZIP and asserts (a) older triangle unchanged, (b) shared edge endpoints coincide after ZIP, (c) a detached edge moves the newer triangle, (d) newer triangle does not equal final decoded geometry, (e) movement stays within jitter scale.
+- Supersedes follow-up 6. ZIP/GLUE uses replay-time corner union-find (`Playback.corner_parent`), merged only on traced GLUE/ZIP (`link_edge_vertices`); final topology not used for connectivity splits. Root = older/smaller triangle id, so older triangle stays authoritative/stable and only newer merged corners move to older displayed edge. No snap to final decoded geometry during connectivity.
+- Display: corner position derived from replay-time group root + root-based jitter; unmerged tip roots get peel from displayed gate edge. Geometry pass still snaps via `vertex_done`.
+
+## Update (2026-12-08, per INSTRUCTIONS.md)
+- Wrap&Zip: removed "Wrap&Zip traversal" overlay box (`draw_wrap_direction_cue` + call) from `src/ebk_vis/cmd/render.odin`.
+- Fixed geometry-phase boundary jump: `wrap_corner_position` now uses replay-time corner groups during both `CONNECTIVITY` and `GEOMETRY`; undecoded vertices keep detached/jittered position and snap only on their `V` event (`vertex_done`), so first geometry step no longer jumps all vertices.
+- Added regressions in `src/ebk_vis/cmd/wrap_zip_test.odin`: ZIP/GLUE merge invariants (older stable, edge coincides, detached edge moves newer, no snap to final, bounded movement) + geometry-boundary no-jump check.
+- Compression UI/behavior unchanged (Wrap&Zip-only path). Build/tests pass: `ebk_vis` 16, `ebk_vis/cmd` 12, `ebk` 2.
+- Future note (from instructions): jitter/offset can make mesh appear too broken; tune later. Spirale Reversi waits until Wrap&Zip done.
 
 ## Next steps
 1. Manual smoke-test wrap&zip on mesh with holes/glues; confirm arrows are inside/lifted and ZIP visibly attaches only the newer triangle (older stable, no snap to final).

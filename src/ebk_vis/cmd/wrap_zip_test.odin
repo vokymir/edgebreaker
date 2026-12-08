@@ -175,3 +175,79 @@ test_wrap_zip_merges_only_newer_triangle :: proc(t: ^testing.T) {
 	testing.expectf(t, total_zip > 0, "no ZIP events exercised")
 	testing.expectf(t, total_glue > 0, "no GLUE events exercised")
 }
+
+@(test)
+test_wrap_zip_geometry_phase_keeps_positions :: proc(t: ^testing.T) {
+	meshes := []string{"paper.obj", "box.obj", "cesars_torus.obj"}
+	tmp, tmp_err := os.temp_dir(context.allocator)
+	defer delete(tmp)
+	if tmp_err != nil {
+		testing.expectf(t, false, "cannot locate temp directory: %v", tmp_err)
+		return
+	}
+
+	for name in meshes {
+		path := fmt.aprintf("%s../../../assets/simple/%s", #directory, name)
+		defer delete(path)
+
+		results := vis.run(path, tmp)
+		if len(results.results) < 2 {
+			vis.destroy_results(&results)
+			testing.expectf(t, false, "no decompression result for %s", name)
+			continue
+		}
+		r := results.results[1]
+		lo := ct.Vec3{1e30, 1e30, 1e30}
+		hi := ct.Vec3{-1e30, -1e30, -1e30}
+		for p in r.mesh.pos {
+			lo = {min(lo.x, p.x), min(lo.y, p.y), min(lo.z, p.z)}
+			hi = {max(hi.x, p.x), max(hi.y, p.y), max(hi.z, p.z)}
+		}
+		d := hi - lo
+		scene_radius := max(max(abs(d.x), abs(d.y)), abs(d.z)) / 2
+		jitter := max(scene_radius, 0.001) * 2 * DISPLAY_JITTER_FRACTION
+
+		first_geom := -1
+		for ev, i in r.log.events {
+			if ev.phase == .GEOMETRY {
+				first_geom = i
+				break
+			}
+		}
+		if first_geom <= 0 {
+			vis.destroy_results(&results)
+			testing.expectf(t, false, "%s: no geometry phase boundary", name)
+			continue
+		}
+
+		pb_before: vis.Playback
+		pb_after: vis.Playback
+		vis.seek_playback(&pb_before, r.log, first_geom - 1)
+		vis.seek_playback(&pb_after, r.log, first_geom)
+		defer vis.destroy_playback(&pb_before)
+		defer vis.destroy_playback(&pb_after)
+
+		checked := 0
+		for corner in 0 ..< len(r.mesh.c2v) {
+			v := int(r.mesh.c2v[corner])
+			if v < 0 || v >= len(pb_after.vertex_done) || pb_after.vertex_done[v] {
+				continue
+			}
+			before := wrap_corner_position(&pb_before, &r.mesh, corner, jitter)
+			after := wrap_corner_position(&pb_after, &r.mesh, corner, jitter)
+			testing.expectf(
+				t,
+				vec_close(before, after),
+				"%s corner %d (v%d): jumped at geometry start (%v -> %v)",
+				name,
+				corner,
+				v,
+				before,
+				after,
+			)
+			checked += 1
+		}
+		vis.destroy_results(&results)
+		testing.expectf(t, checked > 0, "%s: no undecoded corners checked", name)
+	}
+}
