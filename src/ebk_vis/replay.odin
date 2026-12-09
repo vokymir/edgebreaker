@@ -102,6 +102,9 @@ Playback :: struct {
 	// TRI event creates a triangle and true again on ZIP (or component end).
 	free: [dynamic]u8,
 	attached: [dynamic]bool,
+	// First triangle of each component. The viewport marks its base so the
+	// starting gate is readable even before the first CLERS symbol.
+	initial_triangle: [dynamic]bool,
 	// Replay-time vertex groups. A corner whose vertex has been merged by a
 	// GLUE/ZIP event points at a common root corner (union-find). Rendering
 	// derives the displayed position from that root, so triangles stay visibly
@@ -122,6 +125,11 @@ Playback :: struct {
 	vertex_emit_of_orig: [dynamic]int,
 	stack: [dynamic]int,
 	glues: [dynamic]int,
+	// Spirale Reversi topology glues are known before connectivity. `glues` is
+	// keyed by one corner and stores its partner; this parallel array stores the
+	// S step that consumes the pair so the GLUES window can drop it when the
+	// decoder actually applies that split.
+	glue_release_step: [dynamic]int,
 	zips: [dynamic]int,
 	holes: [dynamic]int,
 	hole_len: [dynamic]int,
@@ -169,6 +177,7 @@ destroy_playback :: proc(pb: ^Playback) {
 	delete(pb.vid)
 	delete(pb.free)
 	delete(pb.attached)
+	delete(pb.initial_triangle)
 	delete(pb.corner_parent)
 	delete(pb.corrections)
 	delete(pb.correction_set)
@@ -177,6 +186,7 @@ destroy_playback :: proc(pb: ^Playback) {
 	delete(pb.vertex_emit_of_orig)
 	delete(pb.stack)
 	delete(pb.glues)
+	delete(pb.glue_release_step)
 	delete(pb.zips)
 	delete(pb.holes)
 	delete(pb.hole_len)
@@ -215,6 +225,7 @@ prepare_playback :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 	resize_filled(&pb.vertex_emit_of_orig, n_vertices, -1)
 	resize_filled(&pb.free, 3 * n_triangles, 0)
 	resize_filled(&pb.attached, n_triangles, false)
+	resize_filled(&pb.initial_triangle, n_triangles, false)
 	resize_filled(&pb.corner_parent, 3 * n_triangles, -1)
 
 	pb.mode = log.mode
@@ -248,18 +259,94 @@ prepare_playback :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 		// all components visible, and this lets the not-yet-decoded ones be
 		// faded instead of looking like part of the active component.
 		component := -1
+		expect_initial := false
 		for ev in log.events {
 			#partial switch ev.kind {
 			case .COMPONENT:
 				component = ev.a
+				expect_initial = true
 			case .TRI:
 				if component >= 0 && ev.b >= 0 {
-					set_at(&pb.tri_component, ev.b / 3, component, -1)
+					tri := ev.b / 3
+					set_at(&pb.tri_component, tri, component, -1)
+					if expect_initial {
+						set_at(&pb.initial_triangle, tri, true, false)
+						expect_initial = false
+					}
 				}
 			}
 		}
+		prepare_spirale_glues(pb, log)
 	}
 	build_phase_segments(pb, log)
+}
+
+/*
+Spirale Reversi receives its topology glues up front: every topology entry
+emits a GLUE pair followed by the HANDLE_S row for that S step. Preload those
+pairs so the GLUES window starts with the complete "mapped from the beginning"
+set. The pairs are removed again when their S step is processed during
+connectivity (see `release_spirale_glues`).
+*/
+@(private)
+prepare_spirale_glues :: proc(pb: ^Playback, log: ebk.Trace_Log) {
+	pending_a := -1
+	pending_b := -1
+	for ev in log.events {
+		if ev.kind == .DECODER {
+			if ev.text != "SPIRALE_REVERSI" {
+				return
+			}
+		}
+		// Topology glues are emitted before the connectivity phase starts.
+		if ev.kind == .PHASE {
+			return
+		}
+		#partial switch ev.kind {
+		case .GLUE:
+			pending_a = ev.a
+			pending_b = ev.b
+		case .SET_TABLE:
+			if ev.text == ebk.TABLE_HANDLE_S && pending_a >= 0 {
+				add_spirale_glue(pb, pending_a, pending_b, ev.a)
+				pending_a = -1
+				pending_b = -1
+			}
+		}
+	}
+}
+
+@(private)
+add_spirale_glue :: proc(pb: ^Playback, a, b, s_step: int) {
+	if pb == nil || a < 0 || b < 0 {
+		return
+	}
+	table := ensure_table(pb, ebk.TABLE_GLUES, true)
+	set_at(&pb.glues, a, b, -1)
+	set_at(&pb.glue_release_step, a, s_step, -1)
+	set_at(&table.values, a, b, -1)
+	table.last_index = a
+	table.last_value = b
+}
+
+@(private)
+release_spirale_glues :: proc(pb: ^Playback, s_step: int) {
+	if pb == nil {
+		return
+	}
+	table := find_table(pb, ebk.TABLE_GLUES)
+	for i in 0 ..< len(pb.glue_release_step) {
+		if pb.glue_release_step[i] != s_step {
+			continue
+		}
+		if i < len(pb.glues) {
+			pb.glues[i] = -1
+		}
+		if table != nil {
+			set_at(&table.values, i, -1, -1)
+		}
+		pb.glue_release_step[i] = -1
+	}
 }
 
 @(private)
@@ -392,6 +479,11 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 			// Decoding consumes symbols instead of appending a history.
 			set_at(&pb.decode_consumed, ev.a, true, false)
 			pb.symbol_dirty = true
+			if pb.decoder == .SPIRALE_REVERSI && ev.symbol == 'S' {
+				// The topology glue for a handle/hole is pre-applied; its S step
+				// is the point at which the decoder consumes it.
+				release_spirale_glues(pb, ev.a)
+			}
 		} else {
 			append(&pb.symbol_text, ev.symbol)
 		}
@@ -429,6 +521,10 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 
 	case .VID:
 		set_at(&pb.vid, ev.a, ev.b, -1)
+		if pb.mode == .DECOMPRESS && pb.decoder == .SPIRALE_REVERSI {
+			// Spirale Reversi has no STATE events; track the highest assigned id.
+			pb.last_vertex = max(pb.last_vertex, ev.b)
+		}
 
 	case .SET_TABLE:
 		set_named_table(pb, ev.text, ev.a, ev.b)
@@ -492,6 +588,14 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		// HOLE is also emitted when a pending hole is reserved and for the outer
 		// boundary. The visible HOLES table is driven by its SET TABLE events.
 		pb.current_corner = ev.a
+		if pb.mode == .DECOMPRESS && pb.decoder == .SPIRALE_REVERSI &&
+		   pb.phase != .GEOMETRY {
+			// Spirale Reversi reserves `b` ids for each border run and does not
+			// emit a VID for every one; advance the visible last id by the run.
+			if ev.b > 0 {
+				pb.last_vertex += ev.b
+			}
+		}
 
 	case .COMPONENT:
 		if pb.mode == .DECOMPRESS && pb.phase != .GEOMETRY &&
@@ -589,10 +693,19 @@ visible_table_name :: proc(mode: ebk.Trace_Mode, decoder: ebk.Decoder_Kind, name
 	switch name {
 	case ebk.TABLE_SYMBOLS, ebk.TABLE_STACK:
 		return true
-	case ebk.TABLE_TOPOLOGY, ebk.TABLE_COMPONENTS, ebk.TABLE_VERTICES:
+	case ebk.TABLE_TOPOLOGY:
 		return mode == .COMPRESS || (mode == .DECOMPRESS && decoder == .WRAP_AND_ZIP)
-	case ebk.TABLE_GLUES, ebk.TABLE_HOLES, ebk.TABLE_PENDING_HOLES:
+	case ebk.TABLE_VERTICES, ebk.TABLE_COMPONENTS:
+		// Received tables: compression and both decompressors show them.
+		return mode == .COMPRESS || mode == .DECOMPRESS
+	case ebk.TABLE_GLUES:
+		// Wrap & Zip consumes a received glues table; Spirale Reversi preloads
+		// its topology glues instead.
+		return mode == .DECOMPRESS
+	case ebk.TABLE_HOLES, ebk.TABLE_PENDING_HOLES:
 		return mode == .DECOMPRESS && decoder == .WRAP_AND_ZIP
+	case ebk.TABLE_HANDLE_S:
+		return mode == .DECOMPRESS && decoder == .SPIRALE_REVERSI
 	}
 	return false
 }
@@ -795,6 +908,16 @@ triangle_attached :: proc(pb: ^Playback, triangle: int) -> bool {
 		return true
 	}
 	return pb.attached[triangle]
+}
+
+// True for the first triangle of a component. The Wrap & Zip viewport uses this
+// to mark the initial gate edge, which has no FREE marker of its own on a
+// boundary component.
+triangle_is_initial :: proc(pb: ^Playback, triangle: int) -> bool {
+	if pb == nil || triangle < 0 || triangle >= len(pb.initial_triangle) {
+		return false
+	}
+	return pb.initial_triangle[triangle]
 }
 
 vertex_correction :: proc(pb: ^Playback, vertex: int) -> (correction: [3]f32, ok: bool) {

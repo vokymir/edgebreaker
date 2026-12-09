@@ -156,21 +156,37 @@ test_curated_tables_match_replay_mode :: proc(t: ^testing.T) {
 			testing.expectf(t, visible_table_name(.DECOMPRESS, decoder, name), "%s should be visible while decompressing", name)
 		}
 
-		// Received tables are shared by compression and wrap & zip decompression.
-		for name in ([?]string{ebk.TABLE_TOPOLOGY, ebk.TABLE_VERTICES, ebk.TABLE_COMPONENTS}) {
+		// Received tables shared by compression and every decompressor.
+		for name in ([?]string{ebk.TABLE_VERTICES, ebk.TABLE_COMPONENTS}) {
 			testing.expectf(t, visible_table_name(.COMPRESS, decoder, name), "%s should be visible while compressing", name)
-			want := decoder == .WRAP_AND_ZIP
 			testing.expectf(
 				t,
-				visible_table_name(.DECOMPRESS, decoder, name) == want,
-				"%s visibility in %v decompression is wrong",
+				visible_table_name(.DECOMPRESS, decoder, name),
+				"%s should be visible in %v decompression",
 				name,
 				decoder,
 			)
 		}
+		// Topology is only declared by compression traces and by Wrap & Zip
+		// decompression; Spirale Reversi does not emit it.
+		testing.expectf(t, visible_table_name(.COMPRESS, decoder, ebk.TABLE_TOPOLOGY), "TOPOLOGY should be visible while compressing")
+		testing.expectf(
+			t,
+			visible_table_name(.DECOMPRESS, decoder, ebk.TABLE_TOPOLOGY) == (decoder == .WRAP_AND_ZIP),
+			"TOPOLOGY visibility in %v decompression is wrong",
+			decoder,
+		)
 
-		// Temporary wrap & zip tables only exist for that decoder.
-		for name in ([?]string{ebk.TABLE_GLUES, ebk.TABLE_HOLES, ebk.TABLE_PENDING_HOLES}) {
+		// Glues are temporary for both decompressors; holes/pending holes are
+		// wrap & zip only, while Spirale Reversi uses its HANDLE_S table.
+		testing.expectf(
+			t,
+			visible_table_name(.DECOMPRESS, decoder, ebk.TABLE_GLUES),
+			"GLUES should be visible in %v decompression",
+			decoder,
+		)
+		testing.expectf(t, !visible_table_name(.COMPRESS, decoder, ebk.TABLE_GLUES), "GLUES is decompression-only")
+		for name in ([?]string{ebk.TABLE_HOLES, ebk.TABLE_PENDING_HOLES}) {
 			want := decoder == .WRAP_AND_ZIP
 			testing.expectf(
 				t,
@@ -181,7 +197,12 @@ test_curated_tables_match_replay_mode :: proc(t: ^testing.T) {
 			)
 			testing.expectf(t, !visible_table_name(.COMPRESS, decoder, name), "%s is decompression-only", name)
 		}
-		testing.expectf(t, !visible_table_name(.DECOMPRESS, decoder, ebk.TABLE_HANDLE_S), "HANDLE_S should not be a default table")
+		testing.expectf(
+			t,
+			visible_table_name(.DECOMPRESS, decoder, ebk.TABLE_HANDLE_S) == (decoder == .SPIRALE_REVERSI),
+			"HANDLE_S should be Spirale Reversi decompression-only",
+		)
+		testing.expectf(t, !visible_table_name(.COMPRESS, decoder, ebk.TABLE_HANDLE_S), "HANDLE_S is decompression-only")
 	}
 
 	testing.expectf(t, !visible_table_name(.COMPRESS, .WRAP_AND_ZIP, ebk.TABLE_VERTEX_MARKS), "the curated set must not open every trace table")
@@ -303,6 +324,66 @@ test_semantic_events_update_declared_tables :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, find_table(&pb, "VID") == nil, "VID semantic event created an undeclared table")
 	testing.expectf(t, find_table(&pb, "ZIPS") == nil, "ZIP semantic event created an undeclared table")
+}
+
+@(private)
+count_non_negative :: proc(values: []int) -> int {
+	count := 0
+	for value in values {
+		if value >= 0 {
+			count += 1
+		}
+	}
+	return count
+}
+
+@(test)
+test_spirale_reversi_preloads_glues_and_handle_s :: proc(t: ^testing.T) {
+	events := [?]ebk.Trace_Event {
+		{kind = .MODE, text = "DECOMPRESS"},
+		{kind = .DECODER, text = "SPIRALE_REVERSI"},
+		{kind = .DEF_TABLE, text = "VERTICES", extra = "N", a = 6},
+		{kind = .DEF_TABLE, text = "HANDLE_S", extra = "DYN"},
+		{kind = .GLUE, a = 2, b = 4},
+		{kind = .SET_TABLE, text = "HANDLE_S", a = 1, b = 2},
+		{kind = .PHASE, text = "CONNECTIVITY"},
+		{kind = .COMPONENT, a = 0, b = 0},
+		{kind = .TRI, a = 1, b = 3},
+		{kind = .T, a = 1, symbol = 'S'},
+		{kind = .HOLE, a = 0, b = 3},
+		{kind = .VID, a = 0, b = 5},
+	}
+	log := ebk.Trace_Log{events = events[:], mode = .DECOMPRESS, triangles = 2}
+
+	pb: Playback
+	defer destroy_playback(&pb)
+
+	// Before connectivity: glues are preloaded from topology.
+	seek_playback(&pb, log, 5)
+	glues := find_table(&pb, ebk.TABLE_GLUES)
+	testing.expectf(t, glues != nil, "GLUES table should be created for Spirale Reversi")
+	if glues != nil {
+		testing.expect_value(t, count_non_negative(glues.values[:]), 1)
+		testing.expect_value(t, glues.values[2], 4)
+	}
+	handle := find_table(&pb, ebk.TABLE_HANDLE_S)
+	testing.expectf(t, handle != nil, "HANDLE_S table should exist")
+	if handle != nil {
+		testing.expect_value(t, handle.values[1], 2)
+	}
+
+	// The matching S step consumes the pre-applied glue.
+	seek_playback(&pb, log, 9)
+	if glues != nil {
+		testing.expect_value(t, count_non_negative(glues.values[:]), 0)
+	}
+
+	// Spirale Reversi has no STATE events; border runs and VID events advance the
+	// visible last vertex.
+	seek_playback(&pb, log, 10)
+	testing.expect_value(t, pb.last_vertex, 2)
+	seek_playback(&pb, log, 11)
+	testing.expect_value(t, pb.last_vertex, 5)
 }
 
 @(test)

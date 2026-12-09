@@ -465,16 +465,21 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 		1,
 		LABEL_TEXT,
 	)
-	if wrap_zip {
+	if wrap_zip || is_spirale(app) {
 		header := fmt.tprintf("last_tri %d    last vertex %d", pb.last_tri, pb.last_vertex)
+		if is_spirale(app) {
+			header = fmt.tprintf("last vertex %d", pb.last_vertex)
+		}
 		header_buf: [128]u8
 		cs := cstr(header, header_buf[:])
 		size := f32(UI_TEXT_SIZE)
 		w := rl.MeasureTextEx(ui_font(app), cs, size, 1).x
+		// One line below the phase/step readout on the left.
+		header_y := rect.y + 10 + size + 4
 		rl.DrawTextEx(
 			ui_font(app),
 			cs,
-			{rect.x + rect.width - w - 12, rect.y + 10},
+			{rect.x + rect.width - w - 12, header_y},
 			size,
 			1,
 			LABEL_TEXT,
@@ -586,101 +591,126 @@ draw_free_arrows :: proc(app: ^App, pb: ^vis.Playback, t: ^ct.Corner_Table, jitt
 	if pb == nil || pb.mode != .DECOMPRESS || pb.decoder != .WRAP_AND_ZIP {
 		return
 	}
-	if pb.phase == .GEOMETRY {
+	if pb.phase == .GEOMETRY || pb.finished {
 		return
 	}
 	n_triangles := len(t.c2v) / 3
-	cam_pos := camera_pos(app.camera)
 	for ti in 0 ..< n_triangles {
 		if !vis.visible_triangle(pb, ti) {
 			continue
 		}
 		for e in 0 ..< 3 {
-			c := ct.Corner(3 * ti + e)
-			marker := vis.corner_free_marker(pb, int(c))
+			corner := 3 * ti + e
+			marker := vis.corner_free_marker(pb, corner)
 			if marker == 0 {
 				continue
 			}
-			tip := wrap_corner_position(pb, t, int(c), jitter)
-			p1 := wrap_corner_position(pb, t, int(ct.next(c)), jitter)
-			p2 := wrap_corner_position(pb, t, int(ct.prev(c)), jitter)
-			center := (tip + p1 + p2) / 3
-
-			edge := p1 - p2
-			edge_len := linalg.length(edge)
-			if edge_len < 0.0001 {
-				continue
+			draw_free_arrow(app, pb, t, corner, marker, jitter)
+		}
+		// The first triangle of a boundary component has no FREE marker on its
+		// base edge, yet that edge is the starting gate. Mark it blue so the
+		// component's entry edge is just as readable as the later gates.
+		if vis.triangle_is_initial(pb, ti) {
+			tip := 3 * ti
+			component := vis.triangle_component(pb, ti)
+			current := component < 0 || pb.current_component < 0 ||
+				component == pb.current_component
+			if current && vis.corner_free_marker(pb, tip) == 0 {
+				draw_free_arrow(app, pb, t, tip, 2, jitter)
 			}
-			// CCW (front-face winding) = next(c)->prev(c), CW = prev(c)->next(c).
-			dir := edge / edge_len // CW: p2 -> p1
-			if marker == 2 { 	// FREE_RIGHT = CCW
-				dir = -dir
-			}
-			normal := linalg.cross(p1 - tip, p2 - tip)
-			n_len := linalg.length(normal)
-			if n_len < 0.000001 {
-				normal = ct.Vec3{0, 1, 0}
-				n_len = 1
-			}
-			normal = normal / n_len
-			// Keep the lift on the side the camera actually sees; otherwise the
-			// arrow can sink behind the face at some orbit angles.
-			if linalg.dot(normal, cam_pos - center) < 0 {
-				normal = -normal
-			}
-			inward := linalg.cross(normal, dir)
-			edge_mid := (p1 + p2) * 0.5
-			if linalg.dot(inward, center - edge_mid) < 0 {
-				inward = -inward
-			}
-			inward_len := linalg.length(inward)
-			if inward_len < 0.000001 {
-				continue
-			}
-			inward = inward / inward_len
-
-			// Compact arrow well inside the face, parallel to the edge.
-			arrow_len := edge_len * 0.42
-			head_len := arrow_len * 0.38
-			shaft_len := arrow_len - head_len
-			shaft_half_width := max(edge_len * 0.022, jitter * 0.012)
-			head_half_width := shaft_half_width * 2.2
-			inset := min(max(edge_len * 0.05, head_half_width * 1.2), edge_len * 0.40)
-			mid := edge_mid + inward * inset
-			// Lift along the face normal so the arrow never z-fights with the face.
-			lift := normal * max(edge_len * 0.035, jitter * 0.05)
-			mid = mid + lift
-
-			tail := mid - dir * (arrow_len * 0.5)
-			head_base := mid + dir * (shaft_len - arrow_len * 0.5)
-			head_tip := head_base + dir * head_len
-			tail_l := tail - inward * shaft_half_width
-			tail_r := tail + inward * shaft_half_width
-			hb_l := head_base - inward * shaft_half_width
-			hb_r := head_base + inward * shaft_half_width
-
-			color := FREE_LEFT_COLOR if marker == 1 else FREE_RIGHT_COLOR
-			// Draw the shaft as a thin quad: 3D line width is not reliable on all
-			// GL backends, while a quad gives a consistent, slightly thicker arrow.
-			rl.DrawTriangle3D(tail_l, tail_r, hb_r, color)
-			rl.DrawTriangle3D(tail_l, hb_r, hb_l, color)
-			rl.DrawTriangle3D(tail_r, tail_l, hb_l, color)
-			rl.DrawTriangle3D(tail_r, hb_l, hb_r, color)
-			// Filled flat head lies in the same plane as the shaft and face.
-			rl.DrawTriangle3D(
-				head_tip,
-				head_base + inward * head_half_width,
-				head_base - inward * head_half_width,
-				color,
-			)
-			rl.DrawTriangle3D(
-				head_tip,
-				head_base - inward * head_half_width,
-				head_base + inward * head_half_width,
-				color,
-			)
 		}
 	}
+}
+
+@(private)
+draw_free_arrow :: proc(
+	app: ^App,
+	pb: ^vis.Playback,
+	t: ^ct.Corner_Table,
+	corner: int,
+	marker: u8,
+	jitter: f32,
+) {
+	cam_pos := camera_pos(app.camera)
+	c := ct.Corner(corner)
+	tip := wrap_corner_position(pb, t, int(c), jitter)
+	p1 := wrap_corner_position(pb, t, int(ct.next(c)), jitter)
+	p2 := wrap_corner_position(pb, t, int(ct.prev(c)), jitter)
+	center := (tip + p1 + p2) / 3
+
+	edge := p1 - p2
+	edge_len := linalg.length(edge)
+	if edge_len < 0.0001 {
+		return
+	}
+	// CCW (front-face winding) = next(c)->prev(c), CW = prev(c)->next(c).
+	dir := edge / edge_len // CW: p2 -> p1
+	if marker == 2 { // FREE_RIGHT = CCW
+		dir = -dir
+	}
+	normal := linalg.cross(p1 - tip, p2 - tip)
+	n_len := linalg.length(normal)
+	if n_len < 0.000001 {
+		normal = ct.Vec3{0, 1, 0}
+		n_len = 1
+	}
+	normal = normal / n_len
+	// Keep the lift on the side the camera actually sees; otherwise the
+	// arrow can sink behind the face at some orbit angles.
+	if linalg.dot(normal, cam_pos - center) < 0 {
+		normal = -normal
+	}
+	inward := linalg.cross(normal, dir)
+	edge_mid := (p1 + p2) * 0.5
+	if linalg.dot(inward, center - edge_mid) < 0 {
+		inward = -inward
+	}
+	inward_len := linalg.length(inward)
+	if inward_len < 0.000001 {
+		return
+	}
+	inward = inward / inward_len
+
+	// Compact arrow well inside the face, parallel to the edge.
+	arrow_len := edge_len * 0.42
+	head_len := arrow_len * 0.38
+	shaft_len := arrow_len - head_len
+	shaft_half_width := max(edge_len * 0.022, jitter * 0.012)
+	head_half_width := shaft_half_width * 2.2
+	inset := min(max(edge_len * 0.05, head_half_width * 1.2), edge_len * 0.40)
+	mid := edge_mid + inward * inset
+	// Lift along the face normal so the arrow never z-fights with the face.
+	lift := normal * max(edge_len * 0.035, jitter * 0.05)
+	mid = mid + lift
+
+	tail := mid - dir * (arrow_len * 0.5)
+	head_base := mid + dir * (shaft_len - arrow_len * 0.5)
+	head_tip := head_base + dir * head_len
+	tail_l := tail - inward * shaft_half_width
+	tail_r := tail + inward * shaft_half_width
+	hb_l := head_base - inward * shaft_half_width
+	hb_r := head_base + inward * shaft_half_width
+
+	color := FREE_LEFT_COLOR if marker == 1 else FREE_RIGHT_COLOR
+	// Draw the shaft as a thin quad: 3D line width is not reliable on all
+	// GL backends, while a quad gives a consistent, slightly thicker arrow.
+	rl.DrawTriangle3D(tail_l, tail_r, hb_r, color)
+	rl.DrawTriangle3D(tail_l, hb_r, hb_l, color)
+	rl.DrawTriangle3D(tail_r, tail_l, hb_l, color)
+	rl.DrawTriangle3D(tail_r, hb_l, hb_r, color)
+	// Filled flat head lies in the same plane as the shaft and face.
+	rl.DrawTriangle3D(
+		head_tip,
+		head_base + inward * head_half_width,
+		head_base - inward * head_half_width,
+		color,
+	)
+	rl.DrawTriangle3D(
+		head_tip,
+		head_base - inward * head_half_width,
+		head_base + inward * head_half_width,
+		color,
+	)
 }
 
 // One-frame pulse around the triangles touched by the last ZIP event.

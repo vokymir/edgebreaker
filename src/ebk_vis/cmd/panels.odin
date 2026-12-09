@@ -121,6 +121,14 @@ is_wrap_zip :: proc(app: ^App) -> bool {
 	return pb.mode == .DECOMPRESS && pb.decoder == .WRAP_AND_ZIP
 }
 
+is_spirale :: proc(app: ^App) -> bool {
+	if app == nil {
+		return false
+	}
+	pb := &app.playback_state
+	return pb.mode == .DECOMPRESS && pb.decoder == .SPIRALE_REVERSI
+}
+
 /*
 Wrap & zip layout. Received tables stay together at the top, temporary tables
 below, so the colour split also reads as a spatial split. Topology is kept in
@@ -185,6 +193,58 @@ wrap_zip_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
 }
 
 /*
+Spirale Reversi layout mirrors the received/temporary split of Wrap & Zip.
+Received data (symbols, vertices, components) sits on top; temporary
+stack/glues/handle_s tables below, without a pending-holes row. The topology
+title slot is still reserved so the vertical rhythm matches Wrap & Zip.
+*/
+spirale_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
+	gap := f32(10)
+	left := app.playback.rect.x
+	right := f32(app.win_width) - 16
+	top := app.playback.rect.y + app.playback.rect.height + gap
+	viewport_bottom := app.viewport.rect.y + app.viewport.rect.height
+	bottom := viewport_bottom
+	if bottom <= top + 220 {
+		bottom = f32(app.win_height) - 16
+	}
+	avail := max(bottom - top, 220)
+	inner_w := max(right - left, 220)
+	half := (inner_w - gap) / 2
+
+	recv_h := clamp(avail * 0.48, 200, avail - 220)
+	sym_h := clamp(recv_h * 0.26, 80, 120)
+	topo_h := f32(TITLE_H)
+	recv_row2_y := top + sym_h + gap * 2
+	recv_row2_h := max(recv_h - sym_h - gap * 2 - topo_h - gap, 70)
+	topo_y := recv_row2_y + recv_row2_h + gap
+
+	temp_top := topo_y + topo_h - 3 * gap
+	temp_h := max(bottom - temp_top, 160)
+	stack_h := clamp(temp_h * 0.32, 90, 170)
+	pair_y := temp_top + stack_h + gap
+	pair_h := max(bottom - pair_y - gap, 80)
+
+	switch name {
+	case ebk.TABLE_SYMBOLS:
+		return {left, top, inner_w, sym_h}
+	case ebk.TABLE_VERTICES:
+		return {left, recv_row2_y, half, recv_row2_h}
+	case ebk.TABLE_COMPONENTS:
+		return {left + half + gap, recv_row2_y, half, recv_row2_h}
+	case ebk.TABLE_TOPOLOGY:
+		return {left, topo_y, inner_w, topo_h}
+	case ebk.TABLE_STACK:
+		return {left, temp_top, inner_w, stack_h}
+	case ebk.TABLE_HANDLE_S:
+		return {left, pair_y, half, pair_h}
+	case ebk.TABLE_GLUES:
+		return {left + half + gap, pair_y, half, pair_h}
+	}
+	return {left, top, inner_w, sym_h}
+}
+
+/*
 Tiling used when a table window is first opened. Compression layout (top to
 bottom): Playback, then STACK+VERTICES, then SYMBOLS, then TOPOLOGY+COMPONENTS.
 Gaps are uniform and the bottom row aligns with the viewport bottom.
@@ -192,6 +252,9 @@ Gaps are uniform and the bottom row aligns with the viewport bottom.
 default_alg_window_rect :: proc(app: ^App, name: string) -> rl.Rectangle {
 	if is_wrap_zip(app) {
 		return wrap_zip_window_rect(app, name)
+	}
+	if is_spirale(app) {
+		return spirale_window_rect(app, name)
 	}
 	gap := f32(10)
 	left := app.playback.rect.x
@@ -264,9 +327,14 @@ ensure_alg_window :: proc(app: ^App, name: string) -> ^Alg_Window {
 	window := &app.alg_windows[index]
 	window.name = owned
 	rect := default_alg_window_rect(app, name)
-	init_panel(&window.panel, owned, rect.x, rect.y, rect.width, rect.height)
+	// The trace name is an implementation detail; show the user-facing label.
+	title := owned
+	if name == ebk.TABLE_HANDLE_S {
+		title = "HOLES / HANDLES"
+	}
+	init_panel(&window.panel, title, rect.x, rect.y, rect.width, rect.height)
 	window.panel.open = true
-	if is_wrap_zip(app) && name == ebk.TABLE_TOPOLOGY {
+	if (is_wrap_zip(app) || is_spirale(app)) && name == ebk.TABLE_TOPOLOGY {
 		// Topology is received data, but its content is duplicated by the
 		// temporary holes/glues tables; start it minimized.
 		window.panel.minimized = true
@@ -277,11 +345,15 @@ ensure_alg_window :: proc(app: ^App, name: string) -> ^Alg_Window {
 }
 
 window_kind_label :: proc(app: ^App, name: string) -> string {
-	if is_wrap_zip(app) {
+	if is_wrap_zip(app) || is_spirale(app) {
 		switch name {
 		case ebk.TABLE_SYMBOLS, ebk.TABLE_TOPOLOGY, ebk.TABLE_VERTICES, ebk.TABLE_COMPONENTS:
 			return "received"
-		case ebk.TABLE_STACK, ebk.TABLE_HOLES, ebk.TABLE_GLUES, ebk.TABLE_PENDING_HOLES:
+		case ebk.TABLE_STACK,
+		     ebk.TABLE_HOLES,
+		     ebk.TABLE_GLUES,
+		     ebk.TABLE_PENDING_HOLES,
+		     ebk.TABLE_HANDLE_S:
 			return "temporary"
 		}
 		return "table"
@@ -913,6 +985,8 @@ draw_alg_window_content :: proc(
 		draw_holes_window(app, window, table, rect, interactive)
 	case ebk.TABLE_GLUES:
 		draw_glues_window(app, window, table, rect, interactive)
+	case ebk.TABLE_HANDLE_S:
+		draw_handle_s_window(app, window, table, rect, interactive)
 	case ebk.TABLE_PENDING_HOLES:
 		draw_pending_holes_window(app, window, table, rect, interactive)
 	case:
@@ -1272,6 +1346,10 @@ draw_glues_window :: proc(
 	rect: rl.Rectangle,
 	interactive: bool = true,
 ) {
+	if is_spirale(app) {
+		draw_spirale_glues_window(app, window, table, rect, interactive)
+		return
+	}
 	draw_sparse_table(
 		app,
 		window,
@@ -1283,6 +1361,173 @@ draw_glues_window :: proc(
 		false,
 		true,
 	)
+}
+
+// Spirale Reversi knows its topology glues before connectivity. Each pair is
+// shown as two corners, one below the other, and disappears once the matching
+// S step is processed.
+draw_spirale_glues_window :: proc(
+	app: ^App,
+	window: ^Alg_Window,
+	table: ^vis.Alg_Table,
+	rect: rl.Rectangle,
+	interactive: bool = true,
+) {
+	row_h := f32(LIST_ROW_H * 2)
+	count := active_value_count(table.values[:], false)
+	y := rect.y
+	title_buf: [128]u8
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(title_buf[:], "GLUES   %d pairs", count))
+	y += 24
+	if count == 0 {
+		gui_label({rect.x, y, rect.width, 20}, "(all glues applied)")
+		return
+	}
+
+	header_rect := rl.Rectangle{rect.x, y, rect.width, 22}
+	rl.DrawRectangleRec(header_rect, rl.Color{228, 234, 242, 255})
+	rl.DrawTextEx(
+		ui_font(app),
+		"corner pair",
+		{header_rect.x + 6, header_rect.y + 2},
+		UI_SMALL_TEXT_SIZE,
+		0,
+		ROW_TEXT_COLOR,
+	)
+	y += 24
+
+	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, row_h)}
+	layout := list_layout(list_rect, count, row_h, &window.scroll, &window.scrolling, interactive)
+	rl.BeginScissorMode(
+		i32(layout.rect.x),
+		i32(layout.rect.y),
+		i32(layout.rect.width),
+		i32(layout.rect.height),
+	)
+	font := ui_font(app)
+	text_a: [32]u8
+	text_b: [32]u8
+	for row in 0 ..< layout.visible {
+		k := layout.scroll + row
+		if k >= count {
+			break
+		}
+		corner := nth_active_index(table.values[:], k, false)
+		if corner < 0 {
+			break
+		}
+		row_rect := rl.Rectangle {
+			layout.rect.x,
+			layout.rect.y + f32(row) * row_h,
+			layout.rect.width,
+			row_h,
+		}
+		if row % 2 == 1 {
+			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
+		}
+		if layout.clicked == layout.scroll + row &&
+		   double_clicked(app, panel_row_key(&window.panel, corner)) {
+			focus_corner(app, corner)
+		}
+		_ = fmt.bprintf(text_a[:], "%d", corner)
+		_ = fmt.bprintf(text_b[:], "%d", table.values[corner])
+		rl.DrawTextEx(
+			font,
+			to_cstr(text_a[:]),
+			{row_rect.x + 10, row_rect.y + 2},
+			UI_SMALL_TEXT_SIZE,
+			0,
+			ROW_TEXT_COLOR,
+		)
+		rl.DrawTextEx(
+			font,
+			to_cstr(text_b[:]),
+			{row_rect.x + 10, row_rect.y + 2 + f32(LIST_ROW_H)},
+			UI_SMALL_TEXT_SIZE,
+			0,
+			ROW_TEXT_COLOR,
+		)
+	}
+	rl.EndScissorMode()
+	draw_vscrollbar(layout, count)
+}
+
+// Received HOLES/HANDLES mapping from Spirale Reversi's `handle_s`: S step ->
+// hole length. Zero-length entries are plain handles and stay visible.
+draw_handle_s_window :: proc(
+	app: ^App,
+	window: ^Alg_Window,
+	table: ^vis.Alg_Table,
+	rect: rl.Rectangle,
+	interactive: bool = true,
+) {
+	row_h := f32(LIST_ROW_H)
+	count := active_value_count(table.values[:], false)
+	y := rect.y
+	title_buf: [128]u8
+	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(title_buf[:], "HOLES / HANDLES   %d", count))
+	y += 24
+	if count == 0 {
+		gui_label({rect.x, y, rect.width, 20}, "(empty)")
+		return
+	}
+
+	header_rect := rl.Rectangle{rect.x, y, rect.width, 22}
+	rl.DrawRectangleRec(header_rect, rl.Color{228, 234, 242, 255})
+	rl.DrawTextEx(
+		ui_font(app),
+		"S step\thole len",
+		{header_rect.x + 6, header_rect.y + 2},
+		UI_SMALL_TEXT_SIZE,
+		0,
+		ROW_TEXT_COLOR,
+	)
+	y += 24
+
+	list_rect := rl.Rectangle{rect.x, y, rect.width, max(rect.y + rect.height - y, row_h)}
+	layout := list_layout(list_rect, count, row_h, &window.scroll, &window.scrolling, interactive)
+	rl.BeginScissorMode(
+		i32(layout.rect.x),
+		i32(layout.rect.y),
+		i32(layout.rect.width),
+		i32(layout.rect.height),
+	)
+	font := ui_font(app)
+	row_text: [64]u8
+	for row in 0 ..< layout.visible {
+		k := layout.scroll + row
+		if k >= count {
+			break
+		}
+		step := nth_active_index(table.values[:], k, false)
+		if step < 0 {
+			break
+		}
+		row_rect := rl.Rectangle {
+			layout.rect.x,
+			layout.rect.y + f32(row) * row_h,
+			layout.rect.width,
+			row_h,
+		}
+		if row % 2 == 1 {
+			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
+		}
+		if layout.clicked == layout.scroll + row &&
+		   double_clicked(app, panel_row_key(&window.panel, step)) {
+			focus_step_triangle(app, step)
+		}
+		_ = fmt.bprintf(row_text[:], "%d\t%d", step, table.values[step])
+		rl.DrawTextEx(
+			font,
+			to_cstr(row_text[:]),
+			{row_rect.x + 6, row_rect.y + 3},
+			UI_SMALL_TEXT_SIZE,
+			0,
+			ROW_TEXT_COLOR,
+		)
+	}
+	rl.EndScissorMode()
+	draw_vscrollbar(layout, count)
 }
 
 draw_pending_holes_window :: proc(

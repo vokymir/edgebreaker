@@ -96,11 +96,24 @@ continue without re-reading the whole history.
 - UI: viewport "V positions" drawn-only, undecoded `(?, ?, ?)`; selection/hover unchanged. Layout: vertices/components lower, temp panels up, gap above STACK == vertices<->symbols gap, holes/glues separated from pending holes.
 - Regressions: `src/ebk_vis/cmd/wrap_zip_test.odin`; adjusted `render_test` for Wrap&Zip no-jitter rule. Build/tests pass: `ebk_vis` 16, `ebk_vis/cmd` 12, `ebk` 2. Spirale Reversi waits.
 
+## Update (2026-12-09, per INSTRUCTIONS.md: Wrap & Zip finish + Spirale Reversi tables)
+- Wrap & Zip:
+  - Initial (first per component) triangle now draws a blue arrow on its base edge when no FREE marker already covers it (`initial_triangle`, `triangle_is_initial`, `draw_free_arrows`/`draw_free_arrow` split). Existing FREE arrows unchanged.
+  - Viewport upper-right `last_tri / last vertex` text moved one line down (`rect.y + 10 + UI_TEXT_SIZE + 4`).
+- Spirale Reversi:
+  - Same received tables as Wrap & Zip (`SYMBOLS`, `VERTICES`, `COMPONENTS`); `visible_table_name` now shows received tables for both decompressors and `HANDLE_S` for Spirale decompression only.
+  - Temporary `STACK` unchanged; `GLUES` preloaded from pre-connectivity topology `GLUE` + `SET TABLE HANDLE_S` pairs (`prepare_spirale_glues`), keyed by one corner, displayed as two corners stacked, and released when the matching S step is replayed (`glue_release_step`, `release_spirale_glues`).
+  - `HANDLE_S` window (`HOLES / HANDLES`) shows S step + hole length from `handle_s`; zero-length plain handles stay visible (generic sparse "drop zero" not reused).
+  - Viewport upper-right shows `last vertex`, derived from SPIRALE `VID` ids and reserved border-run lengths (`HOLE` events); no `STATE` events in SPIRALE.
+  - `spirale_window_rect` mirrors the received/temporary split (received on top, stack then holes/handles+glues below).
+- Tests: `run_test.odin` covers table visibility and preloaded glue/HANDLE_S/last-vertex replay. Build + `ebk_vis` 17 + `ebk_vis/cmd` 12 + `ebk` 2 pass.
+- Notes: `odin test src/ebk_vis/cmd` can be flaky under parallel threads because tests share temp output names (`cesars_torus.obj: no geometry phase boundary`); rerunning/focused test passes. Temporary default OBJ path in `main.odin` still to remove before release.
+
 ## Next steps
 1. Manual smoke-test wrap&zip on mesh with holes/glues; confirm arrows are inside/lifted and ZIP visibly attaches only the newer triangle (older stable, no snap to final).
 2. Add optional playback pause-on-ZIP if flash too subtle; keep compression unaffected.
 3. Investigate/fix `odin test src/ebk_vis/cmd` Windows runner slice-index failure.
-4. After wrap&zip accepted, start Spirale Reversi per INSTRUCTIONS.
+4. Manual visual check of Spirale Reversi glue/handle tables and last-vertex readout.
 
 ## Files touched (this session)
 - `src/ebk/events.odin`, `src/ebk/trace.odin`, `src/ebk/decoder_wrap_and_zip.odin`
