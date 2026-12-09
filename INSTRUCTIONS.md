@@ -14,13 +14,16 @@ Let's break it down between individual screens.
 - its important that any change doesn't change the behaviour of this
   window/panels
 
+- IMPORTANT THING: it has a big issue with performance - the other methods has
+  them too, but in wrap & zip it freezes on me a lot
+
 ## spirale reversi
 
-- you are missing a temp panel for glues - the opposite corners which are mapped
-  from the beginning should be displayed in a table - just which 2 corners are
-  glues, one below other one. after the glue is applied, it should vanish from
-  this table (the place for it is there, but it isn't)
-- make sure that after the "randomized vtx position" no triangle is too much
-  deformed - just reduce that a little
-- in viewport window, remove the Marks option and, orig/new vtx&tri ids (only
-  new) - same as in the wrap&zip.
+- its almost done, ok - don't break it!
+
+- it starts by showing everything - but the 1st frame should be empty, just as
+  in w&z
+- in multiple component, always show only the already decoded ones (relates to
+  the previous point)
+- the panel for vertices should just be filled from the start (same as in the
+  w&z)
