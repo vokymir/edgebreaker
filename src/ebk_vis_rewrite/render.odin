@@ -30,7 +30,8 @@ draw_viewport :: proc(app: ^App, rect: rl.Rectangle) {
 	update_camera(&app.camera, rect, !app.path_edit && !app.output_edit, mouse_ok)
 
 	cam := camera3d(app.camera)
-	app.hover_triangle, app.hover_vertex = pick_triangle(app, pb, &r.mesh, cam, rect)
+	jitter := display_jitter(app)
+	app.hover_triangle, app.hover_vertex = pick_triangle(app, pb, &r.mesh, cam, rect, jitter)
 	handle_viewport_click(app, over_controls)
 
 	near, far := camera_clip_planes(app.camera)
@@ -49,17 +50,23 @@ draw_viewport :: proc(app: ^App, rect: rl.Rectangle) {
 	)
 	rl.BeginMode3D(cam)
 	rlgl.SetMatrixProjection(rl.MatrixPerspective(FOVY * math.RAD_PER_DEG, aspect, near, far))
-	draw_mesh(app, pb, &r.mesh)
-	draw_marks(app, pb, &r.mesh, cam)
+	draw_mesh(app, pb, &r.mesh, jitter)
+	draw_marks(app, pb, &r.mesh, cam, jitter)
 	rl.EndMode3D()
 	rlgl.Viewport(0, 0, i32(rl.GetScreenWidth()), i32(rl.GetScreenHeight()))
 	rlgl.SetClipPlanes(0.05, 4000.0)
 
-	draw_id_labels(app, pb, &r.mesh, cam, rect)
+	draw_id_labels(app, pb, &r.mesh, cam, rect, jitter)
 	draw_viewport_header(app, pb, rect)
 	draw_viewport_controls(app, rect)
 	draw_pick_info(app, pb, &r.mesh, rect)
 	draw_viewport_hint(app, rect)
+}
+
+// Replay jitter is proportional to the framed scene, so it looks the same on a
+// small mesh and a large one.
+display_jitter :: proc(app: ^App) -> f32 {
+	return max(app.camera.scene_radius, 0.001) * 2 * DISPLAY_JITTER_FRACTION
 }
 
 draw_viewport_message :: proc(app: ^App, rect: rl.Rectangle, text: string) {
@@ -74,7 +81,7 @@ draw_viewport_message :: proc(app: ^App, rect: rl.Rectangle, text: string) {
 	)
 }
 
-draw_mesh :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table) {
+draw_mesh :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, jitter: f32) {
 	if mesh == nil {
 		return
 	}
@@ -84,10 +91,10 @@ draw_mesh :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table) {
 		if !visible_triangle(pb, triangle) {
 			continue
 		}
-		c0 := triangle * 3
-		a := mesh.pos[mesh.c2v[c0 + 0]]
-		b := mesh.pos[mesh.c2v[c0 + 1]]
-		c := mesh.pos[mesh.c2v[c0 + 2]]
+		a, b, c, ok := triangle_positions(pb, mesh, triangle, jitter)
+		if !ok {
+			continue
+		}
 		rl.DrawTriangle3D(a, b, c, face_color(app, pb, triangle))
 	}
 
@@ -97,11 +104,12 @@ draw_mesh :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table) {
 			continue
 		}
 		current := triangle == pb.current_triangle
+		c0 := triangle * 3
 		for i in 0 ..< 3 {
-			corner := triangle * 3 + i
-			next := triangle * 3 + (i + 1) % 3
-			a := mesh.pos[mesh.c2v[corner]]
-			b := mesh.pos[mesh.c2v[next]]
+			corner := c0 + i
+			next := c0 + (i + 1) % 3
+			a := wrap_corner_position(pb, mesh, corner, jitter)
+			b := wrap_corner_position(pb, mesh, next, jitter)
 			boundary := corner < len(mesh.op) && mesh.op[corner] < 0
 			color := EDGE_COLOR
 			if current {
@@ -129,7 +137,7 @@ Marks are drawn in 3D so they stay attached to the mesh while the camera moves.
 The X and ring are built in the camera plane to keep them readable from any
 angle.
 */
-draw_marks :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D) {
+draw_marks :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D, jitter: f32) {
 	if !app.show_marks || mesh == nil {
 		return
 	}
@@ -140,7 +148,7 @@ draw_marks :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Cam
 
 	for vertex in 0 ..< len(mesh.pos) {
 		mark := pb.marks[vertex] if vertex < len(pb.marks) else 0
-		pos := mesh.pos[vertex]
+		pos := display_position(pb, mesh, vertex, jitter)
 		switch mark {
 		case 0:
 			rl.DrawPoint3D(pos, MARK_UNVISITED)
@@ -153,10 +161,12 @@ draw_marks :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Cam
 	}
 
 	if pb.current_vertex >= 0 && pb.current_vertex < len(mesh.pos) {
-		rl.DrawSphere(mesh.pos[pb.current_vertex], radius * 2.2, CURRENT_VERTEX)
+		pos := display_position(pb, mesh, pb.current_vertex, jitter)
+		rl.DrawSphere(pos, radius * 2.2, CURRENT_VERTEX)
 	}
 	if pb.current_corner >= 0 && pb.current_corner < len(mesh.c2v) {
-		rl.DrawSphere(mesh.pos[mesh.c2v[pb.current_corner]], radius * 2.2, CURRENT_CORNER)
+		pos := wrap_corner_position(pb, mesh, pb.current_corner, jitter)
+		rl.DrawSphere(pos, radius * 2.2, CURRENT_CORNER)
 	}
 }
 
@@ -165,29 +175,29 @@ draw_mark_cross :: proc(center: ct.Vec3, right, up: ct.Vec3, length: f32, color:
 	rl.DrawLine3D(center - up * length, center + up * length, color)
 }
 
-draw_id_labels :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D, rect: rl.Rectangle) {
+draw_id_labels :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D, rect: rl.Rectangle, jitter: f32) {
 	if !app.show_tri_ids && !app.show_vert_ids {
 		return
 	}
 	if app.show_tri_ids {
-		draw_triangle_ids(app, pb, mesh, cam, rect)
+		draw_triangle_ids(app, pb, mesh, cam, rect, jitter)
 	}
 	if app.show_vert_ids {
-		draw_vertex_ids(app, pb, mesh, cam, rect)
+		draw_vertex_ids(app, pb, mesh, cam, rect, jitter)
 	}
 }
 
-draw_triangle_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D, rect: rl.Rectangle) {
+draw_triangle_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D, rect: rl.Rectangle, jitter: f32) {
 	triangle_count := len(mesh.c2v) / 3
 	cam_pos := camera_pos(app.camera)
 	for triangle in 0 ..< triangle_count {
 		if !visible_triangle(pb, triangle) {
 			continue
 		}
-		c0 := triangle * 3
-		a := mesh.pos[mesh.c2v[c0 + 0]]
-		b := mesh.pos[mesh.c2v[c0 + 1]]
-		c := mesh.pos[mesh.c2v[c0 + 2]]
+		a, b, c, triangle_ok := triangle_positions(pb, mesh, triangle, jitter)
+		if !triangle_ok {
+			continue
+		}
 		center := (a + b + c) / 3
 		if linalg.dot(linalg.cross(b - a, c - a), cam_pos - center) <= 0 {
 			continue
@@ -227,9 +237,10 @@ draw_triangle_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam:
 	}
 }
 
-draw_vertex_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D, rect: rl.Rectangle) {
+draw_vertex_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D, rect: rl.Rectangle, jitter: f32) {
 	for vertex in 0 ..< len(mesh.pos) {
-		screen, ok := world_to_viewport(mesh.pos[vertex], cam, rect)
+		pos := display_position(pb, mesh, vertex, jitter)
+		screen, ok := world_to_viewport(pos, cam, rect)
 		if !ok {
 			continue
 		}
@@ -364,6 +375,7 @@ pick_triangle :: proc(
 	mesh: ^ct.Corner_Table,
 	cam: rl.Camera3D,
 	rect: rl.Rectangle,
+	jitter: f32,
 ) -> (triangle: int, vertex: int) {
 	triangle = -1
 	vertex = -1
@@ -378,9 +390,10 @@ pick_triangle :: proc(
 			continue
 		}
 		c0 := tri * 3
-		a := mesh.pos[mesh.c2v[c0 + 0]]
-		b := mesh.pos[mesh.c2v[c0 + 1]]
-		c := mesh.pos[mesh.c2v[c0 + 2]]
+		a, b, c, ok := triangle_positions(pb, mesh, tri, jitter)
+		if !ok {
+			continue
+		}
 		sa, da, oka := world_to_viewport_depth(a, cam, rect)
 		sb, db, okb := world_to_viewport_depth(b, cam, rect)
 		sc, dc, okc := world_to_viewport_depth(c, cam, rect)

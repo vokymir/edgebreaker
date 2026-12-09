@@ -163,6 +163,16 @@ draw_menu :: proc(app: ^App) {
 	}
 	x += 58
 
+	if app.replay_ready && app.replay.mode == .DECOMPRESS {
+		text := "Distort: on" if app.distort_geometry else "Distort: off"
+		button_buf: [64]u8
+		if rl.GuiButton({x, 6, 132, 28}, cstr(text, button_buf[:])) {
+			app.distort_geometry = !app.distort_geometry
+			app.replay.distort_geometry = app.distort_geometry
+		}
+		x += 140
+	}
+
 	if len(app.results.results) > 0 {
 		rl.GuiLabel({w - 336, 10, 76, 20}, "Replay:")
 		_ = rl.GuiComboBox({w - 258, 6, 250, 28}, to_cstr(app.result_text[:]), &app.result_combo)

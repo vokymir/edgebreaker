@@ -12,6 +12,9 @@ RESULT_TEXT_CAP :: 512
 UI_TEXT_SIZE :: 20
 UI_SMALL_TEXT_SIZE :: 18
 LIST_ROW_H :: 30
+// Replay starts from a small deterministic offset per vertex, proportional to
+// the framed scene. Kept subtle so undecoded triangles still read as mesh.
+DISPLAY_JITTER_FRACTION :: f32(0.04)
 
 BACKGROUND :: rl.Color{238, 242, 246, 255}
 MENU_BG :: rl.Color{246, 248, 251, 255}
