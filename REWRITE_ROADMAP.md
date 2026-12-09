@@ -70,11 +70,11 @@ src/ebk_vis_rewrite/
 
 ### Phase 2 — Mesh and camera
 
-- [ ] `camera.odin`: orbit/fly, fit, clip planes, viewport aspect.
-- [ ] `render.odin`: draw triangles/edges from `Corner_Table`, viewport scissor
+- [x] `camera.odin`: orbit/fly, fit, clip planes, viewport aspect.
+- [x] `render.odin`: draw triangles/edges from `Corner_Table`, viewport scissor
       and panel-matched projection.
-- [ ] Menu: Fit, camera mode.
-- [ ] Drag/drop an OBJ in the settings screen.
+- [x] Menu: Fit, camera mode.
+- [x] Drag/drop an OBJ in the settings screen.
 
 ### Phase 3 — Replay model
 
@@ -146,4 +146,4 @@ For each mesh, run both visualizers with the same OBJ:
 
 ## Current step
 
-Phase 2 — mesh and camera (next).
+Phase 3 — replay model (next).

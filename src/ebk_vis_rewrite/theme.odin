@@ -21,6 +21,9 @@ PANEL_BORDER :: rl.Color{150, 164, 184, 255}
 PANEL_TEXT :: rl.Color{36, 44, 58, 255}
 STATUS_TEXT :: rl.Color{60, 72, 90, 255}
 VIEWPORT_BG :: rl.Color{250, 250, 247, 255}
+FACE_COLOR :: rl.Color{232, 236, 242, 255}
+EDGE_COLOR :: rl.Color{120, 132, 150, 255}
+BOUNDARY_EDGE :: rl.Color{40, 44, 52, 255}
 SAVED_BG :: rl.Color{236, 246, 238, 248}
 SAVED_TITLE :: rl.Color{214, 232, 218, 255}
 TEMP_BG :: rl.Color{248, 242, 232, 248}

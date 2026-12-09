@@ -152,6 +152,18 @@ draw_menu :: proc(app: ^App) {
 	}
 	x += 140
 
+	camera_text := "Cam: orbit" if app.camera.mode == .ORBIT else "Cam: fly"
+	button_buf: [64]u8
+	if rl.GuiButton({x, 6, 120, 28}, cstr(camera_text, button_buf[:])) {
+		toggle_camera_mode(&app.camera)
+	}
+	x += 128
+
+	if rl.GuiButton({x, 6, 50, 28}, "Fit") {
+		frame_camera(&app.camera, current_result_mesh(app), viewport_aspect(app))
+	}
+	x += 58
+
 	if len(app.results.results) > 0 {
 		rl.GuiLabel({w - 336, 10, 76, 20}, "Replay:")
 		_ = rl.GuiComboBox({w - 258, 6, 250, 28}, to_cstr(app.result_text[:]), &app.result_combo)
@@ -184,17 +196,6 @@ draw_vis :: proc(app: ^App) {
 		}
 	}
 	draw_status(app, 8, f32(app.win_height) - 24, f32(app.win_width) - 16)
-}
-
-draw_viewport :: proc(app: ^App, rect: rl.Rectangle) {
-	rl.DrawRectangleRec(rect, VIEWPORT_BG)
-	r := current_result(app)
-	text := "No mesh yet. Run a mesh from Settings."
-	if r != nil {
-		text = fmt.tprintf("%s: %d events, %d triangles", r.label, len(r.log.events), len(r.mesh.c2v) / 3)
-	}
-	text_buf: [256]u8
-	rl.DrawTextEx(ui_font(app), cstr(text, text_buf[:]), {rect.x + 14, rect.y + 14}, UI_TEXT_SIZE, 1, PANEL_TEXT)
 }
 
 draw_playback_panel :: proc(app: ^App, rect: rl.Rectangle) {

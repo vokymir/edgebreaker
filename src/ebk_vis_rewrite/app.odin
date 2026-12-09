@@ -6,6 +6,8 @@ Frame order is deliberately simple: input, update, layout, draw.
 */
 package main
 
+import ct "../corner_table"
+
 import "core:c"
 import "core:fmt"
 import "core:os"
@@ -58,6 +60,7 @@ App :: struct {
 	components: Panel,
 
 	distort_geometry: bool,
+	camera:           Camera,
 
 	status:     [STATUS_CAP]u8,
 	status_len: int,
@@ -121,6 +124,7 @@ init_app :: proc(app: ^App) {
 	app.distort_geometry = true
 
 	_ = copy_text(app.output_dir[:], "ebk-vis-out")
+	init_camera(&app.camera)
 	layout_panels(app)
 }
 
@@ -136,6 +140,9 @@ handle_global_keys :: proc(app: ^App) {
 	}
 	if app.screen == .VIS && rl.IsKeyPressed(.ESCAPE) {
 		app.screen = .SETTINGS
+	}
+	if app.screen == .VIS && rl.IsKeyPressed(.R) {
+		frame_camera(&app.camera, current_result_mesh(app), viewport_aspect(app))
 	}
 }
 
@@ -171,6 +178,13 @@ current_result :: proc(app: ^App) -> ^Result {
 	return &app.results.results[app.result_index]
 }
 
+current_result_mesh :: proc(app: ^App) -> ^ct.Corner_Table {
+	if r := current_result(app); r != nil {
+		return &r.mesh
+	}
+	return nil
+}
+
 select_result :: proc(app: ^App, index: int) {
 	if index < 0 || index >= len(app.results.results) {
 		return
@@ -179,6 +193,7 @@ select_result :: proc(app: ^App, index: int) {
 	app.result_combo = c.int(index)
 	app.has_results = true
 	r := &app.results.results[index]
+	frame_camera(&app.camera, &r.mesh, viewport_aspect(app))
 	set_statusf(app, "Showing %s: %d events, %d issues.", r.label, len(r.log.events), len(r.log.issues))
 }
 
