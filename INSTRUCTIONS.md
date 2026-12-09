@@ -10,19 +10,17 @@ Let's break it down between individual screens.
 
 ## wrap & zip
 
-- the initial triangle should also have a blue arrow at the "base" (edge
-  opposite to tip) :)
-- in viewport panel, the last_sym & last vertex in the upper right should have a
-  little y offset - to be "a one line below" where it currently is
-- after that its done and don't break it
+- its done, ok - don't break it!
+- its important that any change doesn't change the behaviour of this
+  window/panels
 
 ## spirale reversi
 
-- show the same (received) tables as in wrap & zip
-- the temporary tables what should have be there:
-    - stack (gates) - same as in other
-    - glues - the opposite corners which are mapped from the beginning should be
-      displayed in a table - just which 2 corners are glues, one below other
-      one. after the glue is applied, it should vanish from this table
-    - holes/handles - a table with step/triangleID and hole length - as stored
-      in Spirale_Reversi_State.handle_s
+- you are missing a temp panel for glues - the opposite corners which are mapped
+  from the beginning should be displayed in a table - just which 2 corners are
+  glues, one below other one. after the glue is applied, it should vanish from
+  this table (the place for it is there, but it isn't)
+- make sure that after the "randomized vtx position" no triangle is too much
+  deformed - just reduce that a little
+- in viewport window, remove the Marks option and, orig/new vtx&tri ids (only
+  new) - same as in the wrap&zip.
