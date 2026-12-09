@@ -676,8 +676,11 @@ draw_menu :: proc(app: ^App) {
 	}
 	x += 140
 	if app.playback_state.mode == .DECOMPRESS {
-		rl.GuiCheckBox({x, 11, 18, 18}, "Distort geometry", &app.distort_geometry)
-		x += 190
+		distort_text := "Distort: off" if !app.distort_geometry else "Distort: on"
+		if rl.GuiButton({x, 6, 132, 28}, cstr(distort_text, button_buf[:])) {
+			app.distort_geometry = !app.distort_geometry
+		}
+		x += 140
 	}
 	camera_text := "Cam: orbit" if app.camera.mode == .ORBIT else "Cam: fly"
 	if rl.GuiButton({x, 6, 120, 28}, cstr(camera_text, button_buf[:])) {
