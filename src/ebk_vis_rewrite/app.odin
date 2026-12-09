@@ -65,8 +65,9 @@ App :: struct {
 
 	// Replay state for the selected result. `replay_ready` distinguishes "no
 	// result selected yet" from a valid empty replay.
-	replay:       Playback,
-	replay_ready: bool,
+	replay:            Playback,
+	replay_ready:      bool,
+	timeline_dragging: bool,
 
 	status:     [STATUS_CAP]u8,
 	status_len: int,
@@ -154,6 +155,44 @@ handle_global_keys :: proc(app: ^App) {
 	}
 	if app.screen == .VIS && rl.IsKeyPressed(.R) {
 		frame_camera(&app.camera, current_result_mesh(app), viewport_aspect(app))
+	}
+	if app.screen == .VIS && app.replay_ready {
+		handle_playback_keys(app)
+	}
+}
+
+handle_playback_keys :: proc(app: ^App) {
+	log := current_log(app)
+	if len(log.events) == 0 {
+		return
+	}
+	pb := &app.replay
+
+	if rl.IsKeyPressed(.SPACE) {
+		pb.playing = !pb.playing
+	}
+	if rl.IsKeyPressed(.ENTER) {
+		pb.playing = false
+		advance_playback(pb, log)
+	}
+	if rl.IsKeyPressed(.BACKSPACE) && pb.cursor >= 0 {
+		pb.playing = false
+		seek_playback(pb, log, pb.cursor - 1)
+	}
+
+	// Arrow keys scrub only while the playback panel is under the pointer, so
+	// they stay available to the orbit camera over the viewport.
+	mouse := rl.GetMousePosition()
+	if !rl.CheckCollisionPointRec(mouse, app.playback.rect) {
+		return
+	}
+	if rl.IsKeyPressed(.RIGHT) {
+		pb.playing = false
+		advance_playback(pb, log)
+	}
+	if rl.IsKeyPressed(.LEFT) && pb.cursor >= 0 {
+		pb.playing = false
+		seek_playback(pb, log, pb.cursor - 1)
 	}
 }
 

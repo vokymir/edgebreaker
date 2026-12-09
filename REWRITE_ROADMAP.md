@@ -85,9 +85,9 @@ src/ebk_vis_rewrite/
 
 ### Phase 4 — Playback panel
 
-- [ ] Play/pause, step, speed, one phase slider with phase segments.
-- [ ] Keyboard: space, enter, backspace, arrows.
-- [ ] Status/phase/step readout.
+- [x] Play/pause, step, speed, one phase slider with phase segments.
+- [x] Keyboard: space, enter, backspace, arrows.
+- [x] Status/phase/step readout.
 
 ### Phase 5 — Compression tables
 
@@ -146,4 +146,4 @@ For each mesh, run both visualizers with the same OBJ:
 
 ## Current step
 
-Phase 4 — playback panel (next).
+Phase 5 — compression tables (next).

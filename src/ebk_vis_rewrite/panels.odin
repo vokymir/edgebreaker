@@ -198,22 +198,6 @@ draw_vis :: proc(app: ^App) {
 	draw_status(app, 8, f32(app.win_height) - 24, f32(app.win_width) - 16)
 }
 
-draw_playback_panel :: proc(app: ^App, rect: rl.Rectangle) {
-	r := current_result(app)
-	if r == nil || !app.replay_ready {
-		gui_label({rect.x + 8, rect.y + 8, rect.width - 16, 24}, "No replay selected.")
-		return
-	}
-	log := r.log
-	cursor := app.replay.cursor + 1
-	gui_label(
-		{rect.x + 8, rect.y + 8, rect.width - 16, 24},
-		fmt.tprintf("%s  event %d / %d", r.label, cursor, len(log.events)),
-	)
-	gui_label({rect.x + 8, rect.y + 40, rect.width - 16, 24}, buffer_string(app.replay.status[:]))
-	gui_label({rect.x + 8, rect.y + 72, rect.width - 16, 24}, "Controls arrive in phase 4.")
-}
-
 draw_table_panel :: proc(app: ^App, p: ^Panel, rect: rl.Rectangle) {
 	_ = app
 	gui_label({rect.x + 8, rect.y + 8, rect.width - 16, 24}, fmt.tprintf("%s rows arrive in phase 5.", p.title))

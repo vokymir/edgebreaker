@@ -28,6 +28,10 @@ SAVED_BG :: rl.Color{236, 246, 238, 248}
 SAVED_TITLE :: rl.Color{214, 232, 218, 255}
 TEMP_BG :: rl.Color{248, 242, 232, 248}
 TEMP_TITLE :: rl.Color{238, 228, 208, 255}
+PHASE_SETUP :: rl.Color{210, 216, 226, 255}
+PHASE_MARKING :: rl.Color{110, 156, 206, 255}
+PHASE_CONNECTIVITY :: rl.Color{120, 186, 150, 255}
+PHASE_GEOMETRY :: rl.Color{222, 178, 106, 255}
 
 /*
 The UI font is embedded so the executable does not depend on a system font or
