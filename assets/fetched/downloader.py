@@ -1406,47 +1406,76 @@ def fetch_synthetic(args):
 
 
 def fetch_thingi(args):
+    """Streaming: load -> weld -> analyse -> write -> free, one model at a time (peak RAM = one mesh).
+    Re-runs resume: models whose file (thingi_<id>_*.obj/ply) already exists are skipped without loading.
+    Models are exported first-come until --thingi-top clean / --thingi-bad broken ones are on disk."""
     try:
         import thingi10k
     except ImportError:
         print(" * thingi10k: `pip install thingi10k` first (skipping)")
         return
+    import gc
     od = os.path.join(args.out, "thingi10k")
-    print(" * thingi10k: scanning up to %d closed models with <= %d vertices (this takes a while)" % (
+    print(" * thingi10k: scanning up to %d closed models with <= %d vertices (streaming, one at a time)" % (
         args.thingi_scan, args.thingi_max_vertices))
     if args.dry_run:
         return
     thingi10k.init()
-    good, bad = [], {}
+
+    # already exported models: count them toward the quotas and skip them
+    n_good = n_bad = 0
+    have = set()
+    if os.path.isdir(od) and not args.force:
+        for fn in os.listdir(od):
+            m = re.match(r"thingi_(\d+)_g[\dx]+(_[a-z-]+)?\.(obj|ply)$", fn)
+            if m:
+                have.add(m.group(1))
+                if m.group(2):
+                    n_bad += 1
+                else:
+                    n_good += 1
+        if have:
+            print("   %d models already on disk (%d clean, %d broken) - skipping them" % (len(have), n_good, n_bad))
+
+    scanned = 0
     for n, entry in enumerate(thingi10k.dataset(closed=True, num_vertices=(None, args.thingi_max_vertices))):
-        if n >= args.thingi_scan:
+        if n >= args.thingi_scan or (n_good >= args.thingi_top and n_bad >= args.thingi_bad):
             break
+        fid = str(entry["file_id"])
+        if fid in have:
+            continue
+        scanned += 1
         try:
             V, F = thingi10k.load_file(entry["file_path"])
             V, F = weld(np.asarray(V), np.asarray(F))
             info = analyze(len(V), F)
-        except Exception:  # noqa
-            continue
-        st = status_of(info)
-        rec = (entry["file_id"], info, V, F)
-        if st in ("OK", "FIXABLE") and info["orientable"]:
-            good.append((info["genus"] or 0, rec))
-        elif st != "OK+HOLES":
-            bad.setdefault(st, []).append(rec)
-    good.sort(key=lambda t: -t[0])
-    picks = [(r, "") for _, r in good[:args.thingi_top]]
-    k = 0
-    while k < args.thingi_bad and any(bad.values()):          # round-robin over failure classes
-        for st in sorted(bad):
-            if bad[st] and k < args.thingi_bad:
-                picks.append((bad[st].pop(0), st))
-                k += 1
-    for (fid, info, V, F), st in picks:
-        name = "thingi_%s_g%s%s" % (fid, info["genus"] if info["genus"] is not None else "x",
-                                    "_" + st.lower() if st else "")
-        nV2, F2, _, newid = cleanup(len(V), F)
-        _convert_and_register(name, "thingi10k", V[newid >= 0], F2, {}, od, args, "welded STL soup")
-
+            st = status_of(info)
+            clean = st in ("OK", "FIXABLE") and bool(info["orientable"])
+            broken = (not clean) and st != "OK+HOLES"
+            if (clean and n_good < args.thingi_top) or (broken and n_bad < args.thingi_bad):
+                name = "thingi_%s_g%s%s" % (fid, info["genus"] if info["genus"] is not None else "x",
+                                            "" if clean else "_" + st.lower())
+                nV2, F2, _, newid = cleanup(len(V), F)
+                path = save_mesh(os.path.join(od, name), V[newid >= 0], F2, args.format,
+                                 comment="%s (thingi10k) via meshkit" % name)
+                ROWS.append(dict(name=name, source="thingi10k", file=path, V=info["V"], E=info["E"], F=info["F"],
+                                 components=info["components"], loops=info["boundary_loops"],
+                                 genus=_genus_str(info), status=st, note="welded STL soup"))
+                if clean:
+                    n_good += 1
+                else:
+                    n_bad += 1
+                print("   %-40s V=%-8d F=%-8d %s   [%d clean / %d broken]" % (
+                    name, info["V"], info["F"], st, n_good, n_bad))
+        except MemoryError:
+            print("   ! thingi %s: out of memory, skipped" % fid)
+        except Exception as e:  # noqa
+            print("   ! thingi %s: %s" % (fid, e))
+        finally:
+            V = F = info = None
+            gc.collect()
+        if scanned % 200 == 0:
+            print("   ... scanned %d new models" % scanned)
 
 def write_report(args):
     if not ROWS:
@@ -1480,11 +1509,13 @@ def cmd_fetch(args):
     sets = [s.strip() for s in args.sets.split(",")]
     table = {"stanford": fetch_stanford, "gt": fetch_gt, "jacobson": fetch_jacobson, "crane": fetch_crane,
              "synthetic": fetch_synthetic, "thingi": fetch_thingi}
-    for s in sets:
-        if s not in table:
-            sys.exit("unknown set %r (choose from %s)" % (s, ", ".join(table)))
-        table[s](args)
-    write_report(args)
+    try:
+        for s in sets:
+            if s not in table:
+                sys.exit("unknown set %r (choose from %s)" % (s, ", ".join(table)))
+            table[s](args)
+    finally:
+        write_report(args)
 
 
 def cmd_info(args):
