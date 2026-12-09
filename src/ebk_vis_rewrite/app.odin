@@ -7,6 +7,7 @@ Frame order is deliberately simple: input, update, layout, draw.
 package main
 
 import ct "../corner_table"
+import ebk "../ebk"
 
 import "core:c"
 import "core:fmt"
@@ -62,6 +63,11 @@ App :: struct {
 	distort_geometry: bool,
 	camera:           Camera,
 
+	// Replay state for the selected result. `replay_ready` distinguishes "no
+	// result selected yet" from a valid empty replay.
+	replay:       Playback,
+	replay_ready: bool,
+
 	status:     [STATUS_CAP]u8,
 	status_len: int,
 }
@@ -102,6 +108,10 @@ main :: proc() {
 
 		handle_dropped_files(&app)
 		handle_global_keys(&app)
+		if app.screen == .VIS && app.replay_ready {
+			app.replay.distort_geometry = app.distort_geometry
+			update_playback(&app.replay, current_log(&app), rl.GetFrameTime())
+		}
 
 		rl.BeginDrawing()
 		rl.ClearBackground(BACKGROUND)
@@ -129,6 +139,7 @@ init_app :: proc(app: ^App) {
 }
 
 cleanup_app :: proc(app: ^App) {
+	destroy_playback(&app.replay)
 	if app.results_live {
 		destroy_results(&app.results)
 	}
@@ -185,6 +196,13 @@ current_result_mesh :: proc(app: ^App) -> ^ct.Corner_Table {
 	return nil
 }
 
+current_log :: proc(app: ^App) -> ebk.Trace_Log {
+	if r := current_result(app); r != nil {
+		return r.log
+	}
+	return {}
+}
+
 select_result :: proc(app: ^App, index: int) {
 	if index < 0 || index >= len(app.results.results) {
 		return
@@ -194,6 +212,15 @@ select_result :: proc(app: ^App, index: int) {
 	app.has_results = true
 	r := &app.results.results[index]
 	frame_camera(&app.camera, &r.mesh, viewport_aspect(app))
+
+	destroy_playback(&app.replay)
+	init_playback(&app.replay)
+	if len(r.log.events) > 0 {
+		reset_playback(&app.replay, r.log)
+		app.replay_ready = true
+	} else {
+		app.replay_ready = false
+	}
 	set_statusf(app, "Showing %s: %d events, %d issues.", r.label, len(r.log.events), len(r.log.issues))
 }
 

@@ -78,10 +78,10 @@ src/ebk_vis_rewrite/
 
 ### Phase 3 — Replay model
 
-- [ ] Port/rewrite `Playback` state: cursor, prepare/reset/seek/advance/update.
-- [ ] Trace tables (`DEF TABLE`, `SET TABLE`) and status text.
-- [ ] Tests: reset/seek/advance on a small trace; forward seek reuses state.
-- [ ] Keep replay independent from drawing.
+- [x] Port/rewrite `Playback` state: cursor, prepare/reset/seek/advance/update.
+- [x] Trace tables (`DEF TABLE`, `SET TABLE`) and status text.
+- [x] Tests: reset/seek/advance on a small trace; forward seek reuses state.
+- [x] Keep replay independent from drawing.
 
 ### Phase 4 — Playback panel
 
@@ -146,4 +146,4 @@ For each mesh, run both visualizers with the same OBJ:
 
 ## Current step
 
-Phase 3 — replay model (next).
+Phase 4 — playback panel (next).
