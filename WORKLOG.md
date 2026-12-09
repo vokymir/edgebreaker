@@ -122,6 +122,13 @@ continue without re-reading the whole history.
 - Tests: added `test_decoder_vertices_are_declared_from_the_start` and `test_spirale_reversi_reveals_only_decoded_components`. Build to temp exe passes, `ebk_vis` 20 tests + `ebk` 2 pass. `odin test src/ebk_vis/cmd` still fails after linking with the known Windows runner `Invalid slice indices: 1:0`.
 - Notes: root `ebk_vis.exe` output is blocked in this sandbox ("don't have access to write"); use a temp `-out:` path for verification here.
 
+## Update (2026-12-09, W&Z decompression performance)
+- Root cause: `wrap_corner_group_position` masks each group root's gate edge by recursively positioning `next(root)`/`prev(root)`; those corners can be roots of other merged groups, so the walk revisits corners exponentially. On bunny (144046 triangles) a single position pass did not finish within 25 s (pre-fix). Compression/Spirale never hit this path.
+- Fix: per-playback-state memoization in `src/ebk_vis/cmd/render.odin` (`wrap_corner_group_position` + `ensure_corner_position_cache`, `_uncached` implementation). Cache key = `Playback.state_serial` (bumped in `apply_playback_event_impl`), jitter, mesh pointer/length. In-progress (`state=1`) corners inside a merge cycle fall back to the unpeeled true position, matching the old depth-limit behaviour; `wrap_corner_plain_position` simplified accordingly.
+- Measured on bunny W&Z decompression (`assets/large/bunny.obj`, 576k-event trace): cold full pass ~72 ms, warm pass ~27 ms, seek targets around the geometry boundary ~1.8 s total for 3 seeks + 9 passes. Old code: >25 s timeout on the first pass.
+- Regression: `test_wrap_zip_corner_positions_are_memoized` (every corner cached after one pass, stable second pass, no serial invalidation without state change). ZIP/geometry-boundary tests unchanged and still pass.
+- Removed the temporary benchmark/verify harness (`bench_tmp.odin`, calls in `main.odin`). Build + `ebk_vis` 20 + `ebk_vis/cmd` 13 + `ebk` 2 pass.
+
 ## Next steps
 1. Manual smoke-test wrap&zip on mesh with holes/glues; confirm arrows are inside/lifted and ZIP visibly attaches only the newer triangle (older stable, no snap to final).
 2. Add optional playback pause-on-ZIP if flash too subtle; keep compression unaffected.

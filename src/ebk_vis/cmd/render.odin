@@ -1668,7 +1668,7 @@ wrap_corner_group_position :: proc(
 		case 1:
 			// A merge cycle cannot be resolved by peeling forever; fall back to
 			// the unpeeled base at the point where the path closes.
-			return wrap_corner_plain_position(pb, t, corner)
+			return wrap_corner_plain_position(t, corner)
 		}
 		pb.corner_pos_state[corner] = 1
 	}
@@ -1706,17 +1706,15 @@ ensure_corner_position_cache :: proc(
 }
 
 // Unpeeled position used at the depth limit and when a merge cycle closes.
-wrap_corner_plain_position :: proc(
-	pb: ^vis.Playback,
-	t: ^ct.Corner_Table,
-	corner: int,
-) -> ct.Vec3 {
+// Wrap&Zip does not jitter undecoded vertices, so the plain position is the
+// true mesh position regardless of `vertex_done`.
+wrap_corner_plain_position :: proc(t: ^ct.Corner_Table, corner: int) -> ct.Vec3 {
+	if corner < 0 || corner >= len(t.c2v) {
+		return {}
+	}
 	v := int(t.c2v[corner])
 	if v < 0 || v >= len(t.pos) {
 		return {}
-	}
-	if pb != nil && v < len(pb.vertex_done) && pb.vertex_done[v] {
-		return t.pos[v]
 	}
 	return t.pos[v]
 }
@@ -1732,7 +1730,7 @@ wrap_corner_group_position_uncached :: proc(
 		return {}
 	}
 	if depth > 64 {
-		return wrap_corner_plain_position(pb, t, corner)
+		return wrap_corner_plain_position(t, corner)
 	}
 	root := vis.corner_group_root(pb, corner)
 	if root < 0 || root >= len(t.c2v) {
