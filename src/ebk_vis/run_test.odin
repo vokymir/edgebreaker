@@ -608,3 +608,90 @@ test_wrap_zip_corrections_are_replayed :: proc(t: ^testing.T) {
 	_, missing := vertex_correction(&pb, 2)
 	testing.expectf(t, !missing, "an unset vertex reported a correction")
 }
+
+@(test)
+test_decoder_vertices_are_declared_from_the_start :: proc(t: ^testing.T) {
+	events := [?]ebk.Trace_Event {
+		{kind = .MODE, text = "DECOMPRESS"},
+		{kind = .DECODER, text = "SPIRALE_REVERSI"},
+		{kind = .TRIANGLES, a = 1},
+		{kind = .DEF_TABLE, text = "VERTICES", extra = "N", a = 5},
+	}
+	log := ebk.Trace_Log{events = events[:], mode = .DECOMPRESS, triangles = 1}
+
+	pb: Playback
+	defer destroy_playback(&pb)
+
+	reset_playback(&pb, log)
+	testing.expect_value(t, pb.vertex_count, 5)
+	for vertex in 0 ..< pb.vertex_count {
+		_, decoded := vertex_correction(&pb, vertex)
+		testing.expectf(t, !decoded, "vertex %d should not have a correction before geometry", vertex)
+	}
+}
+
+@(test)
+test_spirale_reversi_reveals_only_decoded_components :: proc(t: ^testing.T) {
+	// Two components. Spirale Reversi decodes component 0 first, then component
+	// 1, and walks each component's steps from high to low. The viewport must
+	// start empty and reveal triangles only once their step has been read.
+	events := [?]ebk.Trace_Event {
+		{kind = .MODE, text = "DECOMPRESS"},
+		{kind = .DECODER, text = "SPIRALE_REVERSI"},
+		{kind = .TRIANGLES, a = 4},
+		{kind = .DEF_TABLE, text = "VERTICES", extra = "N", a = 4},
+		{kind = .PHASE, phase = .NONE, text = "CONNECTIVITY"},
+		{kind = .COMPONENT, phase = .CONNECTIVITY, a = 0, b = 0},
+		{kind = .TRI, phase = .CONNECTIVITY, a = 3, b = 9},
+		{kind = .T, phase = .CONNECTIVITY, a = 3, symbol = 'E'},
+		{kind = .TRI, phase = .CONNECTIVITY, a = 2, b = 6},
+		{kind = .T, phase = .CONNECTIVITY, a = 2, symbol = 'E'},
+		{kind = .COMPONENT, phase = .CONNECTIVITY, a = 1, b = 0},
+		{kind = .TRI, phase = .CONNECTIVITY, a = 1, b = 3},
+		{kind = .T, phase = .CONNECTIVITY, a = 1, symbol = 'E'},
+		{kind = .TRI, phase = .CONNECTIVITY, a = 0, b = 0},
+		{kind = .T, phase = .CONNECTIVITY, a = 0, symbol = 'E'},
+		{kind = .PHASE, phase = .CONNECTIVITY, text = "GEOMETRY"},
+	}
+	log := ebk.Trace_Log {
+		events     = events[:],
+		mode       = .DECOMPRESS,
+		triangles  = 4,
+		components = 2,
+	}
+
+	pb: Playback
+	defer destroy_playback(&pb)
+
+	// First frame: no triangle has been created yet.
+	seek_playback(&pb, log, 4)
+	for triangle in 0 ..< 4 {
+		testing.expectf(t, !visible_triangle(&pb, triangle), "first frame showed triangle %d", triangle)
+	}
+
+	// Component 0 creates triangle 3 (step 3); the other component stays hidden.
+	seek_playback(&pb, log, 6)
+	testing.expectf(t, visible_triangle(&pb, 3), "step 3 triangle was not revealed")
+	testing.expectf(t, !visible_triangle(&pb, 2), "step 2 triangle appeared too early")
+	testing.expectf(t, !visible_triangle(&pb, 1), "component 1 appeared during component 0")
+	testing.expectf(t, !visible_triangle(&pb, 0), "component 1 appeared during component 0")
+
+	// Reading step 2 reveals its triangle while component 1 is still hidden.
+	seek_playback(&pb, log, 9)
+	testing.expectf(t, visible_triangle(&pb, 3), "decoded triangle 3 disappeared")
+	testing.expectf(t, visible_triangle(&pb, 2), "step 2 triangle was not revealed")
+	testing.expectf(t, !visible_triangle(&pb, 1), "component 1 appeared early")
+
+	// Component 1 starts: component 0 remains decoded, its first step shows.
+	seek_playback(&pb, log, 12)
+	testing.expectf(t, visible_triangle(&pb, 3), "decoded component 0 triangle 3 disappeared")
+	testing.expectf(t, visible_triangle(&pb, 2), "decoded component 0 triangle 2 disappeared")
+	testing.expectf(t, visible_triangle(&pb, 1), "component 1 step 1 triangle was not revealed")
+	testing.expectf(t, !visible_triangle(&pb, 0), "component 1 step 0 triangle appeared early")
+
+	// Last step (and geometry) shows everything.
+	seek_playback(&pb, log, 15)
+	for triangle in 0 ..< 4 {
+		testing.expectf(t, visible_triangle(&pb, triangle), "triangle %d missing at the end", triangle)
+	}
+}

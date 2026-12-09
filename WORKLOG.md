@@ -1,6 +1,6 @@
 ﻿# Worklog — INSTRUCTIONS.md implementation
 
-Last updated: 2026-12-07
+Last updated: 2026-12-09
 Owner: agent session (Big Pickle)
 Branch: `master` (do not push)
 
@@ -115,11 +115,19 @@ continue without re-reading the whole history.
 - Viewport: Spirale Reversi now hides `Marks` and the `orig/new` Tri/Vert toggles (only decoder-local/new IDs shown), matching Wrap&Zip. Legend and hover/pinned info also show only the local ID.
 - Tests: build + `ebk_vis` 18 + `ebk_vis/cmd` 12 + `ebk` 2 pass. `odin test src/ebk_vis/cmd` still hits the known Windows runner `Invalid slice indices: 1:0` after linking.
 
+## Update (2026-12-09, Spirale Reveal + VERTICES prefill + seek performance)
+- Spirale Reversi viewport: removed the "show everything" cases (`component_count > 1`, `current_step < 0`). `visible_triangle` now mirrors W&Z's component rule (already decoded components stay, future ones hidden) and reveals each triangle when its reverse step is reached. Reset/first frame is empty; geometry still shows the full mesh.
+- Decoder VERTICES panel: `Playback.vertex_count` captures `DEF TABLE VERTICES`; the panel lists every vertex from the start with `(?, ?, ?)` until a `CORR` arrives. Header reports decoded/total. Filled for W&Z and Spirale alike; `nth_true_index` removed.
+- Seek performance: `seek_playback` now steps forward from the current cursor instead of replaying from zero; full/backward seeks still rebuild. Batch seeks skip per-event `trace_summary` status text (`apply_playback_event_impl(..., update_status)`), setting only the final status. Bunny W&Z (1.24M events): full seek ~812ms -> ~177ms, forward slider moves 12-59ms, backward 65-155ms.
+- Tests: added `test_decoder_vertices_are_declared_from_the_start` and `test_spirale_reversi_reveals_only_decoded_components`. Build to temp exe passes, `ebk_vis` 20 tests + `ebk` 2 pass. `odin test src/ebk_vis/cmd` still fails after linking with the known Windows runner `Invalid slice indices: 1:0`.
+- Notes: root `ebk_vis.exe` output is blocked in this sandbox ("don't have access to write"); use a temp `-out:` path for verification here.
+
 ## Next steps
 1. Manual smoke-test wrap&zip on mesh with holes/glues; confirm arrows are inside/lifted and ZIP visibly attaches only the newer triangle (older stable, no snap to final).
 2. Add optional playback pause-on-ZIP if flash too subtle; keep compression unaffected.
 3. Investigate/fix `odin test src/ebk_vis/cmd` Windows runner slice-index failure.
-4. Manual visual check of Spirale Reversi glue/handle tables, jitter amount, last-vertex readout, and hidden viewport toggles.
+4. Manual visual check of Spirale Reversi empty first frame, component reveal, prefilled VERTICES rows, glue/handle tables, jitter amount, last-vertex readout, and hidden viewport toggles.
+5. Confirm slider scrubbing feels smooth on the user's meshes; if backward drag is still too slow, consider throttling backward seeks or adding sparse checkpoints.
 
 ## Files touched (this session)
 - `src/ebk/events.odin`, `src/ebk/trace.odin`, `src/ebk/decoder_wrap_and_zip.odin`

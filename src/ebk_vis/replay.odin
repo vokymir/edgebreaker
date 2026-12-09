@@ -48,6 +48,10 @@ any event.
 */
 Playback :: struct {
 	cursor: int,
+	// True once `prepare_playback` has set up this log. It lets `seek_playback`
+	// step forward from the current state instead of replaying from zero on
+	// every slider movement (backward seeks still rebuild from the start).
+	prepared: bool,
 	playing: bool,
 	speed: f32,
 	accum: f32,
@@ -95,6 +99,10 @@ Playback :: struct {
 
 	marks: [dynamic]int,
 	vertex_done: [dynamic]bool,
+	// Number of vertices declared by the trace (DEF TABLE VERTICES). The
+	// decoder VERTICES panel lists every row from the start; corrections fill
+	// in as the geometry pass reaches them.
+	vertex_count: int,
 	vid: [dynamic]int,
 
 	// Wrap & zip replay state. `free` mirrors the FREE_LEFT/FREE_RIGHT markers
@@ -213,6 +221,8 @@ prepare_playback :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 			break
 		}
 	}
+	pb.vertex_count = n_vertices
+	pb.prepared = true
 
 	resize_filled(&pb.step_of_tri, n_triangles, -1)
 	resize_filled(&pb.tri_of_step, n_triangles, -1)
@@ -383,12 +393,27 @@ reset_playback :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 }
 
 seek_playback :: proc(pb: ^Playback, log: ebk.Trace_Log, target: int) {
-	prepare_playback(pb, log)
-	end := min(max(target, 0), len(log.events) - 1)
-	for i in 0 ..= end {
-		apply_playback_event(pb, log.events[i])
-		pb.cursor = i
+	if len(log.events) == 0 {
+		return
 	}
+	end := min(max(target, 0), len(log.events) - 1)
+	if !pb.prepared || end < pb.cursor {
+		// Backward scrubbing (or a fresh playback) must rebuild from the start.
+		prepare_playback(pb, log)
+		for i in 0 ..= end {
+			apply_playback_event_impl(pb, log.events[i], false)
+			pb.cursor = i
+		}
+	} else if end > pb.cursor {
+		// Forward scrubbing reuses the state at the current cursor. Status text
+		// is skipped per event here: building it is the dominant cost of a long
+		// replay and only the final summary is visible.
+		for i in pb.cursor + 1 ..= end {
+			apply_playback_event_impl(pb, log.events[i], false)
+			pb.cursor = i
+		}
+	}
+	set_playback_status(pb, ebk.trace_summary(log.events[end]))
 }
 
 advance_playback :: proc(pb: ^Playback, log: ebk.Trace_Log) {
@@ -422,6 +447,11 @@ decoder_from_name :: proc(name: string) -> ebk.Decoder_Kind {
 }
 
 apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
+	apply_playback_event_impl(pb, ev, true)
+}
+
+@(private)
+apply_playback_event_impl :: proc(pb: ^Playback, ev: ebk.Trace_Event, update_status: bool) {
 	pb.last_kind = ev.kind
 	switch ev.kind {
 	case .MODE:
@@ -641,7 +671,9 @@ apply_playback_event :: proc(pb: ^Playback, ev: ebk.Trace_Event) {
 		// Metadata events are shown in the log panel; no table change needed.
 	}
 
-	set_playback_status(pb, ebk.trace_summary(ev))
+	if update_status {
+		set_playback_status(pb, ebk.trace_summary(ev))
+	}
 }
 
 /*
@@ -968,18 +1000,21 @@ visible_triangle :: proc(pb: ^Playback, triangle: int) -> bool {
 		// so keep it visible while the current symbol is highlighted.
 		return step <= pb.current_step + 1
 	}
-	// With several components the viewport keeps every component on screen;
-	// the renderer fades the ones that are not being decoded.
-	if pb.component_count > 1 {
-		return true
-	}
-	if pb.current_step < 0 {
-		// Show the mesh before the first connectivity event. It is clearer than
-		// an empty viewport, and geometry events still reveal their own details.
-		return true
-	}
+	// Spirale Reversi decodes components in trace order but walks each
+	// component's steps backwards. Keep the start empty (no TRI applied yet),
+	// show only already decoded components, and reveal triangles as their step
+	// is reached from the end of the stream.
 	if pb.phase == .GEOMETRY {
 		return true
+	}
+	comp := triangle_component(pb, triangle)
+	if comp >= 0 && pb.current_component >= 0 {
+		if comp < pb.current_component {
+			return true
+		}
+		if comp > pb.current_component {
+			return false
+		}
 	}
 	step := -1
 	if triangle < len(pb.step_of_tri) {

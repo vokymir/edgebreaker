@@ -1094,19 +1094,26 @@ draw_decoder_vertices :: proc(
 ) {
 	pb := &app.playback_state
 	row_h := f32(LIST_ROW_H)
-	count := 0
+	// List every declared vertex from the start. Corrections arrive during the
+	// geometry pass, so undecoded rows stay visible with placeholder values
+	// instead of the panel being empty until geometry begins.
+	count := max(pb.vertex_count, len(pb.correction_set))
+	decoded_count := 0
 	for done in pb.correction_set {
 		if done {
-			count += 1
+			decoded_count += 1
 		}
 	}
 
 	y := rect.y
 	buf: [128]u8
-	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(buf[:], "VERTICES   %d decoded", count))
+	gui_label(
+		{rect.x, y, rect.width, 20},
+		fmt.bprintf(buf[:], "VERTICES   %d / %d decoded", decoded_count, count),
+	)
 	y += 24
 	if count == 0 {
-		gui_label({rect.x, y, rect.width, 20}, "(no vertices decoded yet)")
+		gui_label({rect.x, y, rect.width, 20}, "(no vertices declared)")
 		return
 	}
 
@@ -1133,12 +1140,8 @@ draw_decoder_vertices :: proc(
 	font := ui_font(app)
 	row_text: [192]u8
 	for row in 0 ..< layout.visible {
-		k := layout.scroll + row
-		if k >= count {
-			break
-		}
-		vertex := nth_true_index(pb.correction_set[:], k)
-		if vertex < 0 {
+		vertex := layout.scroll + row
+		if vertex >= count {
 			break
 		}
 		row_rect := rl.Rectangle {
@@ -1156,15 +1159,21 @@ draw_decoder_vertices :: proc(
 		   double_clicked(app, panel_row_key(&window.panel, vertex)) {
 			focus_vertex(app, vertex)
 		}
-		correction := pb.corrections[vertex]
-		text := fmt.bprintf(
-			row_text[:],
-			"%d\t(%.3f %.3f %.3f)",
-			vertex,
-			correction[0],
-			correction[1],
-			correction[2],
-		)
+		text: string
+		decoded := vertex < len(pb.correction_set) && pb.correction_set[vertex]
+		if decoded && vertex < len(pb.corrections) {
+			correction := pb.corrections[vertex]
+			text = fmt.bprintf(
+				row_text[:],
+				"%d\t(%.3f %.3f %.3f)",
+				vertex,
+				correction[0],
+				correction[1],
+				correction[2],
+			)
+		} else {
+			text = fmt.bprintf(row_text[:], "%d\t(?, ?, ?)", vertex)
+		}
 		row_text[len(text)] = 0
 		rl.DrawTextEx(
 			font,
@@ -1177,24 +1186,6 @@ draw_decoder_vertices :: proc(
 	}
 	rl.EndScissorMode()
 	draw_vscrollbar(layout, count)
-}
-
-// Index of the k-th true entry (0-based), or -1.
-nth_true_index :: proc(flags: []bool, k: int) -> int {
-	if k < 0 {
-		return -1
-	}
-	seen := 0
-	for flag, i in flags {
-		if !flag {
-			continue
-		}
-		if seen == k {
-			return i
-		}
-		seen += 1
-	}
-	return -1
 }
 
 // Index of the k-th integer that satisfies either `> 0` or `>= 0`.
