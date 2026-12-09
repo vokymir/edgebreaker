@@ -52,6 +52,10 @@ Playback :: struct {
 	// step forward from the current state instead of replaying from zero on
 	// every slider movement (backward seeks still rebuild from the start).
 	prepared: bool,
+	// Monotonic id for replay state that affects decoded/displayed positions
+	// (union-find merges, vertex snaps, phase). Render-side caches compare this
+	// instead of rebuilding corner positions on every frame.
+	state_serial: int,
 	playing: bool,
 	speed: f32,
 	accum: f32,
@@ -118,6 +122,15 @@ Playback :: struct {
 	// derives the displayed position from that root, so triangles stay visibly
 	// detached until their actual merge event and only the newer side moves.
 	corner_parent: [dynamic]int,
+	// Memoized wrap&zip corner positions for the current playback state. The
+	// peel offset walks merged corner groups, so without this cache the cost is
+	// exponential in the number of merged triangles. `corner_pos_state` is
+	// 0 = empty, 1 = being computed, 2 = done. Keyed by `state_serial` + jitter.
+	corner_pos_cache:  [dynamic]ct.Vec3,
+	corner_pos_state:  [dynamic]u8,
+	corner_pos_serial: int,
+	corner_pos_jitter: f32,
+	corner_pos_mesh:   ^ct.Corner_Table,
 	corrections: [dynamic][3]f32,
 	correction_set: [dynamic]bool,
 	last_tri: int,
@@ -165,6 +178,7 @@ init_playback :: proc(pb: ^Playback) {
 	pb.last_vertex = -1
 	pb.zip_corner_a = -1
 	pb.zip_corner_b = -1
+	pb.corner_pos_serial = -1
 	set_playback_status(pb, "ready")
 }
 
@@ -187,6 +201,8 @@ destroy_playback :: proc(pb: ^Playback) {
 	delete(pb.attached)
 	delete(pb.initial_triangle)
 	delete(pb.corner_parent)
+	delete(pb.corner_pos_cache)
+	delete(pb.corner_pos_state)
 	delete(pb.corrections)
 	delete(pb.correction_set)
 	delete(pb.vertex_rows)
@@ -671,6 +687,9 @@ apply_playback_event_impl :: proc(pb: ^Playback, ev: ebk.Trace_Event, update_sta
 		// Metadata events are shown in the log panel; no table change needed.
 	}
 
+	// Any replayed event may change decoded/displayed positions (merges, vertex
+	// snaps, phase, attachment). Invalidating here keeps the render cache honest.
+	pb.state_serial += 1
 	if update_status {
 		set_playback_status(pb, ebk.trace_summary(ev))
 	}

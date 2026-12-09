@@ -136,6 +136,8 @@ App :: struct {
 MENU_H :: 46
 
 main :: proc() {
+	main_bench()
+	main_verify()
 	app: App
 	init_app(&app)
 	defer cleanup_app(&app)

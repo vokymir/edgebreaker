@@ -1656,15 +1656,83 @@ wrap_corner_group_position :: proc(
 	if corner < 0 || corner >= len(t.c2v) {
 		return {}
 	}
-	if depth > 64 {
-		v := int(t.c2v[corner])
-		if v < 0 || v >= len(t.pos) {
-			return {}
+	// The peel offset below inspects the group root's gate edge, and those gate
+	// corners can themselves be roots of other merged groups. That recursion
+	// revisits the same corners exponentially on large meshes (the W&Z freeze).
+	// Cache each corner's position for the current playback state instead.
+	ensure_corner_position_cache(pb, t, jitter)
+	if depth <= 64 {
+		switch pb.corner_pos_state[corner] {
+		case 2:
+			return pb.corner_pos_cache[corner]
+		case 1:
+			// A merge cycle cannot be resolved by peeling forever; fall back to
+			// the unpeeled base at the point where the path closes.
+			return wrap_corner_plain_position(pb, t, corner)
 		}
-		if v < len(pb.vertex_done) && pb.vertex_done[v] {
-			return t.pos[v]
-		}
+		pb.corner_pos_state[corner] = 1
+	}
+	position := wrap_corner_group_position_uncached(pb, t, corner, jitter, depth)
+	if depth <= 64 {
+		pb.corner_pos_cache[corner] = position
+		pb.corner_pos_state[corner] = 2
+	}
+	return position
+}
+
+ensure_corner_position_cache :: proc(
+	pb: ^vis.Playback,
+	t: ^ct.Corner_Table,
+	jitter: f32,
+) {
+	if pb == nil {
+		return
+	}
+	if pb.corner_pos_serial == pb.state_serial &&
+	   pb.corner_pos_jitter == jitter &&
+	   pb.corner_pos_mesh == t &&
+	   len(pb.corner_pos_cache) == len(t.c2v) &&
+	   len(pb.corner_pos_state) == len(t.c2v) {
+		return
+	}
+	resize(&pb.corner_pos_cache, len(t.c2v))
+	resize(&pb.corner_pos_state, len(t.c2v))
+	for &state in pb.corner_pos_state {
+		state = 0
+	}
+	pb.corner_pos_serial = pb.state_serial
+	pb.corner_pos_jitter = jitter
+	pb.corner_pos_mesh = t
+}
+
+// Unpeeled position used at the depth limit and when a merge cycle closes.
+wrap_corner_plain_position :: proc(
+	pb: ^vis.Playback,
+	t: ^ct.Corner_Table,
+	corner: int,
+) -> ct.Vec3 {
+	v := int(t.c2v[corner])
+	if v < 0 || v >= len(t.pos) {
+		return {}
+	}
+	if pb != nil && v < len(pb.vertex_done) && pb.vertex_done[v] {
 		return t.pos[v]
+	}
+	return t.pos[v]
+}
+
+wrap_corner_group_position_uncached :: proc(
+	pb: ^vis.Playback,
+	t: ^ct.Corner_Table,
+	corner: int,
+	jitter: f32,
+	depth: int,
+) -> ct.Vec3 {
+	if corner < 0 || corner >= len(t.c2v) {
+		return {}
+	}
+	if depth > 64 {
+		return wrap_corner_plain_position(pb, t, corner)
 	}
 	root := vis.corner_group_root(pb, corner)
 	if root < 0 || root >= len(t.c2v) {
