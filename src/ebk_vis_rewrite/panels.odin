@@ -1,6 +1,5 @@
 package main
 
-import "core:fmt"
 import rl "vendor:raylib"
 
 PANEL_MIN_W :: f32(240)
@@ -196,9 +195,4 @@ draw_vis :: proc(app: ^App) {
 		}
 	}
 	draw_status(app, 8, f32(app.win_height) - 24, f32(app.win_width) - 16)
-}
-
-draw_table_panel :: proc(app: ^App, p: ^Panel, rect: rl.Rectangle) {
-	_ = app
-	gui_label({rect.x + 8, rect.y + 8, rect.width - 16, 24}, fmt.tprintf("%s rows arrive in phase 5.", p.title))
 }

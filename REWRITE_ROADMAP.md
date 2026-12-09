@@ -91,10 +91,10 @@ src/ebk_vis_rewrite/
 
 ### Phase 5 — Compression tables
 
-- [ ] `SYMBOLS`, `STACK`, `VERTICES`, `TOPOLOGY`, `COMPONENTS`.
-- [ ] Explicit rectangles for the compression layout in `layout.odin`.
-- [ ] Saved vs temporary window colors, minimize, scroll.
-- [ ] Per-table formatting rules from the old visualizer.
+- [x] `SYMBOLS`, `STACK`, `VERTICES`, `TOPOLOGY`, `COMPONENTS`.
+- [x] Explicit rectangles for the compression layout in `layout.odin`.
+- [x] Saved vs temporary window colors, minimize, scroll.
+- [x] Per-table formatting rules from the old visualizer.
 
 ### Phase 6 — Compression viewport
 
@@ -146,4 +146,4 @@ For each mesh, run both visualizers with the same OBJ:
 
 ## Current step
 
-Phase 5 — compression tables (next).
+Phase 6 — compression viewport (next).

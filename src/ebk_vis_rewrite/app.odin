@@ -32,6 +32,12 @@ Panel :: struct {
 	dragging:    bool,
 	resizing:    bool,
 	drag_offset: rl.Vector2,
+
+	// Table/list state. `follow` auto-scrolls to the newest row until the user
+	// moves the wheel.
+	scroll:     int,
+	follow:     bool,
+	last_count: int,
 }
 
 App :: struct {

@@ -45,6 +45,9 @@ layout_panels :: proc(app: ^App) {
 
 	place_panel(&app.topology, "TOPOLOGY", {right_x, y, half_w, topo_h})
 	place_panel(&app.components, "COMPONENTS", {right_x + half_w + GAP, y, half_w, topo_h})
+
+	// Symbol history reads best when it keeps the newest symbol in view.
+	app.symbols.follow = true
 }
 
 place_panel :: proc(p: ^Panel, title: string, rect: rl.Rectangle) {
