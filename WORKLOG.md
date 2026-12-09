@@ -109,11 +109,17 @@ continue without re-reading the whole history.
 - Tests: `run_test.odin` covers table visibility and preloaded glue/HANDLE_S/last-vertex replay. Build + `ebk_vis` 17 + `ebk_vis/cmd` 12 + `ebk` 2 pass.
 - Notes: `odin test src/ebk_vis/cmd` can be flaky under parallel threads because tests share temp output names (`cesars_torus.obj: no geometry phase boundary`); rerunning/focused test passes. Temporary default OBJ path in `main.odin` still to remove before release.
 
+## Update (2026-12-09, Spirale Reversi per latest INSTRUCTIONS.md)
+- `GLUES` panel: `prepare_spirale_glues` always creates the temporary table for Spirale Reversi, including genus-0 meshes with no handles, so the slot stays visible (`(no glues)` when empty). Actual `cesars_torus` trace verified: 2 topology pairs preloaded and released on S steps 7/6.
+- Deformation: `DISPLAY_JITTER_FRACTION` 0.08 -> 0.04 so undecoded Spirale Reversi vertices no longer distort triangles as much. Wrap&Zip still opts out of per-vertex jitter.
+- Viewport: Spirale Reversi now hides `Marks` and the `orig/new` Tri/Vert toggles (only decoder-local/new IDs shown), matching Wrap&Zip. Legend and hover/pinned info also show only the local ID.
+- Tests: build + `ebk_vis` 18 + `ebk_vis/cmd` 12 + `ebk` 2 pass. `odin test src/ebk_vis/cmd` still hits the known Windows runner `Invalid slice indices: 1:0` after linking.
+
 ## Next steps
 1. Manual smoke-test wrap&zip on mesh with holes/glues; confirm arrows are inside/lifted and ZIP visibly attaches only the newer triangle (older stable, no snap to final).
 2. Add optional playback pause-on-ZIP if flash too subtle; keep compression unaffected.
 3. Investigate/fix `odin test src/ebk_vis/cmd` Windows runner slice-index failure.
-4. Manual visual check of Spirale Reversi glue/handle tables and last-vertex readout.
+4. Manual visual check of Spirale Reversi glue/handle tables, jitter amount, last-vertex readout, and hidden viewport toggles.
 
 ## Files touched (this session)
 - `src/ebk/events.odin`, `src/ebk/trace.odin`, `src/ebk/decoder_wrap_and_zip.odin`

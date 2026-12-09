@@ -1764,7 +1764,7 @@ element_info_text :: proc(
 		if vertex < 0 || vertex >= len(mesh.pos) {
 			fmt.sbprintln(&sb, "Vertex out of range.")
 		} else {
-			if is_wrap_zip(app) {
+			if is_wrap_zip(app) || is_spirale(app) {
 				fmt.sbprintf(&sb, "Vertex  V%d\n", vertex)
 			} else {
 				new_id :=
@@ -1788,7 +1788,7 @@ element_info_text :: proc(
 			fmt.sbprintln(&sb, "Triangle out of range.")
 		} else {
 			step := pb.step_of_tri[tri] if tri < len(pb.step_of_tri) else -1
-			if is_wrap_zip(app) {
+			if is_wrap_zip(app) || is_spirale(app) {
 				if step >= 0 {
 					fmt.sbprintf(&sb, "Triangle  T%d\n", step)
 				} else {
@@ -1857,7 +1857,7 @@ element_summary_text :: proc(app: ^App, kind: Info_Kind, tri, vertex: int, jitte
 			return ""
 		}
 		center := (a + b + c) / 3
-		if is_wrap_zip(app) {
+		if is_wrap_zip(app) || is_spirale(app) {
 			if step >= 0 {
 				return fmt.tprintf(
 					"T%d   center (%.3f, %.3f, %.3f)",
