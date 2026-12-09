@@ -69,6 +69,14 @@ App :: struct {
 	distort_geometry: bool,
 	camera:           Camera,
 
+	show_marks:     bool,
+	show_tri_ids:   bool,
+	show_tri_orig:  bool,
+	show_tri_new:   bool,
+	show_vert_ids:  bool,
+	show_vert_orig: bool,
+	show_vert_new:  bool,
+
 	// Replay state for the selected result. `replay_ready` distinguishes "no
 	// result selected yet" from a valid empty replay.
 	replay:            Playback,
@@ -139,6 +147,7 @@ init_app :: proc(app: ^App) {
 	app.result_index = -1
 	app.result_combo = -1
 	app.distort_geometry = true
+	app.show_marks = true
 
 	_ = copy_text(app.output_dir[:], "ebk-vis-out")
 	init_camera(&app.camera)

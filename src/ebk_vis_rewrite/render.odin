@@ -1,22 +1,32 @@
 package main
 
 import ct "../corner_table"
+import ebk "../ebk"
 
+import "core:fmt"
 import "core:math"
+import "core:math/linalg"
 import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
 
+/*
+Viewport rendering is a single pass over the visible mesh. Replay state decides
+what is visible, which face is current and which marks to draw; nothing is
+cached between frames.
+*/
 draw_viewport :: proc(app: ^App, rect: rl.Rectangle) {
 	rl.DrawRectangleRec(rect, VIEWPORT_BG)
 	r := current_result(app)
 	if r == nil {
-		text := "No mesh yet. Run a mesh from Settings."
-		buf: [128]u8
-		rl.DrawTextEx(ui_font(app), cstr(text, buf[:]), {rect.x + 14, rect.y + 14}, UI_TEXT_SIZE, 1, PANEL_TEXT)
+		draw_viewport_message(app, rect, "No mesh yet. Run a mesh from Settings.")
 		return
 	}
 
-	update_camera(&app.camera, rect, !app.path_edit && !app.output_edit, true)
+	pb := &app.replay
+	controls := viewport_controls_rect(rect)
+	mouse := rl.GetMousePosition()
+	mouse_ok := !rl.CheckCollisionPointRec(mouse, controls)
+	update_camera(&app.camera, rect, !app.path_edit && !app.output_edit, mouse_ok)
 
 	cam := camera3d(app.camera)
 	near, far := camera_clip_planes(app.camera)
@@ -26,8 +36,6 @@ draw_viewport :: proc(app: ^App, rect: rl.Rectangle) {
 	rl.BeginScissorMode(i32(rect.x), i32(rect.y), i32(rect.width), i32(rect.height))
 	defer rl.EndScissorMode()
 
-	// Raylib's BeginMode3D uses the window aspect; replace the projection so
-	// the mesh is not stretched inside the panel.
 	rlgl.SetClipPlanes(f64(near), f64(far))
 	rlgl.Viewport(
 		i32(rect.x),
@@ -37,36 +45,208 @@ draw_viewport :: proc(app: ^App, rect: rl.Rectangle) {
 	)
 	rl.BeginMode3D(cam)
 	rlgl.SetMatrixProjection(rl.MatrixPerspective(FOVY * math.RAD_PER_DEG, aspect, near, far))
-	draw_mesh(&r.mesh)
+	draw_mesh(app, pb, &r.mesh)
+	draw_marks(app, pb, &r.mesh, cam)
 	rl.EndMode3D()
 	rlgl.Viewport(0, 0, i32(rl.GetScreenWidth()), i32(rl.GetScreenHeight()))
 	rlgl.SetClipPlanes(0.05, 4000.0)
+
+	draw_id_labels(app, pb, &r.mesh, cam, rect)
+	draw_viewport_header(app, pb, rect)
+	draw_viewport_controls(app, rect)
+	draw_viewport_hint(app, rect)
 }
 
-draw_mesh :: proc(mesh: ^ct.Corner_Table) {
+draw_viewport_message :: proc(app: ^App, rect: rl.Rectangle, text: string) {
+	text_buf: [128]u8
+	rl.DrawTextEx(
+		ui_font(app),
+		cstr(text, text_buf[:]),
+		{rect.x + 14, rect.y + 14},
+		UI_TEXT_SIZE,
+		1,
+		PANEL_TEXT,
+	)
+}
+
+draw_mesh :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table) {
 	if mesh == nil {
 		return
 	}
-	triangles := len(mesh.c2v) / 3
+	triangle_count := len(mesh.c2v) / 3
 
-	for triangle in 0 ..< triangles {
+	for triangle in 0 ..< triangle_count {
+		if !visible_triangle(pb, triangle) {
+			continue
+		}
 		c0 := triangle * 3
 		a := mesh.pos[mesh.c2v[c0 + 0]]
 		b := mesh.pos[mesh.c2v[c0 + 1]]
 		c := mesh.pos[mesh.c2v[c0 + 2]]
-		rl.DrawTriangle3D(a, b, c, FACE_COLOR)
+		rl.DrawTriangle3D(a, b, c, face_color(pb, triangle))
 	}
 
-	// Edges in a second pass so later faces cannot cover them.
-	for triangle in 0 ..< triangles {
+	// Edges in a second pass so faces never cover them.
+	for triangle in 0 ..< triangle_count {
+		if !visible_triangle(pb, triangle) {
+			continue
+		}
+		current := triangle == pb.current_triangle
 		for i in 0 ..< 3 {
 			corner := triangle * 3 + i
 			next := triangle * 3 + (i + 1) % 3
 			a := mesh.pos[mesh.c2v[corner]]
 			b := mesh.pos[mesh.c2v[next]]
 			boundary := corner < len(mesh.op) && mesh.op[corner] < 0
-			color := BOUNDARY_EDGE if boundary else EDGE_COLOR
+			color := EDGE_COLOR
+			if current {
+				color = CURRENT_EDGE
+			} else if boundary {
+				color = BOUNDARY_EDGE
+			}
 			rl.DrawLine3D(a, b, color)
+		}
+	}
+}
+
+face_color :: proc(pb: ^Playback, triangle: int) -> rl.Color {
+	if triangle == pb.current_triangle {
+		return FACE_CURRENT
+	}
+	return FACE_CONTEXT if triangle_is_context(pb, triangle) else FACE_COLOR
+}
+
+/*
+Marks are drawn in 3D so they stay attached to the mesh while the camera moves.
+The X and ring are built in the camera plane to keep them readable from any
+angle.
+*/
+draw_marks :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D) {
+	if !app.show_marks || mesh == nil {
+		return
+	}
+	radius := max(app.camera.scene_radius * 0.012, 0.008)
+	forward := camera_forward(app.camera)
+	right := camera_right(app.camera)
+	up := linalg.normalize(linalg.cross(right, forward))
+
+	for vertex in 0 ..< len(mesh.pos) {
+		mark := pb.marks[vertex] if vertex < len(pb.marks) else 0
+		pos := mesh.pos[vertex]
+		switch mark {
+		case 0:
+			rl.DrawPoint3D(pos, MARK_UNVISITED)
+		case 1:
+			length := radius * 1.5
+			draw_mark_cross(pos, right, up, length, MARK_VISITED)
+		case 2:
+			rl.DrawCircle3D(pos, radius, forward, 0, MARK_HOLE)
+		}
+	}
+
+	if pb.current_vertex >= 0 && pb.current_vertex < len(mesh.pos) {
+		rl.DrawSphere(mesh.pos[pb.current_vertex], radius * 2.2, CURRENT_VERTEX)
+	}
+	if pb.current_corner >= 0 && pb.current_corner < len(mesh.c2v) {
+		rl.DrawSphere(mesh.pos[mesh.c2v[pb.current_corner]], radius * 2.2, CURRENT_CORNER)
+	}
+}
+
+draw_mark_cross :: proc(center: ct.Vec3, right, up: ct.Vec3, length: f32, color: rl.Color) {
+	rl.DrawLine3D(center - right * length, center + right * length, color)
+	rl.DrawLine3D(center - up * length, center + up * length, color)
+}
+
+draw_id_labels :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D, rect: rl.Rectangle) {
+	if !app.show_tri_ids && !app.show_vert_ids {
+		return
+	}
+	if app.show_tri_ids {
+		draw_triangle_ids(app, pb, mesh, cam, rect)
+	}
+	if app.show_vert_ids {
+		draw_vertex_ids(app, pb, mesh, cam, rect)
+	}
+}
+
+draw_triangle_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D, rect: rl.Rectangle) {
+	triangle_count := len(mesh.c2v) / 3
+	cam_pos := camera_pos(app.camera)
+	for triangle in 0 ..< triangle_count {
+		if !visible_triangle(pb, triangle) {
+			continue
+		}
+		c0 := triangle * 3
+		a := mesh.pos[mesh.c2v[c0 + 0]]
+		b := mesh.pos[mesh.c2v[c0 + 1]]
+		c := mesh.pos[mesh.c2v[c0 + 2]]
+		center := (a + b + c) / 3
+		if linalg.dot(linalg.cross(b - a, c - a), cam_pos - center) <= 0 {
+			continue
+		}
+		screen, ok := world_to_viewport(center, cam, rect)
+		if !ok {
+			continue
+		}
+
+		text_buf: [32]u8
+		orig := app.show_tri_orig
+		new := app.show_tri_new
+		if !orig && !new {
+			orig = true
+			new = true
+		}
+		step := -1
+		if triangle < len(pb.step_of_tri) {
+			step = pb.step_of_tri[triangle]
+		}
+		offset := f32(0)
+		if orig {
+			text := fmt.bprintf(text_buf[:], "T%d", triangle)
+			size := rl.MeasureTextEx(ui_font(app), to_cstr(text_buf[:]), UI_SMALL_TEXT_SIZE, 1)
+			draw_tag(app, {screen.x - size.x / 2, screen.y - size.y - 2 + offset}, text)
+			offset += size.y + 2
+		}
+		if new {
+			if step >= 0 {
+				_ = fmt.bprintf(text_buf[:], "T%d", step)
+			} else {
+				_ = fmt.bprintf(text_buf[:], "T?")
+			}
+			size := rl.MeasureTextEx(ui_font(app), to_cstr(text_buf[:]), UI_SMALL_TEXT_SIZE, 1)
+			draw_tag(app, {screen.x - size.x / 2, screen.y - size.y / 2 + offset}, string(text_buf[:]))
+		}
+	}
+}
+
+draw_vertex_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D, rect: rl.Rectangle) {
+	for vertex in 0 ..< len(mesh.pos) {
+		screen, ok := world_to_viewport(mesh.pos[vertex], cam, rect)
+		if !ok {
+			continue
+		}
+		text_buf: [32]u8
+		orig := app.show_vert_orig
+		new := app.show_vert_new
+		if !orig && !new {
+			orig = true
+			new = true
+		}
+		if orig {
+			text := fmt.bprintf(text_buf[:], "V%d", vertex)
+			draw_tag(app, {screen.x + 4, screen.y - 10}, text)
+		}
+		if new {
+			emit := -1
+			if vertex < len(pb.vertex_emit_of_orig) {
+				emit = pb.vertex_emit_of_orig[vertex]
+			}
+			if emit >= 0 {
+				_ = fmt.bprintf(text_buf[:], "V%d", emit)
+			} else {
+				_ = fmt.bprintf(text_buf[:], "V?")
+			}
+			draw_tag(app, {screen.x + 4, screen.y + 8}, string(text_buf[:]))
 		}
 	}
 }
@@ -79,4 +259,88 @@ viewport_aspect :: proc(app: ^App) -> f32 {
 		return f32(16) / 9
 	}
 	return f32(app.win_width) / max(f32(app.win_height), 1)
+}
+
+phase_name :: proc(phase: ebk.Trace_Phase) -> string {
+	switch phase {
+	case .MARKING:
+		return "marking"
+	case .CONNECTIVITY:
+		return "connectivity"
+	case .GEOMETRY:
+		return "geometry"
+	case .NONE:
+		return "initial"
+	}
+	return "initial"
+}
+
+world_to_viewport :: proc(point: ct.Vec3, cam: rl.Camera3D, rect: rl.Rectangle) -> (rl.Vector2, bool) {
+	screen := rl.GetWorldToScreenEx(point, cam, i32(rect.width), i32(rect.height))
+	screen.x += rect.x
+	screen.y += rect.y
+	inside :=
+		screen.x >= rect.x &&
+		screen.x <= rect.x + rect.width &&
+		screen.y >= rect.y &&
+		screen.y <= rect.y + rect.height
+	return screen, inside
+}
+
+draw_tag :: proc(app: ^App, pos: rl.Vector2, text: string) {
+	text_buf: [64]u8
+	cs := cstr(text, text_buf[:])
+	size := f32(UI_SMALL_TEXT_SIZE)
+	measure := rl.MeasureTextEx(ui_font(app), cs, size, 1)
+	rl.DrawRectangleRec({pos.x - 2, pos.y - 1, measure.x + 4, measure.y + 2}, LABEL_BG)
+	rl.DrawTextEx(ui_font(app), cs, pos, size, 1, LABEL_TEXT)
+}
+
+draw_viewport_header :: proc(app: ^App, pb: ^Playback, rect: rl.Rectangle) {
+	text_buf: [160]u8
+	text := fmt.bprintf(
+		text_buf[:],
+		"phase: %s   step %d   triangle %d   symbol %c",
+		phase_name(pb.phase),
+		pb.current_step + 1,
+		pb.current_triangle,
+		pb.current_symbol == 0 ? '?' : rune(pb.current_symbol),
+	)
+	rl.DrawTextEx(ui_font(app), to_cstr(text_buf[:]), {rect.x + 12, rect.y + 8}, UI_SMALL_TEXT_SIZE, 1, PANEL_TEXT)
+}
+
+viewport_controls_rect :: proc(rect: rl.Rectangle) -> rl.Rectangle {
+	return {rect.x + 12, rect.y + 32, max(rect.width - 24, 1), 24}
+}
+
+draw_viewport_controls :: proc(app: ^App, rect: rl.Rectangle) {
+	x := rect.x + 12
+	y := rect.y + 34
+	rl.GuiCheckBox({x, y, 20, 20}, "Marks", &app.show_marks)
+	x += 84
+	rl.GuiCheckBox({x, y, 20, 20}, "Tri IDs", &app.show_tri_ids)
+	x += 88
+	rl.GuiCheckBox({x, y, 20, 20}, "orig", &app.show_tri_orig)
+	x += 64
+	rl.GuiCheckBox({x, y, 20, 20}, "new", &app.show_tri_new)
+	x += 72
+	rl.GuiCheckBox({x, y, 20, 20}, "Vert IDs", &app.show_vert_ids)
+	x += 92
+	rl.GuiCheckBox({x, y, 20, 20}, "orig", &app.show_vert_orig)
+	x += 64
+	rl.GuiCheckBox({x, y, 20, 20}, "new", &app.show_vert_new)
+}
+
+draw_viewport_hint :: proc(app: ^App, rect: rl.Rectangle) {
+	hint :=
+		"orbit: drag | pan: right-drag | zoom: wheel | arrows: orbit | R: fit" if app.camera.mode == .ORBIT else "fly: WASD/QE | look: drag | speed: wheel | Shift: fast | R: fit"
+	hint_buf: [160]u8
+	rl.DrawTextEx(
+		ui_font(app),
+		cstr(hint, hint_buf[:]),
+		{rect.x + 12, rect.y + rect.height - 26},
+		UI_SMALL_TEXT_SIZE,
+		1,
+		STATUS_TEXT,
+	)
 }

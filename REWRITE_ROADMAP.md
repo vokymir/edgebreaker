@@ -98,10 +98,10 @@ src/ebk_vis_rewrite/
 
 ### Phase 6 — Compression viewport
 
-- [ ] Corner/vertex marks (unvisited/border/visited).
-- [ ] Tri/Vert IDs with `orig`/`new` toggles.
-- [ ] Current triangle/vertex/corner highlight.
-- [ ] Hover + pinned info, double-click focus.
+- [x] Corner/vertex marks (unvisited/border/visited).
+- [x] Tri/Vert IDs with `orig`/`new` toggles.
+- [x] Current triangle/vertex/corner highlight.
+- [ ] Hover + pinned info, double-click focus (next).
 
 ### Phase 7 — Wrap & Zip decompression
 
