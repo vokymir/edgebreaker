@@ -1,0 +1,240 @@
+/*
+Visualizer rewrite. Kept beside the original visualizer so both can be built
+and run on the same mesh while this package grows.
+
+Frame order is deliberately simple: input, update, layout, draw.
+*/
+package main
+
+import "core:c"
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import rl "vendor:raylib"
+
+Screen :: enum {
+	SETTINGS,
+	VIS,
+}
+
+// A floating panel. `home` is the rectangle from `layout_panels`; the live
+// `rect` starts there and may be dragged or resized by the user.
+Panel :: struct {
+	title:       string,
+	rect:        rl.Rectangle,
+	home:        rl.Rectangle,
+	open:        bool,
+	minimized:   bool,
+	full_height: f32,
+	dragging:    bool,
+	resizing:    bool,
+	drag_offset: rl.Vector2,
+}
+
+App :: struct {
+	screen:     Screen,
+	win_width:  i32,
+	win_height: i32,
+	font:       Ui_Font,
+
+	obj_path:    [PATH_CAP]u8,
+	output_dir:  [PATH_CAP]u8,
+	path_edit:   bool,
+	output_edit: bool,
+
+	results:      Results,
+	results_live: bool,
+	has_results:  bool,
+	result_index: int,
+	result_combo: c.int,
+	result_text:  [RESULT_TEXT_CAP]u8,
+
+	viewport:   Panel,
+	playback:   Panel,
+	symbols:    Panel,
+	stack:      Panel,
+	vertices:   Panel,
+	topology:   Panel,
+	components: Panel,
+
+	distort_geometry: bool,
+
+	status:     [STATUS_CAP]u8,
+	status_len: int,
+}
+
+PANEL_COUNT :: 7
+
+panel_list :: proc(app: ^App) -> [PANEL_COUNT]^Panel {
+	return {
+		&app.viewport,
+		&app.playback,
+		&app.symbols,
+		&app.stack,
+		&app.vertices,
+		&app.topology,
+		&app.components,
+	}
+}
+
+main :: proc() {
+	app: App
+	init_app(&app)
+	defer cleanup_app(&app)
+
+	rl.InitWindow(app.win_width, app.win_height, "Edgebreaker Visualizer (rewrite)")
+	defer rl.CloseWindow()
+	init_font(&app.font)
+	defer destroy_font(&app.font)
+	rl.SetWindowState(rl.ConfigFlags{.WINDOW_RESIZABLE})
+	rl.SetTargetFPS(60)
+	apply_style(&app)
+
+	for !rl.WindowShouldClose() {
+		if rl.IsWindowResized() {
+			app.win_width = rl.GetScreenWidth()
+			app.win_height = rl.GetScreenHeight()
+			clamp_all_panels(&app)
+		}
+
+		handle_dropped_files(&app)
+		handle_global_keys(&app)
+
+		rl.BeginDrawing()
+		rl.ClearBackground(BACKGROUND)
+		if app.screen == .SETTINGS {
+			draw_settings(&app)
+		} else {
+			draw_vis(&app)
+		}
+		rl.EndDrawing()
+	}
+}
+
+init_app :: proc(app: ^App) {
+	app^ = {}
+	app.screen = .SETTINGS
+	app.win_width = 1280
+	app.win_height = 800
+	app.result_index = -1
+	app.result_combo = -1
+	app.distort_geometry = true
+
+	_ = copy_text(app.output_dir[:], "ebk-vis-out")
+	layout_panels(app)
+}
+
+cleanup_app :: proc(app: ^App) {
+	if app.results_live {
+		destroy_results(&app.results)
+	}
+}
+
+handle_global_keys :: proc(app: ^App) {
+	if app.path_edit || app.output_edit {
+		return
+	}
+	if app.screen == .VIS && rl.IsKeyPressed(.ESCAPE) {
+		app.screen = .SETTINGS
+	}
+}
+
+handle_dropped_files :: proc(app: ^App) {
+	if !rl.IsFileDropped() {
+		return
+	}
+	files := rl.LoadDroppedFiles()
+	defer rl.UnloadDroppedFiles(files)
+	if int(files.count) == 0 || files.paths == nil {
+		return
+	}
+	for i in 0 ..< int(files.count) {
+		path, err := strings.clone_from_cstring(files.paths[i])
+		if err != nil {
+			continue
+		}
+		defer delete(path)
+		if is_obj_path(path) && os.is_file(path) {
+			_ = copy_text(app.obj_path[:], path)
+			app.path_edit = false
+			set_statusf(app, "Selected %s", path)
+			return
+		}
+	}
+	set_status(app, "Dropped item is not an existing .obj file.")
+}
+
+current_result :: proc(app: ^App) -> ^Result {
+	if app == nil || app.result_index < 0 || app.result_index >= len(app.results.results) {
+		return nil
+	}
+	return &app.results.results[app.result_index]
+}
+
+select_result :: proc(app: ^App, index: int) {
+	if index < 0 || index >= len(app.results.results) {
+		return
+	}
+	app.result_index = index
+	app.result_combo = c.int(index)
+	app.has_results = true
+	r := &app.results.results[index]
+	set_statusf(app, "Showing %s: %d events, %d issues.", r.label, len(r.log.events), len(r.log.issues))
+}
+
+run_all :: proc(app: ^App) {
+	source := buffer_string(app.obj_path[:])
+	if source == "" {
+		set_status(app, "Paste or drop an .obj file first.")
+		return
+	}
+	if !is_obj_path(source) {
+		set_statusf(app, "Not an .obj file: %s", source)
+		return
+	}
+	if !os.is_file(source) {
+		set_statusf(app, "OBJ file not found: %s", source)
+		return
+	}
+	if app.results_live {
+		destroy_results(&app.results)
+	}
+	app.results = run_obj(source, buffer_string(app.output_dir[:]))
+	app.results_live = true
+	app.has_results = len(app.results.results) > 0
+	build_result_text(app)
+
+	chosen := default_result_index(app.results)
+	if chosen < 0 {
+		message := app.results.error_message
+		if message == "" {
+			message = "no decoder produced a trace"
+		}
+		set_statusf(app, "Run failed: %s", message)
+		return
+	}
+	select_result(app, chosen)
+	set_statusf(app, "Run complete. Open a replay from Settings.")
+}
+
+build_result_text :: proc(app: ^App) {
+	app.result_text = {}
+	used := 0
+	for r, i in app.results.results {
+		if i > 0 {
+			append_text(app.result_text[:], &used, ";")
+		}
+		append_text(app.result_text[:], &used, r.label)
+	}
+}
+
+set_status :: proc(app: ^App, message: string) {
+	if app == nil {
+		return
+	}
+	app.status_len = copy_text(app.status[:], message)
+}
+
+set_statusf :: proc(app: ^App, format: string, args: ..any) {
+	set_status(app, fmt.tprintf(format, ..args))
+}
