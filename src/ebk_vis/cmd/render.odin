@@ -17,7 +17,9 @@ FOVY :: f32(45)
 // so Fit still shows every vertex before decompression snaps them into place.
 FRAME_MARGIN :: f32(1.3)
 // Decompression replay starts from a small deterministic offset per vertex.
-DISPLAY_JITTER_FRACTION :: f32(0.08)
+// Keep it subtle: a large offset visibly deforms undecoded triangles. Wrap & Zip
+// opts out entirely, so this mainly tunes Spirale Reversi.
+DISPLAY_JITTER_FRACTION :: f32(0.04)
 
 FACE_COLOR :: rl.Color{232, 236, 242, 255}
 EDGE_COLOR :: rl.Color{120, 132, 150, 255}
@@ -310,14 +312,23 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 
 	overlays := viewport_overlay_rects(rect)
 	mouse := rl.GetMousePosition()
-	over_overlay :=
-		rl.CheckCollisionPointRec(mouse, overlays.tri) ||
-		rl.CheckCollisionPointRec(mouse, overlays.tri_orig) ||
-		rl.CheckCollisionPointRec(mouse, overlays.tri_new) ||
+	// Wrap & Zip only exposes decoder-local ids; Spirale Reversi also shows
+	// only the "new" ids now. Hide the extra toggles and their hit areas.
+	wrap_zip := is_wrap_zip(app)
+	hide_id_options := wrap_zip || is_spirale(app)
+	over_overlay := rl.CheckCollisionPointRec(mouse, overlays.tri)
+	if !hide_id_options {
+		over_overlay =
+			over_overlay ||
+			rl.CheckCollisionPointRec(mouse, overlays.tri_orig) ||
+			rl.CheckCollisionPointRec(mouse, overlays.tri_new) ||
+			rl.CheckCollisionPointRec(mouse, overlays.vert_orig) ||
+			rl.CheckCollisionPointRec(mouse, overlays.vert_new) ||
+			rl.CheckCollisionPointRec(mouse, overlays.marks)
+	}
+	over_overlay =
+		over_overlay ||
 		rl.CheckCollisionPointRec(mouse, overlays.vert) ||
-		rl.CheckCollisionPointRec(mouse, overlays.vert_orig) ||
-		rl.CheckCollisionPointRec(mouse, overlays.vert_new) ||
-		rl.CheckCollisionPointRec(mouse, overlays.marks) ||
 		rl.CheckCollisionPointRec(mouse, overlays.near) ||
 		rl.CheckCollisionPointRec(mouse, overlays.pos)
 	update_camera(
@@ -334,7 +345,6 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 	near, far := camera_clip_planes(app.camera)
 	aspect := max(rect.width, 1) / max(rect.height, 1)
 	pb := &app.playback_state
-	wrap_zip := is_wrap_zip(app)
 
 	// Render into the floating viewport instead of the whole window. Raylib's
 	// BeginMode3D always uses the window aspect, so the projection is replaced
@@ -429,7 +439,7 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 		)
 		rl.BeginMode3D(cam)
 		rlgl.SetMatrixProjection(rl.MatrixPerspective(FOVY * math.RAD_PER_DEG, aspect, near, far))
-		if !wrap_zip {
+		if !hide_id_options {
 			draw_vertex_marks_3d(app, cam, &r.mesh, jitter)
 		}
 		rl.EndMode3D()
@@ -488,12 +498,12 @@ draw_viewport_content :: proc(app: ^App, rect: rl.Rectangle, interactive: bool =
 
 
 	rl.GuiCheckBox(overlays.tri, "Tri IDs", &app.show_triangle_ids)
-	if !wrap_zip {
+	if !hide_id_options {
 		rl.GuiCheckBox(overlays.tri_orig, "orig", &app.show_triangle_orig)
 		rl.GuiCheckBox(overlays.tri_new, "new", &app.show_triangle_new)
 	}
 	rl.GuiCheckBox(overlays.vert, "Vert IDs", &app.show_vertex_ids)
-	if !wrap_zip {
+	if !hide_id_options {
 		rl.GuiCheckBox(overlays.vert_orig, "orig", &app.show_vertex_orig)
 		rl.GuiCheckBox(overlays.vert_new, "new", &app.show_vertex_new)
 		rl.GuiCheckBox(overlays.marks, "Marks", &app.show_vertex_marks)
@@ -536,7 +546,7 @@ draw_viewport_legend :: proc(app: ^App, rect: rl.Rectangle) {
 	w1 := rl.MeasureTextEx(font, cs1, size, 1).x
 	w2 := rl.MeasureTextEx(font, cs2, size, 1).x
 	line_h := size + 4
-	show_second := wrap_zip || app.show_vertex_marks
+	show_second := wrap_zip || (!is_spirale(app) && app.show_vertex_marks)
 	lines: i32 = show_second ? 2 : 1
 	w := show_second ? max(w1, w2) : w1
 	h := line_h * f32(lines) + 8
@@ -1324,8 +1334,9 @@ draw_triangle_ids :: proc(
 			continue
 		}
 		step := pb.step_of_tri[ti] if ti < len(pb.step_of_tri) else -1
-		if is_wrap_zip(app) {
-			// The decoder only knows T/V; there is no original triangle id.
+		if is_wrap_zip(app) || is_spirale(app) {
+			// Both decoders only know decoder-local ids; there is no original
+			// triangle id. Show the "new" (step) id only.
 			text := ""
 			if step >= 0 {
 				text = fmt.bprintf(label_buf[:], "T%d", step)
@@ -1398,8 +1409,9 @@ draw_vertex_ids :: proc(
 		}
 		below_y := screen.y + 8
 		if app.show_vertex_ids {
-			if is_wrap_zip(app) {
-				// Decoder-local vertex id only; no original mapping is known.
+			if is_wrap_zip(app) || is_spirale(app) {
+				// Decoder-local (new) vertex id only; no original mapping is
+				// shown for these decoders anymore.
 				text := fmt.bprintf(label_buf[:], "V%d", v)
 				cs := cstr(text, text_cbuf[:])
 				size := f32(UI_SMALL_TEXT_SIZE)

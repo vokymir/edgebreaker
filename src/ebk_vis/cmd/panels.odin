@@ -1380,7 +1380,10 @@ draw_spirale_glues_window :: proc(
 	gui_label({rect.x, y, rect.width, 20}, fmt.bprintf(title_buf[:], "GLUES   %d pairs", count))
 	y += 24
 	if count == 0 {
-		gui_label({rect.x, y, rect.width, 20}, "(all glues applied)")
+		// An empty value array means the mesh had no topology glues at all;
+		// otherwise every preloaded pair has already been consumed.
+		message := "(no glues)" if len(table.values) == 0 else "(all glues applied)"
+		gui_label({rect.x, y, rect.width, 20}, message)
 		return
 	}
 

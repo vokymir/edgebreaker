@@ -387,6 +387,30 @@ test_spirale_reversi_preloads_glues_and_handle_s :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_spirale_reversi_always_creates_glues_table :: proc(t: ^testing.T) {
+	// Genus-0 meshes have no topology glues. The temporary GLUES panel must
+	// still appear, so the table is created even when it stays empty.
+	events := [?]ebk.Trace_Event {
+		{kind = .MODE, text = "DECOMPRESS"},
+		{kind = .DECODER, text = "SPIRALE_REVERSI"},
+		{kind = .DEF_TABLE, text = "HANDLE_S", extra = "DYN"},
+		{kind = .PHASE, text = "CONNECTIVITY"},
+	}
+	log := ebk.Trace_Log{events = events[:], mode = .DECOMPRESS, triangles = 1}
+
+	pb: Playback
+	defer destroy_playback(&pb)
+	reset_playback(&pb, log)
+
+	glues := find_table(&pb, ebk.TABLE_GLUES)
+	testing.expectf(t, glues != nil, "GLUES table should exist without topology glues")
+	if glues != nil {
+		testing.expect_value(t, len(glues.values), 0)
+		testing.expect_value(t, count_non_negative(glues.values[:]), 0)
+	}
+}
+
+@(test)
 test_operation_color_waits_for_event :: proc(t: ^testing.T) {
 	events := [?]ebk.Trace_Event {
 		{kind = .MODE, text = "COMPRESS"},

@@ -287,20 +287,24 @@ emits a GLUE pair followed by the HANDLE_S row for that S step. Preload those
 pairs so the GLUES window starts with the complete "mapped from the beginning"
 set. The pairs are removed again when their S step is processed during
 connectivity (see `release_spirale_glues`).
+The table is always created for Spirale Reversi, even on genus-0 meshes with no
+handles, so the temporary panel keeps its slot instead of leaving a hole.
 */
 @(private)
 prepare_spirale_glues :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 	pending_a := -1
 	pending_b := -1
+	is_spirale := false
 	for ev in log.events {
 		if ev.kind == .DECODER {
 			if ev.text != "SPIRALE_REVERSI" {
 				return
 			}
+			is_spirale = true
 		}
 		// Topology glues are emitted before the connectivity phase starts.
 		if ev.kind == .PHASE {
-			return
+			break
 		}
 		#partial switch ev.kind {
 		case .GLUE:
@@ -313,6 +317,9 @@ prepare_spirale_glues :: proc(pb: ^Playback, log: ebk.Trace_Log) {
 				pending_b = -1
 			}
 		}
+	}
+	if is_spirale {
+		_ = ensure_table(pb, ebk.TABLE_GLUES, true)
 	}
 }
 
