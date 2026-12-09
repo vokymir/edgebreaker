@@ -5,6 +5,19 @@ import ct "../../corner_table"
 import validator "../../mesh_diagnose"
 import obj "../../obj"
 
+
+/*
+TODO: add CRASHED to Work_Error,
+run all tests on different proc - eat the cost of creating multiple processes,
+no pool. That process should return all info in local glob.
+
+GLOB should be written into some say csv format to be easily analyzed. Along
+with timings.
+
+Is there a memory leak somewhere? on 50k meshes it can be fatal
+
+ */
+
 import "core:fmt"
 import "core:log"
 import "core:os"
