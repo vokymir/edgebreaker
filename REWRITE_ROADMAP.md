@@ -107,7 +107,7 @@ src/ebk_vis_rewrite/
 
 - [x] Decoder tables: `SYMBOLS`, `STACK`, `VERTICES`, `TOPOLOGY`, `GLUES`,
       `HOLES`, `COMPONENTS`.
-- [ ] FREE arrows, initial-triangle marker, ZIP flash.
+- [x] FREE arrows, initial-triangle marker, ZIP flash.
 - [x] Component reveal/ghosting.
 - [x] `Distort: on/off` menu button; true positions when off.
 - [x] Memoized corner positions keyed by playback state.
@@ -146,4 +146,4 @@ For each mesh, run both visualizers with the same OBJ:
 
 ## Current step
 
-Phase 7 — FREE arrows (next).
+Phase 8 — Spirale Reversi (next).

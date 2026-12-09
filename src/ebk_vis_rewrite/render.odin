@@ -51,6 +51,8 @@ draw_viewport :: proc(app: ^App, rect: rl.Rectangle) {
 	rl.BeginMode3D(cam)
 	rlgl.SetMatrixProjection(rl.MatrixPerspective(FOVY * math.RAD_PER_DEG, aspect, near, far))
 	draw_mesh(app, pb, &r.mesh, jitter)
+	draw_free_arrows(app, pb, &r.mesh, jitter)
+	draw_zip_flash(app, pb, &r.mesh, jitter)
 	draw_marks(app, pb, &r.mesh, cam, jitter)
 	rl.EndMode3D()
 	rlgl.Viewport(0, 0, i32(rl.GetScreenWidth()), i32(rl.GetScreenHeight()))

@@ -29,6 +29,9 @@ FACE_CONTEXT :: rl.Color{232, 236, 242, 40}
 // Already-decoded components stay on screen but fade behind the active one.
 COMPONENT_GHOST_FACE :: rl.Color{200, 212, 230, 60}
 COMPONENT_GHOST_EDGE :: rl.Color{140, 158, 186, 110}
+FREE_LEFT_COLOR :: rl.Color{32, 156, 96, 255}
+FREE_RIGHT_COLOR :: rl.Color{42, 112, 214, 255}
+ZIP_FLASH_COLOR :: rl.Color{236, 42, 72, 255}
 FACE_CURRENT :: rl.Color{255, 228, 150, 255}
 FACE_HOVER :: rl.Color{184, 214, 240, 255}
 EDGE_COLOR :: rl.Color{120, 132, 150, 255}
