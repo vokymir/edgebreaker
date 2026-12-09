@@ -86,6 +86,9 @@ App :: struct {
 	playback_state:      vis.Playback,
 	camera:              Camera,
 	op_colors:           bool,
+	// When false, decompression shows the mesh at its true vertex positions
+	// during the connectivity pass instead of the jittered/peeled display.
+	distort_geometry:    bool,
 
 	show_triangle_ids: bool,
 	show_vertex_ids:   bool,
@@ -181,6 +184,7 @@ init_app :: proc(app: ^App) {
 	app.result_index = -1
 	app.result_combo = -1
 	app.show_vertex_marks = true
+	app.distort_geometry = true
 	app.show_triangle_orig = true
 	app.show_triangle_new = true
 	app.show_vertex_orig = true

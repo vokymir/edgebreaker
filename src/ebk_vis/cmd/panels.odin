@@ -617,6 +617,9 @@ draw_one_panel :: proc(app: ^App, p: ^Panel, interactive: bool) {
 }
 
 draw_vis :: proc(app: ^App) {
+	// View option lives on App (persists across result selection); the render
+	// path reads it from the playback it already receives.
+	app.playback_state.distort_geometry = app.distort_geometry
 	draw_menu(app)
 	sync_alg_windows(app)
 
@@ -672,6 +675,10 @@ draw_menu :: proc(app: ^App) {
 		app.op_colors = !app.op_colors
 	}
 	x += 140
+	if app.playback_state.mode == .DECOMPRESS {
+		rl.GuiCheckBox({x, 11, 18, 18}, "Distort geometry", &app.distort_geometry)
+		x += 190
+	}
 	camera_text := "Cam: orbit" if app.camera.mode == .ORBIT else "Cam: fly"
 	if rl.GuiButton({x, 6, 120, 28}, cstr(camera_text, button_buf[:])) {
 		toggle_camera_mode(&app.camera)
@@ -1355,8 +1362,8 @@ draw_glues_window :: proc(
 }
 
 // Spirale Reversi knows its topology glues before connectivity. Each pair is
-// shown as two corners, one below the other, and disappears once the matching
-// S step is processed.
+// shown as `c1 <> c2` on one row and disappears once the matching S step is
+// processed.
 draw_spirale_glues_window :: proc(
 	app: ^App,
 	window: ^Alg_Window,
@@ -1364,7 +1371,7 @@ draw_spirale_glues_window :: proc(
 	rect: rl.Rectangle,
 	interactive: bool = true,
 ) {
-	row_h := f32(LIST_ROW_H * 2)
+	row_h := f32(LIST_ROW_H)
 	count := active_value_count(table.values[:], false)
 	y := rect.y
 	title_buf: [128]u8
@@ -1399,8 +1406,7 @@ draw_spirale_glues_window :: proc(
 		i32(layout.rect.height),
 	)
 	font := ui_font(app)
-	text_a: [32]u8
-	text_b: [32]u8
+	text: [64]u8
 	for row in 0 ..< layout.visible {
 		k := layout.scroll + row
 		if k >= count {
@@ -1423,20 +1429,11 @@ draw_spirale_glues_window :: proc(
 		   double_clicked(app, panel_row_key(&window.panel, corner)) {
 			focus_corner(app, corner)
 		}
-		_ = fmt.bprintf(text_a[:], "%d", corner)
-		_ = fmt.bprintf(text_b[:], "%d", table.values[corner])
+		_ = fmt.bprintf(text[:], "%d <> %d", corner, table.values[corner])
 		rl.DrawTextEx(
 			font,
-			to_cstr(text_a[:]),
+			to_cstr(text[:]),
 			{row_rect.x + 10, row_rect.y + 2},
-			UI_SMALL_TEXT_SIZE,
-			0,
-			ROW_TEXT_COLOR,
-		)
-		rl.DrawTextEx(
-			font,
-			to_cstr(text_b[:]),
-			{row_rect.x + 10, row_rect.y + 2 + f32(LIST_ROW_H)},
 			UI_SMALL_TEXT_SIZE,
 			0,
 			ROW_TEXT_COLOR,

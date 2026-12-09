@@ -43,6 +43,50 @@ test_decompression_jitter_is_deterministic_and_snaps :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_distortion_off_uses_true_positions :: proc(t: ^testing.T) {
+	mesh: ct.Corner_Table
+	mesh.pos = make([dynamic]ct.Vec3, 3)
+	defer delete(mesh.pos)
+	mesh.pos[0] = {1, 2, 3}
+	mesh.pos[1] = {-4, 5, 6}
+	mesh.pos[2] = {7, 8, 9}
+	mesh.c2v = make([dynamic]ct.Vertex, 3)
+	defer delete(mesh.c2v)
+	mesh.c2v[0] = 0
+	mesh.c2v[1] = 1
+	mesh.c2v[2] = 2
+
+	pb: vis.Playback
+	vis.init_playback(&pb)
+	defer vis.destroy_playback(&pb)
+	pb.mode = .DECOMPRESS
+	pb.decoder = .SPIRALE_REVERSI
+	pb.vertex_done = make([dynamic]bool, 3)
+	pb.distort_geometry = false
+
+	jitter := f32(0.5)
+	for v in 0 ..< 3 {
+		testing.expectf(
+			t,
+			vec_close(display_position(&pb, &mesh, v, jitter), mesh.pos[v]),
+			"distortion off must show true position of vertex %d",
+			v,
+		)
+	}
+
+	pb.decoder = .WRAP_AND_ZIP
+	for c in 0 ..< 3 {
+		v := int(mesh.c2v[c])
+		testing.expectf(
+			t,
+			vec_close(wrap_corner_position(&pb, &mesh, c, jitter), mesh.pos[v]),
+			"distortion off must show true position of corner %d",
+			c,
+		)
+	}
+}
+
+@(test)
 test_jitter_offset_stays_within_amount :: proc(t: ^testing.T) {
 	for v in 0 ..< 64 {
 		offset := jitter_offset(v, 0.25)

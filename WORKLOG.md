@@ -129,6 +129,13 @@ continue without re-reading the whole history.
 - Regression: `test_wrap_zip_corner_positions_are_memoized` (every corner cached after one pass, stable second pass, no serial invalidation without state change). ZIP/geometry-boundary tests unchanged and still pass.
 - Removed the temporary benchmark/verify harness (`bench_tmp.odin`, calls in `main.odin`). Build + `ebk_vis` 20 + `ebk_vis/cmd` 13 + `ebk` 2 pass.
 
+## Update (2026-12-09, Spirale GLUES rows + Distort geometry toggle)
+- `INSTRUCTIONS.md` scope: Spirale Reversi glue panel formatting + optional geometry distortion on decompression.
+- Spirale `GLUES`: `draw_spirale_glues_window` now renders one `c1 <> c2` pair per row (`LIST_ROW_H`, not two stacked lines). Consumed pairs still disappear on the matching S step; header/count unchanged.
+- Distortion toggle: new menu checkbox `Distort geometry` (raygui), shown when `Playback.mode == .DECOMPRESS` (both decoders), default on. `App.distort_geometry` persists across result switches and is copied to `Playback.distort_geometry` at the start of `draw_vis` (`reset_playback` would otherwise reset a playback-owned flag).
+- Render: `display_position` returns the true vertex position when distortion is off (skips Spirale jitter and `vertex_done` gating), and `wrap_corner_position` short-circuits to it (skips W&Z gate peel). Connectivity replay, ZIP arrows/flash and tables are unchanged; the corner-position cache is not touched while off.
+- Test: `test_distortion_off_uses_true_positions` covers both `display_position` (Spirale/ZIP path) and `wrap_corner_position` (W&Z). Build + `ebk_vis` 20 + `ebk_vis/cmd` 14 + `ebk` 2 pass.
+
 ## Next steps
 1. Manual smoke-test wrap&zip on mesh with holes/glues; confirm arrows are inside/lifted and ZIP visibly attaches only the newer triangle (older stable, no snap to final).
 2. Add optional playback pause-on-ZIP if flash too subtle; keep compression unaffected.

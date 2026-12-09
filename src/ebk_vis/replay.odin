@@ -56,6 +56,10 @@ Playback :: struct {
 	// (union-find merges, vertex snaps, phase). Render-side caches compare this
 	// instead of rebuilding corner positions on every frame.
 	state_serial: int,
+	// Display-only toggle: when false, decompression draws every vertex at its
+	// true decoded position (no connectivity jitter or gate peel). The UI menu
+	// owns the user setting; the render path reads it through the playback.
+	distort_geometry: bool,
 	playing: bool,
 	speed: f32,
 	accum: f32,
@@ -179,6 +183,7 @@ init_playback :: proc(pb: ^Playback) {
 	pb.zip_corner_a = -1
 	pb.zip_corner_b = -1
 	pb.corner_pos_serial = -1
+	pb.distort_geometry = true
 	set_playback_status(pb, "ready")
 }
 

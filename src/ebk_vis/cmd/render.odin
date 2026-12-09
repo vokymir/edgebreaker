@@ -1604,7 +1604,7 @@ display_position :: proc(pb: ^vis.Playback, t: ^ct.Corner_Table, v: int, jitter:
 	if v < 0 || v >= len(t.pos) {
 		return {}
 	}
-	if pb == nil || pb.mode != .DECOMPRESS {
+	if pb == nil || pb.mode != .DECOMPRESS || !pb.distort_geometry {
 		return t.pos[v]
 	}
 	if v < len(pb.vertex_done) && pb.vertex_done[v] {
@@ -1634,7 +1634,10 @@ wrap_corner_position :: proc(
 		return {}
 	}
 	v := int(t.c2v[corner])
-	if pb == nil || pb.mode != .DECOMPRESS || pb.decoder != .WRAP_AND_ZIP {
+	if pb == nil ||
+	   pb.mode != .DECOMPRESS ||
+	   pb.decoder != .WRAP_AND_ZIP ||
+	   !pb.distort_geometry {
 		return display_position(pb, t, v, jitter)
 	}
 	// Wrap&Zip keeps the detached/jittered connectivity shape during geometry
