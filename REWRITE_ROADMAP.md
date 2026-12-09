@@ -101,7 +101,7 @@ src/ebk_vis_rewrite/
 - [x] Corner/vertex marks (unvisited/border/visited).
 - [x] Tri/Vert IDs with `orig`/`new` toggles.
 - [x] Current triangle/vertex/corner highlight.
-- [ ] Hover + pinned info, double-click focus (next).
+- [x] Hover + pinned info, double-click focus.
 
 ### Phase 7 — Wrap & Zip decompression
 
@@ -146,4 +146,4 @@ For each mesh, run both visualizers with the same OBJ:
 
 ## Current step
 
-Phase 6 — compression viewport (next).
+Phase 7 — Wrap & Zip decompression (next).

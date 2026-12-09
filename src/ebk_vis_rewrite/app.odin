@@ -38,6 +38,10 @@ Panel :: struct {
 	scroll:     int,
 	follow:     bool,
 	last_count: int,
+
+	// Double-click tracking for table rows.
+	last_click_row:  int,
+	last_click_time: f64,
 }
 
 App :: struct {
@@ -76,6 +80,17 @@ App :: struct {
 	show_vert_ids:  bool,
 	show_vert_orig: bool,
 	show_vert_new:  bool,
+
+	// Viewport picking. `pinned_*` survives camera movement; `hover_*` is
+	// rebuilt every frame.
+	hover_triangle:  int,
+	hover_vertex:    int,
+	pinned_triangle: int,
+	pinned_vertex:   int,
+	viewport_pressed: bool,
+	press_position:   rl.Vector2,
+	last_click_tri:   int,
+	last_click_time:  f64,
 
 	// Replay state for the selected result. `replay_ready` distinguishes "no
 	// result selected yet" from a valid empty replay.
@@ -148,6 +163,11 @@ init_app :: proc(app: ^App) {
 	app.result_combo = -1
 	app.distort_geometry = true
 	app.show_marks = true
+	app.hover_triangle = -1
+	app.hover_vertex = -1
+	app.pinned_triangle = -1
+	app.pinned_vertex = -1
+	app.last_click_tri = -1
 
 	_ = copy_text(app.output_dir[:], "ebk-vis-out")
 	init_camera(&app.camera)

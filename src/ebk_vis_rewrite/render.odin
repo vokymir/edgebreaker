@@ -25,10 +25,14 @@ draw_viewport :: proc(app: ^App, rect: rl.Rectangle) {
 	pb := &app.replay
 	controls := viewport_controls_rect(rect)
 	mouse := rl.GetMousePosition()
-	mouse_ok := !rl.CheckCollisionPointRec(mouse, controls)
+	over_controls := rl.CheckCollisionPointRec(mouse, controls)
+	mouse_ok := !over_controls
 	update_camera(&app.camera, rect, !app.path_edit && !app.output_edit, mouse_ok)
 
 	cam := camera3d(app.camera)
+	app.hover_triangle, app.hover_vertex = pick_triangle(app, pb, &r.mesh, cam, rect)
+	handle_viewport_click(app, over_controls)
+
 	near, far := camera_clip_planes(app.camera)
 	aspect := max(rect.width, 1) / max(rect.height, 1)
 	win_h := f32(rl.GetScreenHeight())
@@ -54,6 +58,7 @@ draw_viewport :: proc(app: ^App, rect: rl.Rectangle) {
 	draw_id_labels(app, pb, &r.mesh, cam, rect)
 	draw_viewport_header(app, pb, rect)
 	draw_viewport_controls(app, rect)
+	draw_pick_info(app, pb, &r.mesh, rect)
 	draw_viewport_hint(app, rect)
 }
 
@@ -83,7 +88,7 @@ draw_mesh :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table) {
 		a := mesh.pos[mesh.c2v[c0 + 0]]
 		b := mesh.pos[mesh.c2v[c0 + 1]]
 		c := mesh.pos[mesh.c2v[c0 + 2]]
-		rl.DrawTriangle3D(a, b, c, face_color(pb, triangle))
+		rl.DrawTriangle3D(a, b, c, face_color(app, pb, triangle))
 	}
 
 	// Edges in a second pass so faces never cover them.
@@ -109,9 +114,12 @@ draw_mesh :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table) {
 	}
 }
 
-face_color :: proc(pb: ^Playback, triangle: int) -> rl.Color {
+face_color :: proc(app: ^App, pb: ^Playback, triangle: int) -> rl.Color {
 	if triangle == pb.current_triangle {
 		return FACE_CURRENT
+	}
+	if triangle == app.hover_triangle || triangle == app.pinned_triangle {
+		return FACE_HOVER
 	}
 	return FACE_CONTEXT if triangle_is_context(pb, triangle) else FACE_COLOR
 }
@@ -343,4 +351,173 @@ draw_viewport_hint :: proc(app: ^App, rect: rl.Rectangle) {
 		1,
 		STATUS_TEXT,
 	)
+}
+
+/*
+Picking uses the same projected triangles the user sees. It runs only while the
+pointer is over the viewport and picks the nearest triangle whose screen
+triangle contains the pointer.
+*/
+pick_triangle :: proc(
+	app: ^App,
+	pb: ^Playback,
+	mesh: ^ct.Corner_Table,
+	cam: rl.Camera3D,
+	rect: rl.Rectangle,
+) -> (triangle: int, vertex: int) {
+	triangle = -1
+	vertex = -1
+	mouse := rl.GetMousePosition()
+	if !rl.CheckCollisionPointRec(mouse, rect) || mesh == nil {
+		return
+	}
+
+	best_depth: f32 = 1e30
+	for tri in 0 ..< len(mesh.c2v) / 3 {
+		if !visible_triangle(pb, tri) {
+			continue
+		}
+		c0 := tri * 3
+		a := mesh.pos[mesh.c2v[c0 + 0]]
+		b := mesh.pos[mesh.c2v[c0 + 1]]
+		c := mesh.pos[mesh.c2v[c0 + 2]]
+		sa, da, oka := world_to_viewport_depth(a, cam, rect)
+		sb, db, okb := world_to_viewport_depth(b, cam, rect)
+		sc, dc, okc := world_to_viewport_depth(c, cam, rect)
+		if !oka || !okb || !okc {
+			continue
+		}
+		if !point_in_triangle(mouse, sa, sb, sc) {
+			continue
+		}
+		depth := (da + db + dc) / 3
+		if depth >= best_depth {
+			continue
+		}
+		best_depth = depth
+		triangle = tri
+		vertex = nearest_vertex(mouse, mesh, c0, sa, sb, sc)
+	}
+	return
+}
+
+nearest_vertex :: proc(mouse: rl.Vector2, mesh: ^ct.Corner_Table, c0: int, sa, sb, sc: rl.Vector2) -> int {
+	best := int(mesh.c2v[c0 + 0])
+	best_d := f32(1e30)
+	for i in 0 ..< 3 {
+		point := sa if i == 0 else (sb if i == 1 else sc)
+		d := (point.x - mouse.x) * (point.x - mouse.x) + (point.y - mouse.y) * (point.y - mouse.y)
+		if d < best_d {
+			best_d = d
+			best = int(mesh.c2v[c0 + i])
+		}
+	}
+	return best
+}
+
+point_in_triangle :: proc(p, a, b, c: rl.Vector2) -> bool {
+	cross := proc(p, a, b: rl.Vector2) -> f32 {
+		return (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y)
+	}
+	d1 := cross(p, a, b)
+	d2 := cross(p, b, c)
+	d3 := cross(p, c, a)
+	has_negative := d1 < 0 || d2 < 0 || d3 < 0
+	has_positive := d1 > 0 || d2 > 0 || d3 > 0
+	return !(has_negative && has_positive)
+}
+
+world_to_viewport_depth :: proc(point: ct.Vec3, cam: rl.Camera3D, rect: rl.Rectangle) -> (rl.Vector2, f32, bool) {
+	eye := camera_position(cam)
+	forward := linalg.normalize(
+		ct.Vec3{cam.target.x, cam.target.y, cam.target.z} - eye,
+	)
+	depth := linalg.dot(point - eye, forward)
+	if depth <= 0.001 {
+		return {}, 0, false
+	}
+	screen := rl.GetWorldToScreenEx(point, cam, i32(rect.width), i32(rect.height))
+	screen.x += rect.x
+	screen.y += rect.y
+	inside :=
+		screen.x >= rect.x &&
+		screen.x <= rect.x + rect.width &&
+		screen.y >= rect.y &&
+		screen.y <= rect.y + rect.height
+	return screen, depth, inside
+}
+
+camera_position :: proc(cam: rl.Camera3D) -> ct.Vec3 {
+	return {cam.position.x, cam.position.y, cam.position.z}
+}
+
+/*
+Click without dragging pins the hovered triangle. A second click on the same
+triangle focuses the camera on it.
+*/
+handle_viewport_click :: proc(app: ^App, over_controls: bool) {
+	mouse := rl.GetMousePosition()
+	if over_controls {
+		app.viewport_pressed = false
+		return
+	}
+	if rl.IsMouseButtonPressed(.LEFT) {
+		app.viewport_pressed = true
+		app.press_position = mouse
+	}
+	if !app.viewport_pressed || !rl.IsMouseButtonReleased(.LEFT) {
+		return
+	}
+	app.viewport_pressed = false
+	moved := linalg.length(rl.Vector2{mouse.x - app.press_position.x, mouse.y - app.press_position.y})
+	if moved > 4 {
+		return
+	}
+
+	tri := app.hover_triangle
+	if tri < 0 {
+		app.pinned_triangle = -1
+		app.pinned_vertex = -1
+		return
+	}
+	app.pinned_triangle = tri
+	app.pinned_vertex = app.hover_vertex
+
+	now := rl.GetTime()
+	if tri == app.last_click_tri && now - app.last_click_time < 0.35 {
+		focus_triangle(app, tri)
+	}
+	app.last_click_tri = tri
+	app.last_click_time = now
+}
+
+draw_pick_info :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, rect: rl.Rectangle) {
+	if app.hover_triangle < 0 && app.pinned_triangle < 0 {
+		return
+	}
+	line: [160]u8
+	y := rect.y + rect.height - 76
+	if app.pinned_triangle >= 0 {
+		text := triangle_info_text(line[:], pb, app.pinned_triangle, app.pinned_vertex)
+		rl.DrawTextEx(ui_font(app), text, {rect.x + 12, y}, UI_SMALL_TEXT_SIZE, 1, PANEL_TEXT)
+		y += 22
+	}
+	if app.hover_triangle >= 0 {
+		text := triangle_info_text(line[:], pb, app.hover_triangle, app.hover_vertex)
+		rl.DrawTextEx(ui_font(app), text, {rect.x + 12, y}, UI_SMALL_TEXT_SIZE, 1, STATUS_TEXT)
+	}
+	_ = mesh
+}
+
+triangle_info_text :: proc(buf: []u8, pb: ^Playback, triangle: int, vertex: int) -> cstring {
+	step := -1
+	if triangle >= 0 && triangle < len(pb.step_of_tri) {
+		step = pb.step_of_tri[triangle]
+	}
+	if step >= 0 {
+		_ = fmt.bprintf(buf, "T%d   V%d   step %d", triangle, vertex, step)
+	} else {
+		_ = fmt.bprintf(buf, "T%d   V%d", triangle, vertex)
+	}
+	return to_cstr(buf)
 }

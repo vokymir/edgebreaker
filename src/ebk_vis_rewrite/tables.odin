@@ -71,8 +71,7 @@ row_list :: proc(p: ^Panel, rect: rl.Rectangle, count: int, row_h: f32) -> Row_L
 	}
 }
 
-draw_scrollbar :: proc(list: Row_List) {
-	if list.max_first <= 0 || list.count <= 0 {
+draw_scrollbar :: proc(list: Row_List) {	if list.max_first <= 0 || list.count <= 0 {
 		return
 	}
 	bar := rl.Rectangle{list.rect.x + list.rect.width - 5, list.rect.y, 5, list.rect.height}
@@ -92,6 +91,18 @@ draw_row :: proc(app: ^App, rect: rl.Rectangle, text: string, highlight: bool) {
 		0,
 		highlight ? rl.Color{30, 36, 46, 255} : PANEL_TEXT,
 	)
+}
+
+row_double_clicked :: proc(p: ^Panel, row: int, rect: rl.Rectangle) -> bool {
+	mouse := rl.GetMousePosition()
+	if !rl.CheckCollisionPointRec(mouse, rect) || !rl.IsMouseButtonPressed(.LEFT) {
+		return false
+	}
+	now := rl.GetTime()
+	hit := p.last_click_row == row && now - p.last_click_time < 0.35
+	p.last_click_row = row
+	p.last_click_time = now
+	return hit
 }
 
 draw_symbols_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectangle) {
@@ -187,6 +198,9 @@ draw_stack_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectangle
 			break
 		}
 		row_rect := rl.Rectangle{list.rect.x, list.rect.y + f32(row) * row_h, list.rect.width, row_h - 3}
+		if row_double_clicked(p, index, row_rect) {
+			focus_corner(app, pb.stack[index])
+		}
 		rl.DrawRectangleRec(row_rect, rl.Color{250, 246, 236, 255})
 		rl.DrawRectangleLinesEx(row_rect, 1, PANEL_BORDER)
 		_ = fmt.bprintf(row_text[:], "%d", pb.stack[index])
@@ -239,10 +253,13 @@ draw_vertices_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectan
 			break
 		}
 		row_rect := rl.Rectangle{list.rect.x, list.rect.y + f32(row) * row_h, list.rect.width, row_h}
+		orig := pb.vertex_row_orig[index] if index < len(pb.vertex_row_orig) else -1
+		if row_double_clicked(p, index, row_rect) {
+			focus_vertex(app, orig if orig >= 0 else index)
+		}
 		if row % 2 == 1 {
 			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
 		}
-		orig := pb.vertex_row_orig[index] if index < len(pb.vertex_row_orig) else -1
 		value := pb.vertex_rows[index]
 		_ = fmt.bprintf(row_text[:], "%d\t%d\t(%.2f %.2f %.2f)", index, orig, value[0], value[1], value[2])
 		draw_row(app, row_rect, string(row_text[:]), false)
@@ -285,10 +302,13 @@ draw_topology_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectan
 			break
 		}
 		row_rect := rl.Rectangle{list.rect.x, list.rect.y + f32(row) * row_h, list.rect.width, row_h}
+		value := pb.topology_rows[index]
+		if row_double_clicked(p, index, row_rect) {
+			focus_step_triangle(app, value[1])
+		}
 		if row % 2 == 1 {
 			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
 		}
-		value := pb.topology_rows[index]
 		side: u8 = 'R'
 		if index < len(pb.topology_sides) && pb.topology_sides[index] != 0 {
 			side = pb.topology_sides[index]
@@ -333,6 +353,9 @@ draw_components_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rect
 			break
 		}
 		row_rect := rl.Rectangle{list.rect.x, list.rect.y + f32(row) * row_h, list.rect.width, row_h}
+		if row_double_clicked(p, index, row_rect) {
+			focus_vertex(app, table.values[index])
+		}
 		if index == pb.current_component {
 			rl.DrawRectangleRec(row_rect, rl.Color{255, 235, 170, 255})
 		} else if row % 2 == 1 {

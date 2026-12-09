@@ -193,3 +193,58 @@ update_camera :: proc(c: ^Camera, viewport: rl.Rectangle, keys_ok: bool, mouse_o
 	c.dist = max(c.dist, 0.01)
 	c.speed = clamp(c.speed, 0.05, 100)
 }
+
+/*
+Focus helpers used by pick and table double-click. They move the camera target
+without touching playback, so replay stays where the user left it.
+*/
+focus_camera_on_point :: proc(app: ^App, point: ct.Vec3, radius: f32) {
+	c := &app.camera
+	c.target = point
+	dist := max(fit_distance(max(radius, c.scene_radius * 0.12, 0.05), viewport_aspect(app)), 0.02)
+	if c.mode == .ORBIT {
+		c.dist = dist
+	} else {
+		c.pos = point - camera_forward(c^) * dist
+	}
+}
+
+focus_vertex :: proc(app: ^App, vertex: int) {
+	mesh := current_result_mesh(app)
+	if mesh == nil || vertex < 0 || vertex >= len(mesh.pos) {
+		return
+	}
+	focus_camera_on_point(app, mesh.pos[vertex], app.camera.scene_radius * 0.2)
+	app.pinned_vertex = vertex
+}
+
+focus_corner :: proc(app: ^App, corner: int) {
+	mesh := current_result_mesh(app)
+	if mesh == nil || corner < 0 || corner >= len(mesh.c2v) {
+		return
+	}
+	focus_vertex(app, int(mesh.c2v[corner]))
+}
+
+focus_triangle :: proc(app: ^App, triangle: int) {
+	mesh := current_result_mesh(app)
+	if mesh == nil || triangle < 0 || triangle * 3 + 2 >= len(mesh.c2v) {
+		return
+	}
+	c0 := triangle * 3
+	center := (
+		(mesh.pos[mesh.c2v[c0 + 0]] +
+				mesh.pos[mesh.c2v[c0 + 1]] +
+				mesh.pos[mesh.c2v[c0 + 2]]) /
+			3
+	)
+	focus_camera_on_point(app, center, app.camera.scene_radius * 0.22)
+	app.pinned_triangle = triangle
+}
+
+focus_step_triangle :: proc(app: ^App, step: int) {
+	if step < 0 || step >= len(app.replay.tri_of_step) {
+		return
+	}
+	focus_triangle(app, app.replay.tri_of_step[step])
+}
