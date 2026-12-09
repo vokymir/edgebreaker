@@ -56,7 +56,7 @@ panel_grip :: proc(p: ^Panel) -> rl.Rectangle {
 }
 
 panel_colors :: proc(app: ^App, p: ^Panel) -> (bg, title_bg: rl.Color) {
-	if p == &app.stack {
+	if p == &app.stack || p == &app.glues || p == &app.holes {
 		return TEMP_BG, TEMP_TITLE
 	}
 	if p == &app.symbols ||

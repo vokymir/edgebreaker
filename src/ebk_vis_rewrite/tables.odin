@@ -28,6 +28,10 @@ draw_table_panel :: proc(app: ^App, p: ^Panel, rect: rl.Rectangle) {
 		draw_topology_table(app, p, pb, rect)
 	case &app.components:
 		draw_components_table(app, p, pb, rect)
+	case &app.glues:
+		draw_glues_table(app, p, pb, rect)
+	case &app.holes:
+		draw_holes_table(app, p, pb, rect)
 	}
 }
 
@@ -71,7 +75,8 @@ row_list :: proc(p: ^Panel, rect: rl.Rectangle, count: int, row_h: f32) -> Row_L
 	}
 }
 
-draw_scrollbar :: proc(list: Row_List) {	if list.max_first <= 0 || list.count <= 0 {
+draw_scrollbar :: proc(list: Row_List) {
+	if list.max_first <= 0 || list.count <= 0 {
 		return
 	}
 	bar := rl.Rectangle{list.rect.x + list.rect.width - 5, list.rect.y, 5, list.rect.height}
@@ -219,6 +224,10 @@ draw_stack_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectangle
 }
 
 draw_vertices_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectangle) {
+	if pb.mode == .DECOMPRESS {
+		draw_decoder_vertices_table(app, p, pb, rect)
+		return
+	}
 	count := len(pb.vertex_rows)
 	header: [96]u8
 	_ = fmt.bprintf(header[:], "VERTICES   %d emitted", count)
@@ -263,6 +272,79 @@ draw_vertices_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectan
 		value := pb.vertex_rows[index]
 		_ = fmt.bprintf(row_text[:], "%d\t%d\t(%.2f %.2f %.2f)", index, orig, value[0], value[1], value[2])
 		draw_row(app, row_rect, string(row_text[:]), false)
+	}
+	draw_scrollbar(list)
+}
+
+/*
+The decoder knows every vertex id from the start. Rows stay visible with a
+placeholder correction until the geometry pass reaches them.
+*/
+draw_decoder_vertices_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectangle) {
+	count := max(pb.vertex_count, len(pb.correction_set))
+	decoded_count := 0
+	for done in pb.correction_set {
+		if done {
+			decoded_count += 1
+		}
+	}
+
+	header: [96]u8
+	_ = fmt.bprintf(header[:], "VERTICES   %d / %d decoded", decoded_count, count)
+	rl.DrawTextEx(ui_font(app), to_cstr(header[:]), {rect.x + 4, rect.y + 2}, UI_SMALL_TEXT_SIZE, 0, PANEL_TEXT)
+
+	content := rl.Rectangle{rect.x, rect.y + 26, rect.width, max(rect.height - 26 - 24, 20)}
+	if count == 0 {
+		gui_label({content.x + 4, content.y + 2, content.width - 8, 20}, "(no vertices declared)")
+		return
+	}
+
+	header_rect := rl.Rectangle{content.x, content.y, content.width, 22}
+	rl.DrawRectangleRec(header_rect, rl.Color{228, 234, 242, 255})
+	draw_row(app, header_rect, "vertex\tcorrection", false)
+	content.y += 24
+	content.height = max(content.height - 24, 20)
+
+	row_h := f32(26)
+	list := row_list(p, content, count, row_h)
+	rl.BeginScissorMode(
+		i32(list.rect.x),
+		i32(list.rect.y),
+		i32(list.rect.width),
+		i32(list.rect.height),
+	)
+	defer rl.EndScissorMode()
+
+	row_text: [160]u8
+	for row in 0 ..< list.visible {
+		vertex := list.first + row
+		if vertex >= count {
+			break
+		}
+		row_rect := rl.Rectangle{list.rect.x, list.rect.y + f32(row) * row_h, list.rect.width, row_h}
+		if row_double_clicked(p, vertex, row_rect) {
+			focus_vertex(app, vertex)
+		}
+		if vertex == pb.current_vertex {
+			rl.DrawRectangleRec(row_rect, rl.Color{255, 235, 170, 255})
+		} else if row % 2 == 1 {
+			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
+		}
+		decoded := vertex < len(pb.correction_set) && pb.correction_set[vertex]
+		if decoded && vertex < len(pb.corrections) {
+			correction := pb.corrections[vertex]
+			_ = fmt.bprintf(
+				row_text[:],
+				"%d\t(%.3f %.3f %.3f)",
+				vertex,
+				correction[0],
+				correction[1],
+				correction[2],
+			)
+		} else {
+			_ = fmt.bprintf(row_text[:], "%d\t(?, ?, ?)", vertex)
+		}
+		draw_row(app, row_rect, string(row_text[:]), vertex == pb.current_vertex)
 	}
 	draw_scrollbar(list)
 }
@@ -363,6 +445,170 @@ draw_components_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rect
 		}
 		_ = fmt.bprintf(row_text[:], "%d\t%d", index, table.values[index])
 		draw_row(app, row_rect, string(row_text[:]), index == pb.current_component)
+	}
+	draw_scrollbar(list)
+}
+
+/*
+Sparse algorithm tables. A negative value means "not present"; a zero-length
+handle is still a real row, so `drop_negative` is the only filter.
+*/
+active_count :: proc(values: []int, drop_negative: bool) -> int {
+	count := 0
+	for value in values {
+		active := value > 0 if drop_negative else value >= 0
+		if active {
+			count += 1
+		}
+	}
+	return count
+}
+
+nth_active :: proc(values: []int, k: int, drop_negative: bool) -> int {
+	if k < 0 {
+		return -1
+	}
+	seen := 0
+	for value, i in values {
+		active := value >= 0 if !drop_negative else value > 0
+		if !active {
+			continue
+		}
+		if seen == k {
+			return i
+		}
+		seen += 1
+	}
+	return -1
+}
+
+draw_glues_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectangle) {
+	table := find_table(pb, ebk.TABLE_GLUES)
+	if table == nil {
+		gui_label({rect.x + 4, rect.y + 2, rect.width - 8, 20}, "(no glues)")
+		return
+	}
+	spirale := pb.decoder == .SPIRALE_REVERSI
+	message := "(no glues yet)"
+	if spirale {
+		message = "(all glues applied)" if len(table.values) > 0 else "(no glues)"
+	}
+	draw_sparse_table(
+		app,
+		p,
+		rect,
+		table.values[:],
+		"GLUES",
+		"corner <> corner",
+		false,
+		true,
+		table_message = message,
+	)
+}
+
+draw_holes_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectangle) {
+	if pb.decoder == .SPIRALE_REVERSI {
+		table := find_table(pb, ebk.TABLE_HANDLE_S)
+		if table == nil {
+			gui_label({rect.x + 4, rect.y + 2, rect.width - 8, 20}, "(no handles yet)")
+			return
+		}
+		draw_sparse_table(
+			app,
+			p,
+			rect,
+			table.values[:],
+			"HOLES / HANDLES",
+			"s step\thole len",
+			false,
+			false,
+			table_message = "(no handles yet)",
+		)
+		return
+	}
+
+	table := find_table(pb, ebk.TABLE_HOLES)
+	if table == nil {
+		gui_label({rect.x + 4, rect.y + 2, rect.width - 8, 20}, "(no holes yet)")
+		return
+	}
+	draw_sparse_table(
+		app,
+		p,
+		rect,
+		table.values[:],
+		"HOLES",
+		"tip corner\thole len",
+		true,
+		false,
+		focus_corners = true,
+		table_message = "(no holes yet)",
+	)
+}
+
+draw_sparse_table :: proc(
+	app: ^App,
+	p: ^Panel,
+	rect: rl.Rectangle,
+	values: []int,
+	title: string,
+	header_text: string,
+	drop_negative: bool,
+	pair: bool,
+	table_message: string,
+	focus_corners := false,
+) {
+	count := active_count(values, drop_negative)
+
+	header: [128]u8
+	_ = fmt.bprintf(header[:], "%s   %d", title, count)
+	rl.DrawTextEx(ui_font(app), to_cstr(header[:]), {rect.x + 4, rect.y + 2}, UI_SMALL_TEXT_SIZE, 0, PANEL_TEXT)
+
+	content := rl.Rectangle{rect.x, rect.y + 26, rect.width, max(rect.height - 26 - 24, 20)}
+	if count == 0 {
+		gui_label({content.x + 4, content.y + 2, content.width - 8, 20}, table_message)
+		return
+	}
+
+	header_rect := rl.Rectangle{content.x, content.y, content.width, 22}
+	rl.DrawRectangleRec(header_rect, rl.Color{228, 234, 242, 255})
+	draw_row(app, header_rect, header_text, false)
+	content.y += 24
+	content.height = max(content.height - 24, 20)
+
+	row_h := f32(26)
+	list := row_list(p, content, count, row_h)
+	rl.BeginScissorMode(
+		i32(list.rect.x),
+		i32(list.rect.y),
+		i32(list.rect.width),
+		i32(list.rect.height),
+	)
+	defer rl.EndScissorMode()
+
+	row_text: [64]u8
+	for row in 0 ..< list.visible {
+		k := list.first + row
+		if k >= count {
+			break
+		}
+		index := nth_active(values, k, drop_negative)
+		if index < 0 {
+			break
+		}
+		row_rect := rl.Rectangle{list.rect.x, list.rect.y + f32(row) * row_h, list.rect.width, row_h}
+		if row_double_clicked(p, index, row_rect) && focus_corners {
+			focus_corner(app, index)
+		}
+		if row % 2 == 1 {
+			rl.DrawRectangleRec(row_rect, rl.Color{236, 240, 245, 255})
+		}
+		if pair {
+			_ = fmt.bprintf(row_text[:], "%d <> %d", index, values[index])
+		} else {
+			_ = fmt.bprintf(row_text[:], "%d\t%d", index, values[index])
+		}
+		draw_row(app, row_rect, string(row_text[:]), false)
 	}
 	draw_scrollbar(list)
 }

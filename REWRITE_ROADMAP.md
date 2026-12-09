@@ -105,7 +105,7 @@ src/ebk_vis_rewrite/
 
 ### Phase 7 — Wrap & Zip decompression
 
-- [ ] Decoder tables: `SYMBOLS`, `STACK`, `VERTICES`, `TOPOLOGY`, `GLUES`,
+- [x] Decoder tables: `SYMBOLS`, `STACK`, `VERTICES`, `TOPOLOGY`, `GLUES`,
       `HOLES`, `COMPONENTS`.
 - [ ] FREE arrows, initial-triangle marker, ZIP flash.
 - [ ] Component reveal/ghosting.
@@ -146,4 +146,4 @@ For each mesh, run both visualizers with the same OBJ:
 
 ## Current step
 
-Phase 7 — Wrap & Zip decompression (next).
+Phase 7 — FREE arrows (next).

@@ -69,6 +69,8 @@ App :: struct {
 	vertices:   Panel,
 	topology:   Panel,
 	components: Panel,
+	glues:      Panel,
+	holes:      Panel,
 
 	distort_geometry: bool,
 	camera:           Camera,
@@ -102,7 +104,7 @@ App :: struct {
 	status_len: int,
 }
 
-PANEL_COUNT :: 7
+PANEL_COUNT :: 9
 
 panel_list :: proc(app: ^App) -> [PANEL_COUNT]^Panel {
 	return {
@@ -113,6 +115,8 @@ panel_list :: proc(app: ^App) -> [PANEL_COUNT]^Panel {
 		&app.vertices,
 		&app.topology,
 		&app.components,
+		&app.glues,
+		&app.holes,
 	}
 }
 
@@ -295,6 +299,7 @@ select_result :: proc(app: ^App, index: int) {
 	} else {
 		app.replay_ready = false
 	}
+	layout_panels(app)
 	set_statusf(app, "Showing %s: %d events, %d issues.", r.label, len(r.log.events), len(r.log.issues))
 }
 
