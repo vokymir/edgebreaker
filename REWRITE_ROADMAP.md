@@ -114,10 +114,14 @@ src/ebk_vis_rewrite/
 
 ### Phase 8 — Spirale Reversi decompression
 
-- [ ] Preloaded `GLUES` as one `c1 <> c2` row per pair, consumed on S step.
-- [ ] `HANDLE_S` as `HOLES / HANDLES`.
-- [ ] `last vertex` header, decoder-local IDs only.
-- [ ] Same reveal/step rules as Wrap & Zip.
+- [x] Preloaded `GLUES` as one `c1 <> c2` row per pair, consumed on S step.
+- [x] `HANDLE_S` as `HOLES / HANDLES`.
+- [x] `last vertex` header, decoder-local IDs only.
+- [x] Same reveal/step rules as Wrap & Zip.
+
+Note: GLUES/HANDLE_S rows come straight from replay tables. This phase added the
+decoder-local viewport (no orig/new/Marks, local `T`/`V` labels), the `last
+vertex` readout, and a test that an S step consumes its preloaded glue pair.
 
 ### Phase 9 — Remaining screens
 
@@ -146,4 +150,4 @@ For each mesh, run both visualizers with the same OBJ:
 
 ## Current step
 
-Phase 8 — Spirale Reversi (next).
+Phase 9 — remaining screens (next).

@@ -23,7 +23,7 @@ draw_viewport :: proc(app: ^App, rect: rl.Rectangle) {
 	}
 
 	pb := &app.replay
-	controls := viewport_controls_rect(rect)
+	controls := viewport_controls_rect(rect, pb)
 	mouse := rl.GetMousePosition()
 	over_controls := rl.CheckCollisionPointRec(mouse, controls)
 	mouse_ok := !over_controls
@@ -60,7 +60,7 @@ draw_viewport :: proc(app: ^App, rect: rl.Rectangle) {
 
 	draw_id_labels(app, pb, &r.mesh, cam, rect, jitter)
 	draw_viewport_header(app, pb, rect)
-	draw_viewport_controls(app, rect)
+	draw_viewport_controls(app, pb, rect)
 	draw_pick_info(app, pb, &r.mesh, rect)
 	draw_viewport_hint(app, rect)
 }
@@ -69,6 +69,15 @@ draw_viewport :: proc(app: ^App, rect: rl.Rectangle) {
 // small mesh and a large one.
 display_jitter :: proc(app: ^App) -> f32 {
 	return max(app.camera.scene_radius, 0.001) * 2 * DISPLAY_JITTER_FRACTION
+}
+
+/*
+Both decoders only know decoder-local ids: there is no original triangle or
+vertex mapping to show, and the compression marks are meaningless to them. The
+viewport drops the orig/new/Marks toggles and labels only local ids.
+*/
+decoder_ids_only :: proc(pb: ^Playback) -> bool {
+	return pb != nil && pb.mode == .DECOMPRESS
 }
 
 draw_viewport_message :: proc(app: ^App, rect: rl.Rectangle, text: string) {
@@ -175,17 +184,21 @@ draw_marks :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Cam
 	right := camera_right(app.camera)
 	up := linalg.normalize(linalg.cross(right, forward))
 
-	for vertex in 0 ..< len(mesh.pos) {
-		mark := pb.marks[vertex] if vertex < len(pb.marks) else 0
-		pos := display_position(pb, mesh, vertex, jitter)
-		switch mark {
-		case 0:
-			rl.DrawPoint3D(pos, MARK_UNVISITED)
-		case 1:
-			length := radius * 1.5
-			draw_mark_cross(pos, right, up, length, MARK_VISITED)
-		case 2:
-			rl.DrawCircle3D(pos, radius, forward, 0, MARK_HOLE)
+	// Marks describe the compression boundary walk; decoders only show their
+	// local ids, so skip the mark pass entirely for them.
+	if !decoder_ids_only(pb) {
+		for vertex in 0 ..< len(mesh.pos) {
+			mark := pb.marks[vertex] if vertex < len(pb.marks) else 0
+			pos := display_position(pb, mesh, vertex, jitter)
+			switch mark {
+			case 0:
+				rl.DrawPoint3D(pos, MARK_UNVISITED)
+			case 1:
+				length := radius * 1.5
+				draw_mark_cross(pos, right, up, length, MARK_VISITED)
+			case 2:
+				rl.DrawCircle3D(pos, radius, forward, 0, MARK_HOLE)
+			}
 		}
 	}
 
@@ -237,15 +250,21 @@ draw_triangle_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam:
 		}
 
 		text_buf: [32]u8
+		step := -1
+		if triangle < len(pb.step_of_tri) {
+			step = pb.step_of_tri[triangle]
+		}
+		if decoder_ids_only(pb) {
+			text := fmt.bprintf(text_buf[:], "T%d", step >= 0 ? step : triangle)
+			size := rl.MeasureTextEx(ui_font(app), to_cstr(text_buf[:]), UI_SMALL_TEXT_SIZE, 1)
+			draw_tag(app, {screen.x - size.x / 2, screen.y - size.y / 2}, text)
+			continue
+		}
 		orig := app.show_tri_orig
 		new := app.show_tri_new
 		if !orig && !new {
 			orig = true
 			new = true
-		}
-		step := -1
-		if triangle < len(pb.step_of_tri) {
-			step = pb.step_of_tri[triangle]
 		}
 		offset := f32(0)
 		if orig {
@@ -274,6 +293,11 @@ draw_vertex_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: r
 			continue
 		}
 		text_buf: [32]u8
+		if decoder_ids_only(pb) {
+			text := fmt.bprintf(text_buf[:], "V%d", vertex)
+			draw_tag(app, {screen.x + 4, screen.y - 10}, text)
+			continue
+		}
 		orig := app.show_vert_orig
 		new := app.show_vert_new
 		if !orig && !new {
@@ -355,28 +379,58 @@ draw_viewport_header :: proc(app: ^App, pb: ^Playback, rect: rl.Rectangle) {
 		pb.current_symbol == 0 ? '?' : rune(pb.current_symbol),
 	)
 	rl.DrawTextEx(ui_font(app), to_cstr(text_buf[:]), {rect.x + 12, rect.y + 8}, UI_SMALL_TEXT_SIZE, 1, PANEL_TEXT)
+
+	// The decoders expose how far the replay has reached. Wrap & Zip also
+	// tracks the last triangle; Spirale Reversi assigns vertices only.
+	if decoder_ids_only(pb) {
+		last_buf: [96]u8
+		last := fmt.bprintf(last_buf[:], "last vertex %d", pb.last_vertex)
+		if pb.decoder == .WRAP_AND_ZIP {
+			last = fmt.bprintf(last_buf[:], "last_tri %d    last vertex %d", pb.last_tri, pb.last_vertex)
+		}
+		width := rl.MeasureTextEx(ui_font(app), to_cstr(last_buf[:]), UI_SMALL_TEXT_SIZE, 1).x
+		rl.DrawTextEx(
+			ui_font(app),
+			to_cstr(last_buf[:]),
+			{rect.x + rect.width - width - 12, rect.y + 8 + UI_SMALL_TEXT_SIZE + 4},
+			UI_SMALL_TEXT_SIZE,
+			1,
+			STATUS_TEXT,
+		)
+	}
 }
 
-viewport_controls_rect :: proc(rect: rl.Rectangle) -> rl.Rectangle {
-	return {rect.x + 12, rect.y + 32, max(rect.width - 24, 1), 24}
+viewport_controls_rect :: proc(rect: rl.Rectangle, pb: ^Playback) -> rl.Rectangle {
+	// Decoders use the row below the phase readout for their last-id line.
+	y := rect.y + 32
+	if decoder_ids_only(pb) {
+		y += 22
+	}
+	return {rect.x + 12, y, max(rect.width - 24, 1), 24}
 }
 
-draw_viewport_controls :: proc(app: ^App, rect: rl.Rectangle) {
+draw_viewport_controls :: proc(app: ^App, pb: ^Playback, rect: rl.Rectangle) {
 	x := rect.x + 12
-	y := rect.y + 34
-	rl.GuiCheckBox({x, y, 20, 20}, "Marks", &app.show_marks)
-	x += 84
+	y := viewport_controls_rect(rect, pb).y + 2
+	if !decoder_ids_only(pb) {
+		rl.GuiCheckBox({x, y, 20, 20}, "Marks", &app.show_marks)
+		x += 84
+	}
 	rl.GuiCheckBox({x, y, 20, 20}, "Tri IDs", &app.show_tri_ids)
 	x += 88
-	rl.GuiCheckBox({x, y, 20, 20}, "orig", &app.show_tri_orig)
-	x += 64
-	rl.GuiCheckBox({x, y, 20, 20}, "new", &app.show_tri_new)
-	x += 72
+	if !decoder_ids_only(pb) {
+		rl.GuiCheckBox({x, y, 20, 20}, "orig", &app.show_tri_orig)
+		x += 64
+		rl.GuiCheckBox({x, y, 20, 20}, "new", &app.show_tri_new)
+		x += 72
+	}
 	rl.GuiCheckBox({x, y, 20, 20}, "Vert IDs", &app.show_vert_ids)
 	x += 92
-	rl.GuiCheckBox({x, y, 20, 20}, "orig", &app.show_vert_orig)
-	x += 64
-	rl.GuiCheckBox({x, y, 20, 20}, "new", &app.show_vert_new)
+	if !decoder_ids_only(pb) {
+		rl.GuiCheckBox({x, y, 20, 20}, "orig", &app.show_vert_orig)
+		x += 64
+		rl.GuiCheckBox({x, y, 20, 20}, "new", &app.show_vert_new)
+	}
 }
 
 draw_viewport_hint :: proc(app: ^App, rect: rl.Rectangle) {
@@ -555,6 +609,15 @@ triangle_info_text :: proc(buf: []u8, pb: ^Playback, triangle: int, vertex: int)
 	step := -1
 	if triangle >= 0 && triangle < len(pb.step_of_tri) {
 		step = pb.step_of_tri[triangle]
+	}
+	if decoder_ids_only(pb) {
+		// Decoders have no original triangle id; label the step they reached.
+		if step >= 0 {
+			_ = fmt.bprintf(buf, "T%d   V%d", step, vertex)
+		} else {
+			_ = fmt.bprintf(buf, "T?   V%d", vertex)
+		}
+		return to_cstr(buf)
 	}
 	if step >= 0 {
 		_ = fmt.bprintf(buf, "T%d   V%d   step %d", triangle, vertex, step)

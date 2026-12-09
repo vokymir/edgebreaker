@@ -149,3 +149,43 @@ test_decompression_consumes_symbols :: proc(t: ^testing.T) {
 	seek_playback(&pb, log, 6)
 	testing.expect_value(t, string(remaining_symbols(&pb)), "")
 }
+
+@(test)
+test_spirale_glues_release_on_s_step :: proc(t: ^testing.T) {
+	// Spirale Reversi receives topology glues before connectivity. Each pair is
+	// visible from the start and disappears when its S step is replayed.
+	events := [8]ebk.Trace_Event {
+		0 = {kind = .DEF_TABLE, text = "VERTICES", a = 6},
+		1 = {kind = .MODE, text = "DECOMPRESS"},
+		2 = {kind = .DECODER, text = "SPIRALE_REVERSI"},
+		3 = {kind = .GLUE, a = 2, b = 5},
+		4 = {kind = .SET_TABLE, text = ebk.TABLE_HANDLE_S, a = 0, b = 3},
+		5 = {kind = .PHASE, phase = .CONNECTIVITY, text = "CONNECTIVITY"},
+		6 = {kind = .T, phase = .CONNECTIVITY, a = 0, symbol = 'S'},
+		7 = {kind = .T, phase = .CONNECTIVITY, a = 1, symbol = 'C'},
+	}
+	log := ebk.Trace_Log {
+		events     = events[:],
+		mode       = .DECOMPRESS,
+		triangles  = 2,
+		components = 1,
+	}
+
+	pb: Playback
+	defer destroy_playback(&pb)
+	reset_playback(&pb, log)
+
+	table := find_table(&pb, ebk.TABLE_GLUES)
+	testing.expect(t, table != nil)
+	testing.expect_value(t, pb.glues[2], 5)
+	testing.expect_value(t, table.values[2], 5)
+
+	// The S step consumes the preloaded pair.
+	seek_playback(&pb, log, 6)
+	testing.expect_value(t, pb.glues[2], -1)
+	testing.expect_value(t, find_table(&pb, ebk.TABLE_GLUES).values[2], -1)
+
+	// Rewinding replays the preload, so the pair is available again.
+	seek_playback(&pb, log, 5)
+	testing.expect_value(t, pb.glues[2], 5)
+}
