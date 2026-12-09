@@ -86,38 +86,65 @@ draw_mesh :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, jitter: f32)
 		return
 	}
 	triangle_count := len(mesh.c2v) / 3
+	multi_component := pb.mode == .DECOMPRESS && pb.component_count > 1 && !pb.finished
 
-	for triangle in 0 ..< triangle_count {
-		if !visible_triangle(pb, triangle) {
-			continue
+	// Active component first, then the already-decoded components translucent.
+	// Translucent faces must come second so they do not hide the component the
+	// replay is actually working on.
+	for pass in 0 ..< 2 {
+		ghost_pass := pass == 1
+		if ghost_pass && !multi_component {
+			break
 		}
-		a, b, c, ok := triangle_positions(pb, mesh, triangle, jitter)
-		if !ok {
-			continue
+		for triangle in 0 ..< triangle_count {
+			if !visible_triangle(pb, triangle) {
+				continue
+			}
+			ghost := multi_component && triangle_is_context(pb, triangle)
+			if ghost != ghost_pass {
+				continue
+			}
+			a, b, c, ok := triangle_positions(pb, mesh, triangle, jitter)
+			if !ok {
+				continue
+			}
+			face := COMPONENT_GHOST_FACE if ghost else face_color(app, pb, triangle)
+			rl.DrawTriangle3D(a, b, c, face)
 		}
-		rl.DrawTriangle3D(a, b, c, face_color(app, pb, triangle))
 	}
 
-	// Edges in a second pass so faces never cover them.
-	for triangle in 0 ..< triangle_count {
-		if !visible_triangle(pb, triangle) {
-			continue
+	// Edges in a second pair of passes so faces never cover them.
+	for pass in 0 ..< 2 {
+		ghost_pass := pass == 1
+		if ghost_pass && !multi_component {
+			break
 		}
-		current := triangle == pb.current_triangle
-		c0 := triangle * 3
-		for i in 0 ..< 3 {
-			corner := c0 + i
-			next := c0 + (i + 1) % 3
-			a := wrap_corner_position(pb, mesh, corner, jitter)
-			b := wrap_corner_position(pb, mesh, next, jitter)
-			boundary := corner < len(mesh.op) && mesh.op[corner] < 0
-			color := EDGE_COLOR
-			if current {
-				color = CURRENT_EDGE
-			} else if boundary {
-				color = BOUNDARY_EDGE
+		for triangle in 0 ..< triangle_count {
+			if !visible_triangle(pb, triangle) {
+				continue
 			}
-			rl.DrawLine3D(a, b, color)
+			ghost := multi_component && triangle_is_context(pb, triangle)
+			if ghost != ghost_pass {
+				continue
+			}
+			current := !ghost && triangle == pb.current_triangle
+			c0 := triangle * 3
+			for i in 0 ..< 3 {
+				corner := c0 + i
+				next := c0 + (i + 1) % 3
+				a := wrap_corner_position(pb, mesh, corner, jitter)
+				b := wrap_corner_position(pb, mesh, next, jitter)
+				boundary := corner < len(mesh.op) && mesh.op[corner] < 0
+				color := EDGE_COLOR
+				if ghost {
+					color = COMPONENT_GHOST_EDGE
+				} else if current {
+					color = CURRENT_EDGE
+				} else if boundary {
+					color = BOUNDARY_EDGE
+				}
+				rl.DrawLine3D(a, b, color)
+			}
 		}
 	}
 }

@@ -108,7 +108,7 @@ src/ebk_vis_rewrite/
 - [x] Decoder tables: `SYMBOLS`, `STACK`, `VERTICES`, `TOPOLOGY`, `GLUES`,
       `HOLES`, `COMPONENTS`.
 - [ ] FREE arrows, initial-triangle marker, ZIP flash.
-- [ ] Component reveal/ghosting.
+- [x] Component reveal/ghosting.
 - [x] `Distort: on/off` menu button; true positions when off.
 - [x] Memoized corner positions keyed by playback state.
 
@@ -146,4 +146,4 @@ For each mesh, run both visualizers with the same OBJ:
 
 ## Current step
 
-Phase 7 — component ghosting (next).
+Phase 7 — FREE arrows (next).
