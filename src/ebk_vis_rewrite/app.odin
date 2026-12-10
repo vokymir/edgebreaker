@@ -82,6 +82,10 @@ App :: struct {
 	show_vert_ids:  bool,
 	show_vert_orig: bool,
 	show_vert_new:  bool,
+	// Limit id/position labels to elements near the camera target.
+	show_only_near_ids: bool,
+	// Show the drawn position under each vertex label.
+	show_vertex_positions: bool,
 
 	// Viewport picking. `pinned_*` survives camera movement; `hover_*` is
 	// rebuilt every frame.

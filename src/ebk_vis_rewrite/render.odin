@@ -80,6 +80,15 @@ decoder_ids_only :: proc(pb: ^Playback) -> bool {
 	return pb != nil && pb.mode == .DECOMPRESS
 }
 
+// "Near" means close to the camera target, scaled by zoom and scene size.
+id_near_ok :: proc(app: ^App, point: ct.Vec3) -> bool {
+	if !app.show_only_near_ids {
+		return true
+	}
+	limit := max(app.camera.dist * 0.45, app.camera.scene_radius * 0.20)
+	return linalg.length(point - app.camera.target) <= limit
+}
+
 draw_viewport_message :: proc(app: ^App, rect: rl.Rectangle, text: string) {
 	text_buf: [128]u8
 	rl.DrawTextEx(
@@ -218,13 +227,10 @@ draw_mark_cross :: proc(center: ct.Vec3, right, up: ct.Vec3, length: f32, color:
 }
 
 draw_id_labels :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D, rect: rl.Rectangle, jitter: f32) {
-	if !app.show_tri_ids && !app.show_vert_ids {
-		return
-	}
 	if app.show_tri_ids {
 		draw_triangle_ids(app, pb, mesh, cam, rect, jitter)
 	}
-	if app.show_vert_ids {
+	if app.show_vert_ids || app.show_vertex_positions {
 		draw_vertex_ids(app, pb, mesh, cam, rect, jitter)
 	}
 }
@@ -241,6 +247,9 @@ draw_triangle_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam:
 			continue
 		}
 		center := (a + b + c) / 3
+		if !id_near_ok(app, center) {
+			continue
+		}
 		if linalg.dot(linalg.cross(b - a, c - a), cam_pos - center) <= 0 {
 			continue
 		}
@@ -286,41 +295,68 @@ draw_triangle_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam:
 }
 
 draw_vertex_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D, rect: rl.Rectangle, jitter: f32) {
+	row_h := f32(UI_SMALL_TEXT_SIZE) + 6
 	for vertex in 0 ..< len(mesh.pos) {
 		pos := display_position(pb, mesh, vertex, jitter)
+		if !id_near_ok(app, pos) {
+			continue
+		}
 		screen, ok := world_to_viewport(pos, cam, rect)
 		if !ok {
 			continue
 		}
 		text_buf: [32]u8
-		if decoder_ids_only(pb) {
-			text := fmt.bprintf(text_buf[:], "V%d", vertex)
-			draw_tag(app, {screen.x + 4, screen.y - 10}, text)
-			continue
-		}
-		orig := app.show_vert_orig
-		new := app.show_vert_new
-		if !orig && !new {
-			orig = true
-			new = true
-		}
-		if orig {
-			text := fmt.bprintf(text_buf[:], "V%d", vertex)
-			draw_tag(app, {screen.x + 4, screen.y - 10}, text)
-		}
-		if new {
-			emit := -1
-			if vertex < len(pb.vertex_emit_of_orig) {
-				emit = pb.vertex_emit_of_orig[vertex]
-			}
-			if emit >= 0 {
-				_ = fmt.bprintf(text_buf[:], "V%d", emit)
+		below_y := screen.y + 8
+		if app.show_vert_ids {
+			if decoder_ids_only(pb) {
+				// Decoders only know the local vertex id.
+				text := fmt.bprintf(text_buf[:], "V%d", vertex)
+				draw_tag(app, {screen.x + 4, screen.y - 10}, text)
 			} else {
-				_ = fmt.bprintf(text_buf[:], "V?")
+				orig := app.show_vert_orig
+				new := app.show_vert_new
+				if !orig && !new {
+					orig = true
+					new = true
+				}
+				if orig {
+					text := fmt.bprintf(text_buf[:], "V%d", vertex)
+					draw_tag(app, {screen.x + 4, screen.y - 10}, text)
+				}
+				if new {
+					emit := -1
+					if vertex < len(pb.vertex_emit_of_orig) {
+						emit = pb.vertex_emit_of_orig[vertex]
+					}
+					if emit >= 0 {
+						_ = fmt.bprintf(text_buf[:], "V%d", emit)
+					} else {
+						_ = fmt.bprintf(text_buf[:], "V?")
+					}
+					draw_tag(app, {screen.x + 4, below_y}, string(text_buf[:]))
+					below_y += row_h
+				}
 			}
-			draw_tag(app, {screen.x + 4, screen.y + 8}, string(text_buf[:]))
+		}
+		if app.show_vertex_positions {
+			text := vertex_position_text(pb, mesh, vertex, jitter)
+			draw_tag(app, {screen.x + 4, below_y}, text)
 		}
 	}
+}
+
+// The viewport shows the drawn position only; before a vertex is decoded it
+// stays unknown even though the final mesh already has the coordinate.
+vertex_position_text :: proc(pb: ^Playback, mesh: ^ct.Corner_Table, vertex: int, jitter: f32) -> string {
+	if pb != nil &&
+	   pb.mode == .DECOMPRESS &&
+	   vertex >= 0 &&
+	   vertex < len(pb.vertex_done) &&
+	   !pb.vertex_done[vertex] {
+		return "(?, ?, ?)"
+	}
+	drawn := display_position(pb, mesh, vertex, jitter)
+	return fmt.tprintf("(%.3f %.3f %.3f)", drawn.x, drawn.y, drawn.z)
 }
 
 viewport_aspect :: proc(app: ^App) -> f32 {
@@ -406,7 +442,8 @@ viewport_controls_rect :: proc(rect: rl.Rectangle, pb: ^Playback) -> rl.Rectangl
 	if decoder_ids_only(pb) {
 		y += 22
 	}
-	return {rect.x + 12, y, max(rect.width - 24, 1), 24}
+	// Two rows: identity toggles, then label filters.
+	return {rect.x + 12, y, max(rect.width - 24, 1), 50}
 }
 
 draw_viewport_controls :: proc(app: ^App, pb: ^Playback, rect: rl.Rectangle) {
@@ -431,6 +468,12 @@ draw_viewport_controls :: proc(app: ^App, pb: ^Playback, rect: rl.Rectangle) {
 		x += 64
 		rl.GuiCheckBox({x, y, 20, 20}, "new", &app.show_vert_new)
 	}
+
+	x = rect.x + 12
+	y += 26
+	rl.GuiCheckBox({x, y, 20, 20}, "Only near IDs", &app.show_only_near_ids)
+	x += 144
+	rl.GuiCheckBox({x, y, 20, 20}, "V positions", &app.show_vertex_positions)
 }
 
 draw_viewport_hint :: proc(app: ^App, rect: rl.Rectangle) {

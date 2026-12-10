@@ -126,9 +126,13 @@ vertex` readout, and a test that an S step consumes its preloaded glue pair.
 ### Phase 9 — Remaining screens
 
 - [ ] Dev event log + focus keys.
-- [ ] Result selector for compression/W&Z/Spirale.
+- [x] Result selector for compression/W&Z/Spirale.
 - [ ] Settings polish, status messages, error display.
-- [ ] Viewport overlays: Marks, Only near IDs, V positions.
+- [x] Viewport overlays: Marks, Only near IDs, V positions.
+
+Note: the controls now use two rows; `Only near IDs` filters labels by distance
+to the camera target and `V positions` prints the drawn coordinate beneath the
+vertex label.
 
 ### Phase 10 — Parity and cleanup
 
@@ -150,4 +154,4 @@ For each mesh, run both visualizers with the same OBJ:
 
 ## Current step
 
-Phase 9 — remaining screens (next).
+Phase 9 — dev event log (next).
