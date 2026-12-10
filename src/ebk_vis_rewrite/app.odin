@@ -372,7 +372,12 @@ run_all :: proc(app: ^App) {
 		return
 	}
 	select_result(app, chosen)
-	set_statusf(app, "Run complete. Open a replay from Settings.")
+	set_statusf(
+		app,
+		"Run complete: %d result(s), showing %s.",
+		len(app.results.results),
+		app.results.results[chosen].label,
+	)
 }
 
 build_result_text :: proc(app: ^App) {

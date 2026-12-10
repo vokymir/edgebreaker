@@ -127,12 +127,16 @@ vertex` readout, and a test that an S step consumes its preloaded glue pair.
 
 - [x] Dev event log + focus keys.
 - [x] Result selector for compression/W&Z/Spirale.
-- [ ] Settings polish, status messages, error display.
+- [x] Settings polish, status messages, error display.
 - [x] Viewport overlays: Marks, Only near IDs, V positions.
 
 Note: the controls now use two rows; `Only near IDs` filters labels by distance
 to the camera target and `V positions` prints the drawn coordinate beneath the
 vertex label.
+
+Run status now names the selected result, the settings header counts generated
+results, and a failed compression reports that as the run error instead of a
+generic "no decoder" message.
 
 Dev mode (F1 or the Settings checkbox) reserves the bottom of the right column
 for the raw event log. Clicking a row seeks there; Up/Down move one event while
@@ -158,4 +162,4 @@ For each mesh, run both visualizers with the same OBJ:
 
 ## Current step
 
-Phase 9 — settings polish (next).
+Phase 10 — parity and cleanup (next).

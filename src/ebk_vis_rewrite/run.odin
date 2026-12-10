@@ -123,6 +123,7 @@ run_obj :: proc(source_path, output_dir: string) -> Results {
 
 	compress_step := ebk.compress_file(source_path, encoded, .RAW, compress_trace)
 	if compress_step != .NONE {
+		res.error_message = clone(fmt.tprintf("compression failed: %v", compress_step))
 		add_result(&res, .COMPRESS, {}, fmt.tprintf("compression failed: %v", compress_step), "")
 		for kind in ([]Run_Kind{.WRAP_AND_ZIP, .SPIRALE_REVERSI}) {
 			add_result(&res, kind, {}, "compression failed; decoder skipped", "")

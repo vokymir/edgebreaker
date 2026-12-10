@@ -91,7 +91,7 @@ draw_run_panel :: proc(app: ^App, panel: rl.Rectangle) {
 	}
 	y += 54
 
-	gui_label({x, y, width, 24}, "Generated traces and meshes")
+	gui_label({x, y, width, 24}, fmt.tprintf("Generated traces and meshes (%d)", len(app.results.results)))
 	y += 30
 	if len(app.results.results) == 0 {
 		gui_label({x, y, width, 24}, "No runs yet.")
