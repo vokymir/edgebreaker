@@ -26,10 +26,21 @@ layout_panels :: proc(app: ^App) {
 
 	place_panel(&app.viewport, "Viewport", {left, top, viewport_w, avail_h})
 
-	if app.replay_ready && app.replay.mode == .DECOMPRESS {
-		layout_decoder_panels(app, right_x, right_w, half_w, top, avail_h)
+	// Developer mode takes a slice at the bottom of the right column; the
+	// tables above it shrink instead of overlapping.
+	right_avail := avail_h
+	if app.dev_mode {
+		events_h := clamp(avail_h * 0.26, 140, 230)
+		place_panel(&app.events, "Events", {right_x, top + avail_h - events_h, right_w, events_h})
+		right_avail = max(avail_h - events_h - GAP, 240)
 	} else {
-		layout_compression_panels(app, right_x, right_w, half_w, top, avail_h)
+		app.events.open = false
+	}
+
+	if app.replay_ready && app.replay.mode == .DECOMPRESS {
+		layout_decoder_panels(app, right_x, right_w, half_w, top, right_avail)
+	} else {
+		layout_compression_panels(app, right_x, right_w, half_w, top, right_avail)
 	}
 }
 

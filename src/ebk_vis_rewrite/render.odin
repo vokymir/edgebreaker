@@ -27,7 +27,7 @@ draw_viewport :: proc(app: ^App, rect: rl.Rectangle) {
 	mouse := rl.GetMousePosition()
 	over_controls := rl.CheckCollisionPointRec(mouse, controls)
 	mouse_ok := !over_controls
-	update_camera(&app.camera, rect, !app.path_edit && !app.output_edit, mouse_ok)
+	update_camera(&app.camera, rect, !app.path_edit && !app.output_edit && !app.event_focus, mouse_ok)
 
 	cam := camera3d(app.camera)
 	jitter := display_jitter(app)
@@ -479,6 +479,9 @@ draw_viewport_controls :: proc(app: ^App, pb: ^Playback, rect: rl.Rectangle) {
 draw_viewport_hint :: proc(app: ^App, rect: rl.Rectangle) {
 	hint :=
 		"orbit: drag | pan: right-drag | zoom: wheel | arrows: orbit | R: fit" if app.camera.mode == .ORBIT else "fly: WASD/QE | look: drag | speed: wheel | Shift: fast | R: fit"
+	if app.event_focus {
+		hint = "events: up/down navigate | click viewport to release focus"
+	}
 	hint_buf: [160]u8
 	rl.DrawTextEx(
 		ui_font(app),

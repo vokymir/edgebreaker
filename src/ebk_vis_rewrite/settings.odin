@@ -74,6 +74,17 @@ draw_run_panel :: proc(app: ^App, panel: rl.Rectangle) {
 	}
 	y += 42
 
+	// Developer mode is rarely used, so keep it compact rather than giving it
+	// a full-width checkbox row.
+	if rl.GuiCheckBox({x, y, 22, 22}, "", &app.dev_mode) {
+		if !app.dev_mode {
+			app.event_focus = false
+		}
+		layout_panels(app)
+	}
+	gui_label({x + 28, y + 1, 180, 20}, "Dev mode / event log (F1)")
+	y += 32
+
 	if rl.GuiButton({x, y, width, 40}, "Run compression + both decoders") {
 		run_all(app)
 		return

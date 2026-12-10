@@ -200,6 +200,8 @@ draw_vis :: proc(app: ^App) {
 			draw_viewport(app, content)
 		} else if p == &app.playback {
 			draw_playback_panel(app, content)
+		} else if p == &app.events {
+			draw_events_panel(app, p, content)
 		} else {
 			draw_table_panel(app, p, content)
 		}

@@ -42,6 +42,9 @@ Panel :: struct {
 	// Double-click tracking for table rows.
 	last_click_row:  int,
 	last_click_time: f64,
+
+	// Event log: scroll follows the replay cursor until the user moves it.
+	last_cursor: int,
 }
 
 App :: struct {
@@ -71,6 +74,7 @@ App :: struct {
 	components: Panel,
 	glues:      Panel,
 	holes:      Panel,
+	events:     Panel,
 
 	distort_geometry: bool,
 	camera:           Camera,
@@ -86,6 +90,10 @@ App :: struct {
 	show_only_near_ids: bool,
 	// Show the drawn position under each vertex label.
 	show_vertex_positions: bool,
+
+	// Developer mode adds the raw event log panel (F1).
+	dev_mode:     bool,
+	event_focus:  bool,
 
 	// Viewport picking. `pinned_*` survives camera movement; `hover_*` is
 	// rebuilt every frame.
@@ -108,7 +116,7 @@ App :: struct {
 	status_len: int,
 }
 
-PANEL_COUNT :: 9
+PANEL_COUNT :: 10
 
 panel_list :: proc(app: ^App) -> [PANEL_COUNT]^Panel {
 	return {
@@ -121,6 +129,7 @@ panel_list :: proc(app: ^App) -> [PANEL_COUNT]^Panel {
 		&app.components,
 		&app.glues,
 		&app.holes,
+		&app.events,
 	}
 }
 
@@ -176,6 +185,7 @@ init_app :: proc(app: ^App) {
 	app.pinned_triangle = -1
 	app.pinned_vertex = -1
 	app.last_click_tri = -1
+	app.events.last_cursor = -1
 
 	_ = copy_text(app.output_dir[:], "ebk-vis-out")
 	init_camera(&app.camera)
@@ -190,6 +200,15 @@ cleanup_app :: proc(app: ^App) {
 }
 
 handle_global_keys :: proc(app: ^App) {
+	// F1 toggles the raw event log everywhere, including from Settings, so the
+	// layout immediately makes room for it (or gives the space back).
+	if rl.IsKeyPressed(.F1) {
+		app.dev_mode = !app.dev_mode
+		if !app.dev_mode {
+			app.event_focus = false
+		}
+		layout_panels(app)
+	}
 	if app.path_edit || app.output_edit {
 		return
 	}
@@ -221,6 +240,20 @@ handle_playback_keys :: proc(app: ^App) {
 	if rl.IsKeyPressed(.BACKSPACE) && pb.cursor >= 0 {
 		pb.playing = false
 		seek_playback(pb, log, pb.cursor - 1)
+	}
+
+	// While the event log has focus, Up/Down walk the trace one event at a
+	// time; the playback panel's arrow scrub is suspended.
+	if app.event_focus {
+		if rl.IsKeyPressed(.UP) && pb.cursor >= 0 {
+			pb.playing = false
+			seek_playback(pb, log, pb.cursor - 1)
+		}
+		if rl.IsKeyPressed(.DOWN) {
+			pb.playing = false
+			advance_playback(pb, log)
+		}
+		return
 	}
 
 	// Arrow keys scrub only while the playback panel is under the pointer, so

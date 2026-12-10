@@ -125,7 +125,7 @@ vertex` readout, and a test that an S step consumes its preloaded glue pair.
 
 ### Phase 9 — Remaining screens
 
-- [ ] Dev event log + focus keys.
+- [x] Dev event log + focus keys.
 - [x] Result selector for compression/W&Z/Spirale.
 - [ ] Settings polish, status messages, error display.
 - [x] Viewport overlays: Marks, Only near IDs, V positions.
@@ -133,6 +133,10 @@ vertex` readout, and a test that an S step consumes its preloaded glue pair.
 Note: the controls now use two rows; `Only near IDs` filters labels by distance
 to the camera target and `V positions` prints the drawn coordinate beneath the
 vertex label.
+
+Dev mode (F1 or the Settings checkbox) reserves the bottom of the right column
+for the raw event log. Clicking a row seeks there; Up/Down move one event while
+the log has focus, and clicking the viewport releases focus.
 
 ### Phase 10 — Parity and cleanup
 
@@ -154,4 +158,4 @@ For each mesh, run both visualizers with the same OBJ:
 
 ## Current step
 
-Phase 9 — dev event log (next).
+Phase 9 — settings polish (next).
