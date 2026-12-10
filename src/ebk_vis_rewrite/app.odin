@@ -24,6 +24,9 @@ Screen :: enum {
 // `rect` starts there and may be dragged or resized by the user.
 Panel :: struct {
 	title:       string,
+	// Backing store for per-frame titles such as "symbols 11/24". `title`
+	// points into this buffer after `set_panel_title`.
+	title_buf:   [96]u8,
 	rect:        rl.Rectangle,
 	home:        rl.Rectangle,
 	open:        bool,
@@ -75,6 +78,7 @@ App :: struct {
 	glues:      Panel,
 	holes:      Panel,
 	events:     Panel,
+	help:       Panel,
 
 	distort_geometry: bool,
 	show_clers_colors: bool,
@@ -117,7 +121,7 @@ App :: struct {
 	status_len: int,
 }
 
-PANEL_COUNT :: 10
+PANEL_COUNT :: 11
 
 panel_list :: proc(app: ^App) -> [PANEL_COUNT]^Panel {
 	return {
@@ -131,6 +135,7 @@ panel_list :: proc(app: ^App) -> [PANEL_COUNT]^Panel {
 		&app.glues,
 		&app.holes,
 		&app.events,
+		&app.help,
 	}
 }
 
@@ -212,6 +217,10 @@ handle_global_keys :: proc(app: ^App) {
 		layout_panels(app)
 	}
 	if app.path_edit || app.output_edit {
+		return
+	}
+	if app.help.open && rl.IsKeyPressed(.ESCAPE) {
+		app.help.open = false
 		return
 	}
 	if app.screen == .VIS && rl.IsKeyPressed(.ESCAPE) {

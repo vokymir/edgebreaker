@@ -6,6 +6,9 @@ import rl "vendor:raylib"
 MENU_H :: 46
 GAP :: f32(10)
 TITLE_H :: f32(34)
+// The playback panel has a fixed, content-sized height: transport buttons,
+// timeline and speed slider.
+PLAYBACK_PANEL_H :: f32(122)
 PATH_CAP :: 1024
 STATUS_CAP :: 512
 RESULT_TEXT_CAP :: 512
@@ -32,7 +35,7 @@ COMPONENT_GHOST_EDGE :: rl.Color{140, 158, 186, 110}
 FREE_LEFT_COLOR :: rl.Color{32, 156, 96, 255}
 FREE_RIGHT_COLOR :: rl.Color{42, 112, 214, 255}
 ZIP_FLASH_COLOR :: rl.Color{236, 42, 72, 255}
-FACE_HOVER :: rl.Color{255, 255, 255, 255}
+FACE_HOVER :: rl.Color{198, 204, 212, 255}
 EDGE_COLOR :: rl.Color{120, 132, 150, 255}
 
 // CLERS face colors. Only already-processed triangles get these.

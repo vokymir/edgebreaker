@@ -6,6 +6,76 @@ import "core:fmt"
 import rl "vendor:raylib"
 
 /*
+Panel titles carry the live counts (for example "symbols 11/24"), so the table
+drawers do not waste their first content line on a redundant header. Layout
+names are the plain lowercase fallbacks used before a replay exists.
+*/
+set_panel_title :: proc(p: ^Panel, format: string, args: ..any) {
+	if p == nil {
+		return
+	}
+	p.title = fmt.bprintf(p.title_buf[:], format, ..args)
+}
+
+update_panel_titles :: proc(app: ^App) {
+	if app == nil {
+		return
+	}
+	if !app.replay_ready {
+		set_panel_title(&app.symbols, "symbols")
+		set_panel_title(&app.stack, "stack")
+		set_panel_title(&app.vertices, "vertices")
+		set_panel_title(&app.topology, "topology")
+		set_panel_title(&app.components, "components")
+		set_panel_title(&app.glues, "glues")
+		set_panel_title(&app.holes, "holes")
+		return
+	}
+
+	pb := &app.replay
+	if pb.mode == .DECOMPRESS {
+		set_panel_title(&app.symbols, "symbols %d/%d", len(remaining_symbols(pb)), pb.symbol_total)
+	} else {
+		set_panel_title(&app.symbols, "symbols %d", len(pb.symbol_text))
+	}
+
+	set_panel_title(&app.stack, "stack %d", len(pb.stack))
+
+	if pb.mode == .DECOMPRESS {
+		count := max(pb.vertex_count, len(pb.correction_set))
+		decoded := 0
+		for done in pb.correction_set {
+			if done {
+				decoded += 1
+			}
+		}
+		set_panel_title(&app.vertices, "vertices %d/%d", decoded, count)
+	} else {
+		set_panel_title(&app.vertices, "vertices %d", len(pb.vertex_rows))
+	}
+
+	set_panel_title(&app.topology, "topology %d", len(pb.topology_rows))
+
+	components := find_table(pb, ebk.TABLE_COMPONENTS)
+	set_panel_title(&app.components, "components %d", components == nil ? 0 : len(components.values))
+
+	glues := find_table(pb, ebk.TABLE_GLUES)
+	set_panel_title(&app.glues, "glues %d", glues == nil ? 0 : active_count(glues.values[:], false))
+
+	if pb.decoder == .SPIRALE_REVERSI {
+		handles := find_table(pb, ebk.TABLE_HANDLE_S)
+		set_panel_title(
+			&app.holes,
+			"holes / handles %d",
+			handles == nil ? 0 : active_count(handles.values[:], false),
+		)
+	} else {
+		holes := find_table(pb, ebk.TABLE_HOLES)
+		set_panel_title(&app.holes, "holes %d", holes == nil ? 0 : active_count(holes.values[:], true))
+	}
+}
+
+/*
 One table window per algorithm table. Each drawer reads replay state directly;
 there is no table cache or layout pass in between.
 */
@@ -113,21 +183,11 @@ row_double_clicked :: proc(p: ^Panel, row: int, rect: rl.Rectangle) -> bool {
 draw_symbols_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectangle) {
 	decoding := pb.mode == .DECOMPRESS
 	symbols := pb.symbol_text[:]
-	total := pb.symbol_total
 	if decoding {
 		symbols = remaining_symbols(pb)
-		total = pb.symbol_total
 	}
 
-	header: [96]u8
-	if decoding {
-		_ = fmt.bprintf(header[:], "CLERS remaining   %d / %d", len(symbols), total)
-	} else {
-		_ = fmt.bprintf(header[:], "CLERS history   %d symbols", len(symbols))
-	}
-	rl.DrawTextEx(ui_font(app), to_cstr(header[:]), {rect.x + 4, rect.y + 2}, UI_SMALL_TEXT_SIZE, 0, PANEL_TEXT)
-
-	content := rl.Rectangle{rect.x, rect.y + 26, rect.width, max(rect.height - 26, 18)}
+	content := rl.Rectangle{rect.x, rect.y, rect.width, max(rect.height, 18)}
 	if len(symbols) == 0 {
 		gui_label(
 			{content.x + 4, content.y + 2, content.width - 8, 20},
@@ -176,11 +236,7 @@ draw_symbols_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectang
 }
 
 draw_stack_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectangle) {
-	header: [64]u8
-	_ = fmt.bprintf(header[:], "STACK   %d gates", len(pb.stack))
-	rl.DrawTextEx(ui_font(app), to_cstr(header[:]), {rect.x + 4, rect.y + 2}, UI_SMALL_TEXT_SIZE, 0, PANEL_TEXT)
-
-	content := rl.Rectangle{rect.x, rect.y + 26, rect.width, max(rect.height - 26, 20)}
+	content := rl.Rectangle{rect.x, rect.y, rect.width, max(rect.height, 20)}
 	if len(pb.stack) == 0 {
 		gui_label({content.x + 4, content.y + 2, content.width - 8, 20}, "(empty)")
 		return
@@ -229,11 +285,7 @@ draw_vertices_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectan
 		return
 	}
 	count := len(pb.vertex_rows)
-	header: [96]u8
-	_ = fmt.bprintf(header[:], "VERTICES   %d emitted", count)
-	rl.DrawTextEx(ui_font(app), to_cstr(header[:]), {rect.x + 4, rect.y + 2}, UI_SMALL_TEXT_SIZE, 0, PANEL_TEXT)
-
-	content := rl.Rectangle{rect.x, rect.y + 26, rect.width, max(rect.height - 26 - 24, 20)}
+	content := rl.Rectangle{rect.x, rect.y, rect.width, max(rect.height - 24, 20)}
 	if count == 0 {
 		gui_label({content.x + 4, content.y + 2, content.width - 8, 20}, "(no vertices emitted yet)")
 		return
@@ -282,18 +334,8 @@ placeholder correction until the geometry pass reaches them.
 */
 draw_decoder_vertices_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectangle) {
 	count := max(pb.vertex_count, len(pb.correction_set))
-	decoded_count := 0
-	for done in pb.correction_set {
-		if done {
-			decoded_count += 1
-		}
-	}
 
-	header: [96]u8
-	_ = fmt.bprintf(header[:], "VERTICES   %d / %d decoded", decoded_count, count)
-	rl.DrawTextEx(ui_font(app), to_cstr(header[:]), {rect.x + 4, rect.y + 2}, UI_SMALL_TEXT_SIZE, 0, PANEL_TEXT)
-
-	content := rl.Rectangle{rect.x, rect.y + 26, rect.width, max(rect.height - 26 - 24, 20)}
+	content := rl.Rectangle{rect.x, rect.y, rect.width, max(rect.height - 24, 20)}
 	if count == 0 {
 		gui_label({content.x + 4, content.y + 2, content.width - 8, 20}, "(no vertices declared)")
 		return
@@ -351,11 +393,7 @@ draw_decoder_vertices_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: r
 
 draw_topology_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectangle) {
 	count := len(pb.topology_rows)
-	header: [64]u8
-	_ = fmt.bprintf(header[:], "TOPOLOGY   %d entries", count)
-	rl.DrawTextEx(ui_font(app), to_cstr(header[:]), {rect.x + 4, rect.y + 2}, UI_SMALL_TEXT_SIZE, 0, PANEL_TEXT)
-
-	content := rl.Rectangle{rect.x, rect.y + 26, rect.width, max(rect.height - 26 - 24, 20)}
+	content := rl.Rectangle{rect.x, rect.y, rect.width, max(rect.height - 24, 20)}
 	if count == 0 {
 		gui_label({content.x + 4, content.y + 2, content.width - 8, 20}, "(no topology yet)")
 		return
@@ -408,11 +446,7 @@ draw_components_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rect
 		return
 	}
 	count := len(table.values)
-	header: [96]u8
-	_ = fmt.bprintf(header[:], "COMPONENTS   %d", count)
-	rl.DrawTextEx(ui_font(app), to_cstr(header[:]), {rect.x + 4, rect.y + 2}, UI_SMALL_TEXT_SIZE, 0, PANEL_TEXT)
-
-	content := rl.Rectangle{rect.x, rect.y + 26, rect.width, max(rect.height - 26, 20)}
+	content := rl.Rectangle{rect.x, rect.y, rect.width, max(rect.height, 20)}
 	if count == 0 {
 		gui_label({content.x + 4, content.y + 2, content.width - 8, 20}, "(no components yet)")
 		return
@@ -498,7 +532,6 @@ draw_glues_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectangle
 		p,
 		rect,
 		table.values[:],
-		"GLUES",
 		"corner <> corner",
 		false,
 		true,
@@ -518,7 +551,6 @@ draw_holes_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectangle
 			p,
 			rect,
 			table.values[:],
-			"HOLES / HANDLES",
 			"s step\thole len",
 			false,
 			false,
@@ -537,7 +569,6 @@ draw_holes_table :: proc(app: ^App, p: ^Panel, pb: ^Playback, rect: rl.Rectangle
 		p,
 		rect,
 		table.values[:],
-		"HOLES",
 		"tip corner\thole len",
 		true,
 		false,
@@ -551,7 +582,6 @@ draw_sparse_table :: proc(
 	p: ^Panel,
 	rect: rl.Rectangle,
 	values: []int,
-	title: string,
 	header_text: string,
 	drop_negative: bool,
 	pair: bool,
@@ -560,11 +590,7 @@ draw_sparse_table :: proc(
 ) {
 	count := active_count(values, drop_negative)
 
-	header: [128]u8
-	_ = fmt.bprintf(header[:], "%s   %d", title, count)
-	rl.DrawTextEx(ui_font(app), to_cstr(header[:]), {rect.x + 4, rect.y + 2}, UI_SMALL_TEXT_SIZE, 0, PANEL_TEXT)
-
-	content := rl.Rectangle{rect.x, rect.y + 26, rect.width, max(rect.height - 26 - 24, 20)}
+	content := rl.Rectangle{rect.x, rect.y, rect.width, max(rect.height - 24, 20)}
 	if count == 0 {
 		gui_label({content.x + 4, content.y + 2, content.width - 8, 20}, table_message)
 		return

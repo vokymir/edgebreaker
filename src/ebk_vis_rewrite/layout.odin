@@ -79,91 +79,94 @@ stack_heights :: proc(avail_h: f32, weights, mins, out: []f32) {
 
 /*
 Compression: playback, symbol history, stack/vertices, topology/components.
+The playback panel is fixed-height; the remaining rows share what is left.
 */
 layout_compression_panels :: proc(
 	app: ^App,
 	right_x, right_w, half_w, top, avail_h: f32,
 ) -> f32 {
-	weights := [4]f32{0.24, 0.22, 0.26, 0.28}
-	mins := [4]f32{120, 90, 110, 90}
-	h: [4]f32
-	stack_heights(avail_h, weights[:], mins[:], h[:])
+	rest := max(avail_h - PLAYBACK_PANEL_H - GAP, 1)
+	weights := [3]f32{0.35, 0.35, 0.30}
+	mins := [3]f32{90, 110, 90}
+	h: [3]f32
+	stack_heights(rest, weights[:], mins[:], h[:])
 
 	y := top
-	place_panel(&app.playback, "Playback", {right_x, y, right_w, h[0]})
+	place_panel(&app.playback, "playback", {right_x, y, right_w, PLAYBACK_PANEL_H})
+	y += PLAYBACK_PANEL_H + GAP
+
+	place_panel(&app.symbols, "symbols", {right_x, y, right_w, h[0]})
 	y += h[0] + GAP
 
-	place_panel(&app.symbols, "SYMBOLS", {right_x, y, right_w, h[1]})
+	place_panel(&app.stack, "stack", {right_x, y, half_w, h[1]})
+	place_panel(&app.vertices, "vertices", {right_x + half_w + GAP, y, half_w, h[1]})
 	y += h[1] + GAP
 
-	place_panel(&app.stack, "STACK", {right_x, y, half_w, h[2]})
-	place_panel(&app.vertices, "VERTICES", {right_x + half_w + GAP, y, half_w, h[2]})
-	y += h[2] + GAP
-
-	place_panel(&app.topology, "TOPOLOGY", {right_x, y, half_w, h[3]})
-	place_panel(&app.components, "COMPONENTS", {right_x + half_w + GAP, y, half_w, h[3]})
+	place_panel(&app.topology, "topology", {right_x, y, half_w, h[2]})
+	place_panel(&app.components, "components", {right_x + half_w + GAP, y, half_w, h[2]})
 
 	app.symbols.follow = true
 	app.glues.open = false
 	app.holes.open = false
-	return y + h[3]
+	return y + h[2]
 }
 
 /*
 Decompression: received symbols and vertices first, then the temporary
 connectivity tables. Wrap & Zip also shows topology; Spirale Reversi replaces it
-with its preloaded GLUES and HANDLE_S mapping.
+with its preloaded GLUES and HANDLE_S mapping. The playback panel keeps its
+fixed content height and the rest of the column shares what remains.
 */
 layout_decoder_panels :: proc(
 	app: ^App,
 	right_x, right_w, half_w, top, avail_h: f32,
 ) -> f32 {
 	wz := app.replay.decoder == .WRAP_AND_ZIP
+	rest := max(avail_h - PLAYBACK_PANEL_H - GAP, 1)
 
-	// Rows: playback, symbols, vertices/components, [topology], stack, glues/holes.
-	// The topology row only exists for Wrap & Zip, so build the arrays to match.
-	n := 5
+	// Rows after playback: symbols, vertices/components, [topology], stack,
+	// glues/holes. The topology row only exists for Wrap & Zip.
+	n := 4
 	if wz {
-		n = 6
+		n = 5
 	}
-	weights: [6]f32
-	mins: [6]f32
-	h: [6]f32
-	weights[0], mins[0] = 0.20, 120 // playback
-	weights[1], mins[1] = 0.15, 70 // symbols
-	weights[2], mins[2] = 0.18, 90 // vertices / components
-	idx := 3
+	weights: [5]f32
+	mins: [5]f32
+	h: [5]f32
+	weights[0], mins[0] = 0.18, 70 // symbols
+	weights[1], mins[1] = 0.22, 90 // vertices / components
+	idx := 2
 	if wz {
-		weights[3], mins[3] = 0.10, 50 // topology
-		idx = 4
+		weights[2], mins[2] = 0.12, 50 // topology
+		idx = 3
 	}
-	weights[idx], mins[idx] = 0.13, 60 // stack
-	weights[idx + 1], mins[idx + 1] = 0.24, 60 // glues / holes
+	weights[idx], mins[idx] = 0.16, 60 // stack
+	weights[idx + 1], mins[idx + 1] = 0.32, 60 // glues / holes
 
-	stack_heights(avail_h, weights[:n], mins[:n], h[:n])
+	stack_heights(rest, weights[:n], mins[:n], h[:n])
 
 	y := top
-	place_panel(&app.playback, "Playback", {right_x, y, right_w, h[0]})
+	place_panel(&app.playback, "playback", {right_x, y, right_w, PLAYBACK_PANEL_H})
+	y += PLAYBACK_PANEL_H + GAP
+
+	place_panel(&app.symbols, "symbols", {right_x, y, right_w, h[0]})
 	y += h[0] + GAP
 
-	place_panel(&app.symbols, "SYMBOLS", {right_x, y, right_w, h[1]})
+	place_panel(&app.vertices, "vertices", {right_x, y, half_w, h[1]})
+	place_panel(&app.components, "components", {right_x + half_w + GAP, y, half_w, h[1]})
 	y += h[1] + GAP
-
-	place_panel(&app.vertices, "VERTICES", {right_x, y, half_w, h[2]})
-	place_panel(&app.components, "COMPONENTS", {right_x + half_w + GAP, y, half_w, h[2]})
-	y += h[2] + GAP
 
 	app.topology.open = wz
 	if wz {
-		place_panel(&app.topology, "TOPOLOGY", {right_x, y, right_w, h[3]})
-		y += h[3] + GAP
+		place_panel(&app.topology, "topology", {right_x, y, right_w, h[2]})
+		y += h[2] + GAP
 	}
 
-	place_panel(&app.stack, "STACK", {right_x, y, right_w, h[idx]})
+	place_panel(&app.stack, "stack", {right_x, y, right_w, h[idx]})
 	y += h[idx] + GAP
 
-	holes_title := "HOLES / HANDLES" if !wz else "HOLES"
-	place_panel(&app.glues, "GLUES", {right_x, y, half_w, h[idx + 1]})
+	holes_title := "holes / handles" if !wz else "holes"
+	place_panel(&app.glues, "glues", {right_x, y, half_w, h[idx + 1]})
 	place_panel(&app.holes, holes_title, {right_x + half_w + GAP, y, half_w, h[idx + 1]})
 
 	app.symbols.follow = true
