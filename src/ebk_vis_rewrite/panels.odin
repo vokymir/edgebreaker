@@ -137,7 +137,8 @@ panel_begin :: proc(app: ^App, p: ^Panel, focused: bool, min_w := PANEL_MIN_W, m
 
 draw_menu :: proc(app: ^App) {
 	w := f32(app.win_width)
-	rl.GuiPanel({0, 0, w, MENU_H}, "")
+	rl.DrawRectangleRec({0, 0, w, MENU_H}, MENU_BG)
+	rl.DrawRectangleRec({0, MENU_H - 1, w, 1}, PANEL_BORDER)
 	x := f32(8)
 
 	if rl.GuiButton({x, 6, 96, 28}, "Settings") {
@@ -146,17 +147,10 @@ draw_menu :: proc(app: ^App) {
 	}
 	x += 104
 
-	if rl.GuiButton({x, 6, 132, 28}, "Reset layout") {
-		layout_panels(app)
+	if rl.GuiButton({x, 6, 72, 28}, "Help") {
+		open_help_panel(app)
 	}
-	x += 140
-
-	camera_text := "Cam: orbit" if app.camera.mode == .ORBIT else "Cam: fly"
-	button_buf: [64]u8
-	if rl.GuiButton({x, 6, 120, 28}, cstr(camera_text, button_buf[:])) {
-		toggle_camera_mode(&app.camera)
-	}
-	x += 128
+	x += 80
 
 	if rl.GuiButton({x, 6, 50, 28}, "Fit") {
 		frame_camera(&app.camera, current_result_mesh(app), viewport_aspect(app))
@@ -164,6 +158,7 @@ draw_menu :: proc(app: ^App) {
 	x += 58
 
 	clers_text := "CLERS: on" if app.show_clers_colors else "CLERS: off"
+	button_buf: [64]u8
 	if rl.GuiButton({x, 6, 96, 28}, cstr(clers_text, button_buf[:])) {
 		app.show_clers_colors = !app.show_clers_colors
 	}
@@ -190,6 +185,7 @@ draw_menu :: proc(app: ^App) {
 }
 
 draw_vis :: proc(app: ^App) {
+	update_panel_titles(app)
 	draw_menu(app)
 	panels := panel_list(app)
 	mouse := rl.GetMousePosition()
@@ -207,6 +203,8 @@ draw_vis :: proc(app: ^App) {
 			draw_playback_panel(app, content)
 		} else if p == &app.events {
 			draw_events_panel(app, p, content)
+		} else if p == &app.help {
+			draw_help_panel(app, content)
 		} else {
 			draw_table_panel(app, p, content)
 		}

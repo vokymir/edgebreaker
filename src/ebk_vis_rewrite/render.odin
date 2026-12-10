@@ -61,7 +61,7 @@ draw_viewport :: proc(app: ^App, rect: rl.Rectangle) {
 	draw_id_labels(app, pb, &r.mesh, cam, rect, jitter)
 	draw_viewport_header(app, pb, rect)
 	draw_viewport_controls(app, pb, rect)
-	draw_pick_info(app, pb, &r.mesh, rect)
+	draw_pick_info(app, pb, &r.mesh, rect, jitter)
 	draw_viewport_hint(app, rect)
 }
 
@@ -346,13 +346,12 @@ draw_triangle_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam:
 			offset += size.y + 2
 		}
 		if new {
+			text := fmt.bprintf(text_buf[:], "T?")
 			if step >= 0 {
-				_ = fmt.bprintf(text_buf[:], "T%d", step)
-			} else {
-				_ = fmt.bprintf(text_buf[:], "T?")
+				text = fmt.bprintf(text_buf[:], "T%d", step)
 			}
 			size := rl.MeasureTextEx(ui_font(app), to_cstr(text_buf[:]), UI_SMALL_TEXT_SIZE, 1)
-			draw_tag(app, {screen.x - size.x / 2, screen.y - size.y / 2 + offset}, string(text_buf[:]))
+			draw_tag(app, {screen.x - size.x / 2, screen.y - size.y / 2 + offset}, text)
 		}
 	}
 }
@@ -360,6 +359,11 @@ draw_triangle_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam:
 draw_vertex_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D, rect: rl.Rectangle, jitter: f32) {
 	row_h := f32(UI_SMALL_TEXT_SIZE) + 6
 	for vertex in 0 ..< len(mesh.pos) {
+		// Decoders only know the vertices that have already been decoded; an
+		// undecoded vertex has no meaningful id or position to show yet.
+		if decoder_ids_only(pb) && (vertex >= len(pb.vertex_done) || !pb.vertex_done[vertex]) {
+			continue
+		}
 		pos := display_position(pb, mesh, vertex, jitter)
 		if !id_near_ok(app, pos) {
 			continue
@@ -391,19 +395,20 @@ draw_vertex_ids :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: r
 					if vertex < len(pb.vertex_emit_of_orig) {
 						emit = pb.vertex_emit_of_orig[vertex]
 					}
+					text := fmt.bprintf(text_buf[:], "V?")
 					if emit >= 0 {
-						_ = fmt.bprintf(text_buf[:], "V%d", emit)
-					} else {
-						_ = fmt.bprintf(text_buf[:], "V?")
+						text = fmt.bprintf(text_buf[:], "V%d", emit)
 					}
-					draw_tag(app, {screen.x + 4, below_y}, string(text_buf[:]))
+					draw_tag(app, {screen.x + 4, below_y}, text)
 					below_y += row_h
 				}
 			}
 		}
 		if app.show_vertex_positions {
 			text := vertex_position_text(pb, mesh, vertex, jitter)
-			draw_tag(app, {screen.x + 4, below_y}, text)
+			pos_buf: [64]u8
+			size := rl.MeasureTextEx(ui_font(app), cstr(text, pos_buf[:]), UI_SMALL_TEXT_SIZE, 1)
+			draw_tag(app, {screen.x - size.x / 2, below_y}, text)
 		}
 	}
 }
@@ -542,8 +547,7 @@ control_toggle :: proc(app: ^App, x, y: f32, label: string, value: ^bool) -> f32
 }
 
 draw_viewport_hint :: proc(app: ^App, rect: rl.Rectangle) {
-	hint :=
-		"orbit: drag | pan: right-drag | zoom: wheel | arrows: orbit | R: fit" if app.camera.mode == .ORBIT else "fly: WASD/QE | look: drag | speed: wheel | Shift: fast | R: fit"
+	hint := "orbit: drag | pan: right-drag | zoom: wheel | arrows: orbit | R: fit"
 	if app.event_focus {
 		hint = "events: up/down navigate | click viewport to release focus"
 	}
@@ -698,42 +702,83 @@ handle_viewport_click :: proc(app: ^App, over_controls: bool) {
 	app.last_click_time = now
 }
 
-draw_pick_info :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, rect: rl.Rectangle) {
+draw_pick_info :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, rect: rl.Rectangle, jitter: f32) {
 	if app.hover_triangle < 0 && app.pinned_triangle < 0 {
 		return
 	}
 	line: [160]u8
 	y := rect.y + rect.height - 76
 	if app.pinned_triangle >= 0 {
-		text := triangle_info_text(line[:], pb, app.pinned_triangle, app.pinned_vertex)
+		text := triangle_info_text(line[:], pb, mesh, app.pinned_triangle, app.pinned_vertex, jitter)
 		rl.DrawTextEx(ui_font(app), text, {rect.x + 12, y}, UI_SMALL_TEXT_SIZE, 1, PANEL_TEXT)
 		y += 22
 	}
 	if app.hover_triangle >= 0 {
-		text := triangle_info_text(line[:], pb, app.hover_triangle, app.hover_vertex)
+		text := triangle_info_text(line[:], pb, mesh, app.hover_triangle, app.hover_vertex, jitter)
 		rl.DrawTextEx(ui_font(app), text, {rect.x + 12, y}, UI_SMALL_TEXT_SIZE, 1, STATUS_TEXT)
 	}
-	_ = mesh
 }
 
-triangle_info_text :: proc(buf: []u8, pb: ^Playback, triangle: int, vertex: int) -> cstring {
+/*
+Identify the picked corner inside the triangle, then report its id and drawn
+position next to the triangle/vertex ids.
+*/
+triangle_info_text :: proc(
+	buf: []u8,
+	pb: ^Playback,
+	mesh: ^ct.Corner_Table,
+	triangle: int,
+	vertex: int,
+	jitter: f32,
+) -> cstring {
 	step := -1
 	if triangle >= 0 && triangle < len(pb.step_of_tri) {
 		step = pb.step_of_tri[triangle]
 	}
+
+	corner := -1
+	position := "(?, ?, ?)"
+	if mesh != nil && triangle >= 0 && vertex >= 0 {
+		c0 := triangle * 3
+		if c0 + 2 < len(mesh.c2v) {
+			for i in 0 ..< 3 {
+				if int(mesh.c2v[c0 + i]) == vertex {
+					corner = c0 + i
+					break
+				}
+			}
+		}
+		decoded := true
+		if pb.mode == .DECOMPRESS && vertex < len(pb.vertex_done) {
+			decoded = pb.vertex_done[vertex]
+		}
+		if decoded && corner >= 0 {
+			p := wrap_corner_position(pb, mesh, corner, jitter)
+			position = fmt.tprintf("(%.3f %.3f %.3f)", p.x, p.y, p.z)
+		}
+	}
+
 	if decoder_ids_only(pb) {
 		// Decoders have no original triangle id; label the step they reached.
 		if step >= 0 {
-			_ = fmt.bprintf(buf, "T%d   V%d", step, vertex)
+			_ = fmt.bprintf(buf, "T%d   V%d   C%d   %s", step, vertex, corner, position)
 		} else {
-			_ = fmt.bprintf(buf, "T?   V%d", vertex)
+			_ = fmt.bprintf(buf, "T?   V%d   C%d   %s", vertex, corner, position)
 		}
 		return to_cstr(buf)
 	}
 	if step >= 0 {
-		_ = fmt.bprintf(buf, "T%d   V%d   step %d", triangle, vertex, step)
+		_ = fmt.bprintf(
+			buf,
+			"T%d   V%d   C%d   %s   step %d",
+			triangle,
+			vertex,
+			corner,
+			position,
+			step,
+		)
 	} else {
-		_ = fmt.bprintf(buf, "T%d   V%d", triangle, vertex)
+		_ = fmt.bprintf(buf, "T%d   V%d   C%d   %s", triangle, vertex, corner, position)
 	}
 	return to_cstr(buf)
 }
