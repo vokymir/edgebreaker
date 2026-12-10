@@ -147,8 +147,8 @@ the log has focus, and clicking the viewport releases focus.
 - [x] Run old and new on paper, box, cesars_torus, multiple_meshes.
 - [x] Compare table contents, phase boundaries, merged geometry, ZIP arrows.
 - [x] Check small-window resizing and panel clamping.
-- [ ] Remove any leftover scaffolding.
-- [ ] Update `AGENTS.md` with the new package map.
+- [x] Remove any leftover scaffolding.
+- [x] Update `AGENTS.md` with the new package map.
 
 Note: `run_test.odin` round-trips all four sample meshes through the real run
 path and asserts both decoders rebuild the source triangle and vertex counts and
@@ -174,4 +174,6 @@ For each mesh, run both visualizers with the same OBJ:
 
 ## Current step
 
-Phase 10 — parity and cleanup (next).
+Phase 10 complete on paper. Next: run the rewrite by hand against the old
+visualizer (see Comparison checklist) and confirm the remaining by-eye items.
+No further rewrite phases are planned; do not delete the old package yet.

@@ -6,6 +6,7 @@ Odin implementation of Edgebreaker compression/decompression plus a Raylib/Raygu
 
 - `src/ebk` — codec, decoders and trace format.
 - `src/ebk_vis` — replay model and GUI executable (`src/ebk_vis/cmd`).
+- `src/ebk_vis_rewrite` — new self-contained visualizer (`package main`); rewrite in progress, kept side-by-side with the old one.
 - `src/corner_table` — corner-table mesh and OBJ I/O.
 
 ## Build and verify
@@ -23,6 +24,40 @@ Notes:
 - `-out:ebk_vis.exe` avoids the default `cmd.exe` name collision on Windows.
 - `src/ebk` tests load assets relative to the package dir; run them from `src/ebk`.
 - Visualizer requires `TRACE=true`. Do not add trace calls in normal release builds.
+
+Rewrite package (build/test from the repository root):
+
+```sh
+odin build src/ebk_vis_rewrite -out:/tmp/opencode/ebk_vis_rewrite -define:TRACE=true -strict-style -vet-style -vet-tabs
+odin test src/ebk_vis_rewrite -define:TRACE=true -strict-style -vet-style -vet-tabs
+```
+
+`run_test.odin` needs the repo as cwd (it loads `assets/simple/*.obj`).
+`layout_test.odin` lays out every mode at 1280x800 and 800x600 and asserts panels
+stay on screen without overlapping.
+
+## Rewrite code map (`src/ebk_vis_rewrite`)
+
+Self-contained `package main`; imports `../ebk` and `../corner_table`. Read the
+roadmap in `REWRITE_ROADMAP.md` for phase status. Do not delete the old package.
+
+- `app.odin`: `App`, `Panel`, result selection, replay lifecycle, global keys.
+- `layout.odin`: the single place every default panel rectangle is computed.
+  `stack_heights` fits a weighted stack; compression and decoder layouts are
+  separate explicit branches. `place_panel` resets `home`/`open`/`full_height`.
+- `panels.odin`: panel chrome, drag/resize/minimize, menu, z-order, `Distort`.
+- `tables.odin`: every table drawer, reading replay state directly (no cache).
+- `render.odin`: camera, mesh, viewport overlays/IDs, picking, header.
+- `positions.odin`: display/wrap positions + corner memo keyed by `state_serial`.
+- `arrows.odin`: Wrap & Zip FREE arrows, initial gate, ZIP flash.
+- `replay.odin`: full replay model, decoder state, tables, visibility.
+- `playback_panel.odin`, `events.odin`, `settings.odin`, `run.odin`,
+  `theme.odin`, `util.odin`, `camera.odin`.
+
+Rewrite layout conventions: compression = playback, symbols, stack+vertices,
+topology+components; decoder = playback, symbols, vertices+components,
+topology (W&Z only), stack, glues+holes/handles. Panels are movable/resizable/
+minimizable with z-order; `PANEL_MIN_W` bounds both layout and user resize.
 
 ## Style
 
@@ -82,9 +117,10 @@ Layout is intentionally explicit: `default_alg_window_rect` computes compression
 
 ## Current work state
 
-Last updated: 2026-12-09. Branch: `master` (`/home/vokolovic/school/edgebreaker`). Do not push.
+Last updated: 2026-12-10. Branch: `master` (`/home/vokolovic/school/edgebreaker`). Do not push.
 
 ### Active
+- Visualizer rewrite (`src/ebk_vis_rewrite`): Phase 0–10 complete in `REWRITE_ROADMAP.md`. Old package stays green and side-by-side. Next: parity review in the real app, then decide when/if it replaces `src/ebk_vis/cmd`. Do not delete the old package.
 - W&Z decompression performance (per `INSTRUCTIONS.md`): fixed the exponential corner-position recursion with a per-playback-state memo cache (`state_serial` key in `Playback`). Bunny full pass 25s+ -> ~72ms cold / ~27ms warm. Keep render-only caches keyed to `state_serial`; do not reuse them across events.
 - Wrap&Zip (per `INSTRUCTIONS.md`): done for now. Initial triangle of each component gets a blue base-edge arrow (only if no FREE arrow already marks that edge); viewport `last_tri / last vertex` header is one line lower. Prior work retained: geometry boundary no-jump, replay-time corner union-find for ZIP/GLUE, no random per-vertex jitter, gate/ops colors.
 - Spirale Reversi (per `INSTRUCTIONS.md`): received tables match Wrap&Zip (`SYMBOLS`, `VERTICES`, `COMPONENTS`); temporary `STACK`, preloaded topology `GLUES` (one `c1 <> c2` pair per row, vanish on matching S step; panel exists even with no glues), and `HANDLE_S` as `HOLES / HANDLES` (S step + hole length, zero-length handles visible). Viewport upper-right shows derived `last vertex` (VID ids + border-run `HOLE` lengths; SPIRALE emits no `STATE`). Viewport hides `Marks`/`orig`/`new` toggles and shows only decoder-local IDs (also in hover/pinned info), matching Wrap&Zip. Undecoded-position jitter is `0.04` (reduced from `0.08`). Layout via `spirale_window_rect`.
