@@ -146,7 +146,7 @@ the log has focus, and clicking the viewport releases focus.
 
 - [x] Run old and new on paper, box, cesars_torus, multiple_meshes.
 - [x] Compare table contents, phase boundaries, merged geometry, ZIP arrows.
-- [ ] Check small-window resizing and panel clamping.
+- [x] Check small-window resizing and panel clamping.
 - [ ] Remove any leftover scaffolding.
 - [ ] Update `AGENTS.md` with the new package map.
 
@@ -154,6 +154,13 @@ Note: `run_test.odin` round-trips all four sample meshes through the real run
 path and asserts both decoders rebuild the source triangle and vertex counts and
 emit a replayable trace. The table/geometry comparison is otherwise by eye;
 `test_visible_tables_follow_mode` pins which tables each decoder opens.
+
+`layout_test.odin` lays out compression, both decoders, and dev mode at 1280x800
+and 800x600, then applies the per-frame clamp and asserts every panel stays on
+screen and no two panels overlap. This caught the default 1280x800 screen
+dropping `PANEL_MIN_W` on the half-width panels: the table column is now at least
+`2 * PANEL_MIN_W + GAP` wide, and `stack_heights` shrinks rows when the minimums
+do not fit instead of overflowing the bottom.
 
 ## Comparison checklist
 

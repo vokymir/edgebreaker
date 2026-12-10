@@ -2,7 +2,7 @@ package main
 
 import rl "vendor:raylib"
 
-PANEL_MIN_W :: f32(240)
+PANEL_MIN_W :: f32(180)
 PANEL_MIN_H :: f32(120)
 GRIP_SIZE :: f32(16)
 

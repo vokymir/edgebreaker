@@ -18,7 +18,7 @@ layout_panels :: proc(app: ^App) {
 	bottom := h - 30
 	avail_h := max(bottom - top, 200)
 
-	table_w := clamp(w * 0.34, 300, 560)
+	table_w := clamp(w * 0.34, 2 * PANEL_MIN_W + GAP, 560)
 	viewport_w := max(w - table_w - 3 * GAP, 200)
 	right_x := left + viewport_w + GAP
 	right_w := max(w - right_x - GAP, 240)
@@ -30,9 +30,9 @@ layout_panels :: proc(app: ^App) {
 	// tables above it shrink instead of overlapping.
 	right_avail := avail_h
 	if app.dev_mode {
-		events_h := clamp(avail_h * 0.26, 140, 230)
+		events_h := clamp(avail_h * 0.26, 120, 230)
 		place_panel(&app.events, "Events", {right_x, top + avail_h - events_h, right_w, events_h})
-		right_avail = max(avail_h - events_h - GAP, 240)
+		right_avail = max(avail_h - events_h - GAP, 1)
 	} else {
 		app.events.open = false
 	}
@@ -45,35 +45,68 @@ layout_panels :: proc(app: ^App) {
 }
 
 /*
+One height per row so the whole stack, including the GAPs between rows, fits
+`avail_h`. Earlier rows take `weights[i]` of the space but never less than
+`mins[i]`; the last row absorbs whatever is left. If even the minimums do not
+fit, every row shrinks by the same factor so the stack stays on screen instead
+of overlapping or running off the bottom.
+*/
+stack_heights :: proc(avail_h: f32, weights, mins, out: []f32) {
+	n := len(weights)
+	usable := max(avail_h - f32(n - 1) * GAP, f32(n))
+
+	total_weight: f32
+	for w in weights {
+		total_weight += w
+	}
+
+	sum: f32
+	for i in 0 ..< n - 1 {
+		h := max(weights[i] / total_weight * usable, mins[i])
+		out[i] = h
+		sum += h
+	}
+	out[n - 1] = max(usable - sum, mins[n - 1])
+	sum += out[n - 1]
+
+	if sum > usable {
+		scale := usable / sum
+		for i in 0 ..< n {
+			out[i] *= scale
+		}
+	}
+}
+
+/*
 Compression: playback, symbol history, stack/vertices, topology/components.
 */
 layout_compression_panels :: proc(
 	app: ^App,
 	right_x, right_w, half_w, top, avail_h: f32,
 ) -> f32 {
-	playback_h := min(f32(170), avail_h * 0.24)
-	symbols_h := min(f32(150), avail_h * 0.22)
-	mid_h := min(f32(190), avail_h * 0.26)
-	topo_h := max(avail_h - playback_h - symbols_h - mid_h - 3 * GAP, 80)
+	weights := [4]f32{0.24, 0.22, 0.26, 0.28}
+	mins := [4]f32{120, 90, 110, 90}
+	h: [4]f32
+	stack_heights(avail_h, weights[:], mins[:], h[:])
 
 	y := top
-	place_panel(&app.playback, "Playback", {right_x, y, right_w, playback_h})
-	y += playback_h + GAP
+	place_panel(&app.playback, "Playback", {right_x, y, right_w, h[0]})
+	y += h[0] + GAP
 
-	place_panel(&app.symbols, "SYMBOLS", {right_x, y, right_w, symbols_h})
-	y += symbols_h + GAP
+	place_panel(&app.symbols, "SYMBOLS", {right_x, y, right_w, h[1]})
+	y += h[1] + GAP
 
-	place_panel(&app.stack, "STACK", {right_x, y, half_w, mid_h})
-	place_panel(&app.vertices, "VERTICES", {right_x + half_w + GAP, y, half_w, mid_h})
-	y += mid_h + GAP
+	place_panel(&app.stack, "STACK", {right_x, y, half_w, h[2]})
+	place_panel(&app.vertices, "VERTICES", {right_x + half_w + GAP, y, half_w, h[2]})
+	y += h[2] + GAP
 
-	place_panel(&app.topology, "TOPOLOGY", {right_x, y, half_w, topo_h})
-	place_panel(&app.components, "COMPONENTS", {right_x + half_w + GAP, y, half_w, topo_h})
+	place_panel(&app.topology, "TOPOLOGY", {right_x, y, half_w, h[3]})
+	place_panel(&app.components, "COMPONENTS", {right_x + half_w + GAP, y, half_w, h[3]})
 
 	app.symbols.follow = true
 	app.glues.open = false
 	app.holes.open = false
-	return y + topo_h
+	return y + h[3]
 }
 
 /*
@@ -87,39 +120,54 @@ layout_decoder_panels :: proc(
 ) -> f32 {
 	wz := app.replay.decoder == .WRAP_AND_ZIP
 
-	playback_h := clamp(avail_h * 0.20, 120, 170)
-	symbols_h := clamp(avail_h * 0.15, 70, 110)
-	mid_h := clamp(avail_h * 0.18, 90, 130)
-	topo_h := clamp(avail_h * 0.10, 50, 80) if wz else 0
-	stack_h := clamp(avail_h * 0.13, 60, 100)
+	// Rows: playback, symbols, vertices/components, [topology], stack, glues/holes.
+	// The topology row only exists for Wrap & Zip, so build the arrays to match.
+	n := 5
+	if wz {
+		n = 6
+	}
+	weights: [6]f32
+	mins: [6]f32
+	h: [6]f32
+	weights[0], mins[0] = 0.20, 120 // playback
+	weights[1], mins[1] = 0.15, 70 // symbols
+	weights[2], mins[2] = 0.18, 90 // vertices / components
+	idx := 3
+	if wz {
+		weights[3], mins[3] = 0.10, 50 // topology
+		idx = 4
+	}
+	weights[idx], mins[idx] = 0.13, 60 // stack
+	weights[idx + 1], mins[idx + 1] = 0.24, 60 // glues / holes
+
+	stack_heights(avail_h, weights[:n], mins[:n], h[:n])
 
 	y := top
-	place_panel(&app.playback, "Playback", {right_x, y, right_w, playback_h})
-	y += playback_h + GAP
+	place_panel(&app.playback, "Playback", {right_x, y, right_w, h[0]})
+	y += h[0] + GAP
 
-	place_panel(&app.symbols, "SYMBOLS", {right_x, y, right_w, symbols_h})
-	y += symbols_h + GAP
+	place_panel(&app.symbols, "SYMBOLS", {right_x, y, right_w, h[1]})
+	y += h[1] + GAP
 
-	place_panel(&app.vertices, "VERTICES", {right_x, y, half_w, mid_h})
-	place_panel(&app.components, "COMPONENTS", {right_x + half_w + GAP, y, half_w, mid_h})
-	y += mid_h + GAP
+	place_panel(&app.vertices, "VERTICES", {right_x, y, half_w, h[2]})
+	place_panel(&app.components, "COMPONENTS", {right_x + half_w + GAP, y, half_w, h[2]})
+	y += h[2] + GAP
 
 	app.topology.open = wz
 	if wz {
-		place_panel(&app.topology, "TOPOLOGY", {right_x, y, right_w, topo_h})
-		y += topo_h + GAP
+		place_panel(&app.topology, "TOPOLOGY", {right_x, y, right_w, h[3]})
+		y += h[3] + GAP
 	}
 
-	place_panel(&app.stack, "STACK", {right_x, y, right_w, stack_h})
-	y += stack_h + GAP
+	place_panel(&app.stack, "STACK", {right_x, y, right_w, h[idx]})
+	y += h[idx] + GAP
 
-	pair_h := max(top + avail_h - y, 60)
 	holes_title := "HOLES / HANDLES" if !wz else "HOLES"
-	place_panel(&app.glues, "GLUES", {right_x, y, half_w, pair_h})
-	place_panel(&app.holes, holes_title, {right_x + half_w + GAP, y, half_w, pair_h})
+	place_panel(&app.glues, "GLUES", {right_x, y, half_w, h[idx + 1]})
+	place_panel(&app.holes, holes_title, {right_x + half_w + GAP, y, half_w, h[idx + 1]})
 
 	app.symbols.follow = true
-	return y + pair_h
+	return y + h[idx + 1]
 }
 
 place_panel :: proc(p: ^Panel, title: string, rect: rl.Rectangle) {
