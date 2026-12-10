@@ -148,7 +148,6 @@ draw_mesh :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, jitter: f32)
 			if ghost != ghost_pass {
 				continue
 			}
-			current := !ghost && triangle == pb.current_triangle
 			c0 := triangle * 3
 			for i in 0 ..< 3 {
 				corner := c0 + i
@@ -159,8 +158,6 @@ draw_mesh :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, jitter: f32)
 				color := EDGE_COLOR
 				if ghost {
 					color = COMPONENT_GHOST_EDGE
-				} else if current {
-					color = CURRENT_EDGE
 				} else if boundary {
 					color = BOUNDARY_EDGE
 				}
@@ -171,9 +168,6 @@ draw_mesh :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, jitter: f32)
 }
 
 face_color :: proc(app: ^App, pb: ^Playback, triangle: int) -> rl.Color {
-	if triangle == pb.current_triangle {
-		return FACE_CURRENT
-	}
 	if triangle == app.hover_triangle || triangle == app.pinned_triangle {
 		return FACE_HOVER
 	}
@@ -183,20 +177,17 @@ face_color :: proc(app: ^App, pb: ^Playback, triangle: int) -> rl.Color {
 	return FACE_CONTEXT if triangle_is_context(pb, triangle) else FACE_COLOR
 }
 
-// Processed triangles get their CLERS symbol color when the toggle is on.
+/*
+Processed triangles get their CLERS symbol color when the toggle is on.
+`operation_symbol` already knows the traversal order: compression and Wrap & Zip
+apply steps forward, Spirale Reversi walks each component backwards. Reusing it
+keeps the face colors and the symbol panel in agreement.
+*/
 clers_face_color :: proc(app: ^App, pb: ^Playback, triangle: int) -> (rl.Color, bool) {
 	if !app.show_clers_colors || pb == nil || triangle < 0 || triangle >= len(pb.step_of_tri) {
 		return {}, false
 	}
-	step := pb.step_of_tri[triangle]
-	if step < 0 || step >= len(pb.symbols) {
-		return {}, false
-	}
-	// Only triangles whose symbol has already been seen.
-	if pb.current_step >= 0 && step > pb.current_step {
-		return {}, false
-	}
-	switch pb.symbols[step] {
+	switch operation_symbol(pb, triangle) {
 	case 'C':
 		return CLERS_C, true
 	case 'L':

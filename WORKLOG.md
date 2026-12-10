@@ -136,6 +136,13 @@ continue without re-reading the whole history.
 - Render: `display_position` returns the true vertex position when distortion is off (skips Spirale jitter and `vertex_done` gating), and `wrap_corner_position` short-circuits to it (skips W&Z gate peel). Connectivity replay, ZIP arrows/flash and tables are unchanged; the corner-position cache is not touched while off.
 - Test: `test_distortion_off_uses_true_positions` covers both `display_position` (Spirale/ZIP path) and `wrap_corner_position` (W&Z). Build + `ebk_vis` 20 + `ebk_vis/cmd` 14 + `ebk` 2 pass.
 
+## Update (2026-12-10, face highlights + Spirale CLERS colors)
+- `src/ebk_vis_rewrite/render.odin`: removed the current-triangle yellow fill and orange edge highlight (`FACE_CURRENT`/`CURRENT_EDGE` deleted). The gate corner marker is now the only replay-position highlight.
+- Hover/pinned triangles use `FACE_HOVER` = white.
+- `clers_face_color` now reuses `operation_symbol`, so the "already applied" test follows the traversal: forward for compression/Wrap & Zip, reverse for Spirale Reversi. This fixes CLERS colors never appearing in Spirale Reversi.
+- Regression: `render_test.odin` `test_clers_face_colors_follow_spirale_reverse_order` (reverse step order, plain current triangle, white hover).
+- Build + `odin test src/ebk_vis_rewrite` (12 tests) pass.
+
 ## Next steps
 1. Manual smoke-test wrap&zip on mesh with holes/glues; confirm arrows are inside/lifted and ZIP visibly attaches only the newer triangle (older stable, no snap to final).
 2. Add optional playback pause-on-ZIP if flash too subtle; keep compression unaffected.
