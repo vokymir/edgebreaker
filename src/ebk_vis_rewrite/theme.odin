@@ -35,6 +35,16 @@ ZIP_FLASH_COLOR :: rl.Color{236, 42, 72, 255}
 FACE_CURRENT :: rl.Color{255, 228, 150, 255}
 FACE_HOVER :: rl.Color{184, 214, 240, 255}
 EDGE_COLOR :: rl.Color{120, 132, 150, 255}
+
+// CLERS face colors. Only already-processed triangles get these.
+CLERS_C :: rl.Color{255, 226, 140, 255}
+CLERS_L :: rl.Color{170, 220, 170, 255}
+CLERS_E :: rl.Color{255, 185, 170, 255}
+CLERS_R :: rl.Color{170, 205, 245, 255}
+CLERS_S :: rl.Color{220, 190, 245, 255}
+
+// Face inset keeps a visible gap between triangles so edges read clearly.
+TRIANGLE_FACE_INSET :: f32(0.965)
 BOUNDARY_EDGE :: rl.Color{40, 44, 52, 255}
 CURRENT_EDGE :: rl.Color{220, 120, 30, 255}
 MARK_UNVISITED :: rl.Color{50, 56, 66, 255}

@@ -129,7 +129,8 @@ draw_mesh :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, jitter: f32)
 				continue
 			}
 			face := COMPONENT_GHOST_FACE if ghost else face_color(app, pb, triangle)
-			rl.DrawTriangle3D(a, b, c, face)
+			da, db, dc := shrink_triangle(a, b, c, TRIANGLE_FACE_INSET)
+			rl.DrawTriangle3D(da, db, dc, face)
 		}
 	}
 
@@ -176,7 +177,43 @@ face_color :: proc(app: ^App, pb: ^Playback, triangle: int) -> rl.Color {
 	if triangle == app.hover_triangle || triangle == app.pinned_triangle {
 		return FACE_HOVER
 	}
+	if color, ok := clers_face_color(app, pb, triangle); ok {
+		return color
+	}
 	return FACE_CONTEXT if triangle_is_context(pb, triangle) else FACE_COLOR
+}
+
+// Processed triangles get their CLERS symbol color when the toggle is on.
+clers_face_color :: proc(app: ^App, pb: ^Playback, triangle: int) -> (rl.Color, bool) {
+	if !app.show_clers_colors || pb == nil || triangle < 0 || triangle >= len(pb.step_of_tri) {
+		return {}, false
+	}
+	step := pb.step_of_tri[triangle]
+	if step < 0 || step >= len(pb.symbols) {
+		return {}, false
+	}
+	// Only triangles whose symbol has already been seen.
+	if pb.current_step >= 0 && step > pb.current_step {
+		return {}, false
+	}
+	switch pb.symbols[step] {
+	case 'C':
+		return CLERS_C, true
+	case 'L':
+		return CLERS_L, true
+	case 'E':
+		return CLERS_E, true
+	case 'R':
+		return CLERS_R, true
+	case 'S':
+		return CLERS_S, true
+	}
+	return {}, false
+}
+
+shrink_triangle :: proc(a, b, c: ct.Vec3, k: f32) -> (ct.Vec3, ct.Vec3, ct.Vec3) {
+	center := (a + b + c) / 3
+	return center + (a - center) * k, center + (b - center) * k, center + (c - center) * k
 }
 
 /*
@@ -185,7 +222,7 @@ The X and ring are built in the camera plane to keep them readable from any
 angle.
 */
 draw_marks :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Camera3D, jitter: f32) {
-	if !app.show_marks || mesh == nil {
+	if mesh == nil {
 		return
 	}
 	radius := max(app.camera.scene_radius * 0.012, 0.008)
@@ -195,7 +232,7 @@ draw_marks :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Cam
 
 	// Marks describe the compression boundary walk; decoders only show their
 	// local ids, so skip the mark pass entirely for them.
-	if !decoder_ids_only(pb) {
+	if app.show_marks && !decoder_ids_only(pb) {
 		for vertex in 0 ..< len(mesh.pos) {
 			mark := pb.marks[vertex] if vertex < len(pb.marks) else 0
 			pos := display_position(pb, mesh, vertex, jitter)
@@ -211,14 +248,49 @@ draw_marks :: proc(app: ^App, pb: ^Playback, mesh: ^ct.Corner_Table, cam: rl.Cam
 		}
 	}
 
+	// One dot marks the current vertex. The current corner is drawn as a small
+	// triangle instead of a second dot so the active gate/edge stays readable.
 	if pb.current_vertex >= 0 && pb.current_vertex < len(mesh.pos) {
 		pos := display_position(pb, mesh, pb.current_vertex, jitter)
 		rl.DrawSphere(pos, radius * 2.2, CURRENT_VERTEX)
 	}
-	if pb.current_corner >= 0 && pb.current_corner < len(mesh.c2v) {
-		pos := wrap_corner_position(pb, mesh, pb.current_corner, jitter)
-		rl.DrawSphere(pos, radius * 2.2, CURRENT_CORNER)
+	draw_corner_marker(pb, mesh, jitter, camera_pos(app.camera))
+}
+
+// Small filled triangle at the current corner, tucked along the two incident
+// edges. It replaces the old current-corner dot and shows which corner/gate the
+// replay is on without hiding the mesh.
+draw_corner_marker :: proc(pb: ^Playback, mesh: ^ct.Corner_Table, jitter: f32, cam_pos: ct.Vec3) {
+	corner := pb.current_corner
+	if corner < 0 || corner >= len(mesh.c2v) {
+		return
 	}
+	c := ct.Corner(corner)
+	next_c := ct.next(c)
+	prev_c := ct.prev(c)
+	if int(next_c) < 0 || int(next_c) >= len(mesh.c2v) || int(prev_c) < 0 || int(prev_c) >= len(mesh.c2v) {
+		return
+	}
+	tip := wrap_corner_position(pb, mesh, int(c), jitter)
+	pr := wrap_corner_position(pb, mesh, int(next_c), jitter)
+	pl := wrap_corner_position(pb, mesh, int(prev_c), jitter)
+	// Points at one third of each incident edge.
+	a := tip + (pr - tip) * f32(1.0 / 3.0)
+	b := tip + (pl - tip) * f32(1.0 / 3.0)
+	// Nudge toward the camera so the marker sits over the surface.
+	normal := linalg.normalize(linalg.cross(a - tip, b - tip))
+	view_dir := cam_pos - tip
+	if linalg.length(normal) < 0.0001 {
+		normal = linalg.normalize(view_dir)
+	} else if linalg.dot(normal, view_dir) < 0 {
+		normal = -normal
+	}
+	offset := normal * max(linalg.length(view_dir) * 0.002, 0.002)
+	tip += offset
+	a += offset
+	b += offset
+	rl.DrawTriangle3D(tip, a, b, CURRENT_CORNER)
+	rl.DrawTriangle3D(tip, b, a, CURRENT_CORNER)
 }
 
 draw_mark_cross :: proc(center: ct.Vec3, right, up: ct.Vec3, length: f32, color: rl.Color) {
@@ -443,37 +515,39 @@ viewport_controls_rect :: proc(rect: rl.Rectangle, pb: ^Playback) -> rl.Rectangl
 		y += 22
 	}
 	// Two rows: identity toggles, then label filters.
-	return {rect.x + 12, y, max(rect.width - 24, 1), 50}
+	return {rect.x + 12, y, max(rect.width - 24, 1), 56}
 }
 
 draw_viewport_controls :: proc(app: ^App, pb: ^Playback, rect: rl.Rectangle) {
 	x := rect.x + 12
-	y := viewport_controls_rect(rect, pb).y + 2
+	y := viewport_controls_rect(rect, pb).y
 	if !decoder_ids_only(pb) {
-		rl.GuiCheckBox({x, y, 20, 20}, "Marks", &app.show_marks)
-		x += 84
+		x = control_toggle(app, x, y, "Marks", &app.show_marks)
 	}
-	rl.GuiCheckBox({x, y, 20, 20}, "Tri IDs", &app.show_tri_ids)
-	x += 88
+	x = control_toggle(app, x, y, "Tri IDs", &app.show_tri_ids)
 	if !decoder_ids_only(pb) {
-		rl.GuiCheckBox({x, y, 20, 20}, "orig", &app.show_tri_orig)
-		x += 64
-		rl.GuiCheckBox({x, y, 20, 20}, "new", &app.show_tri_new)
-		x += 72
+		x = control_toggle(app, x, y, "orig", &app.show_tri_orig)
+		x = control_toggle(app, x, y, "new", &app.show_tri_new)
 	}
-	rl.GuiCheckBox({x, y, 20, 20}, "Vert IDs", &app.show_vert_ids)
-	x += 92
+	x = control_toggle(app, x, y, "Vert IDs", &app.show_vert_ids)
 	if !decoder_ids_only(pb) {
-		rl.GuiCheckBox({x, y, 20, 20}, "orig", &app.show_vert_orig)
-		x += 64
-		rl.GuiCheckBox({x, y, 20, 20}, "new", &app.show_vert_new)
+		x = control_toggle(app, x, y, "orig", &app.show_vert_orig)
+		x = control_toggle(app, x, y, "new", &app.show_vert_new)
 	}
 
 	x = rect.x + 12
-	y += 26
-	rl.GuiCheckBox({x, y, 20, 20}, "Only near IDs", &app.show_only_near_ids)
-	x += 144
-	rl.GuiCheckBox({x, y, 20, 20}, "V positions", &app.show_vertex_positions)
+	y += 28
+	x = control_toggle(app, x, y, "Only near IDs", &app.show_only_near_ids)
+	x = control_toggle(app, x, y, "V positions", &app.show_vertex_positions)
+}
+
+// Draw one toggle and advance past its measured label, so neighbouring toggles
+// keep an even gap instead of overlapping the text.
+control_toggle :: proc(app: ^App, x, y: f32, label: string, value: ^bool) -> f32 {
+	label_buf: [32]u8
+	cs := cstr(label, label_buf[:])
+	rl.GuiCheckBox({x, y, 20, 20}, cs, value)
+	return x + 20 + 8 + rl.MeasureTextEx(ui_font(app), cs, UI_TEXT_SIZE, 1).x + 18
 }
 
 draw_viewport_hint :: proc(app: ^App, rect: rl.Rectangle) {

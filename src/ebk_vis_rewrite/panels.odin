@@ -163,9 +163,14 @@ draw_menu :: proc(app: ^App) {
 	}
 	x += 58
 
+	clers_text := "CLERS: on" if app.show_clers_colors else "CLERS: off"
+	if rl.GuiButton({x, 6, 96, 28}, cstr(clers_text, button_buf[:])) {
+		app.show_clers_colors = !app.show_clers_colors
+	}
+	x += 104
+
 	if app.replay_ready && app.replay.mode == .DECOMPRESS {
 		text := "Distort: on" if app.distort_geometry else "Distort: off"
-		button_buf: [64]u8
 		if rl.GuiButton({x, 6, 132, 28}, cstr(text, button_buf[:])) {
 			app.distort_geometry = !app.distort_geometry
 			app.replay.distort_geometry = app.distort_geometry

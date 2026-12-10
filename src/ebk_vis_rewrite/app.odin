@@ -77,6 +77,7 @@ App :: struct {
 	events:     Panel,
 
 	distort_geometry: bool,
+	show_clers_colors: bool,
 	camera:           Camera,
 
 	show_marks:     bool,
@@ -179,6 +180,7 @@ init_app :: proc(app: ^App) {
 	app.result_index = -1
 	app.result_combo = -1
 	app.distort_geometry = true
+	app.show_clers_colors = true
 	app.show_marks = true
 	app.hover_triangle = -1
 	app.hover_vertex = -1
