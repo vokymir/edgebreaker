@@ -66,27 +66,6 @@ draw_playback_panel :: proc(app: ^App, rect: rl.Rectangle) {
 	   0 {
 		pb.speed = clamp(speed, 1, 100)
 	}
-
-	y += 22
-	phase := ebk.trace_phase_name(pb.phase)
-	readout: [128]u8
-	if pb.current_symbol != 0 {
-		_ = fmt.bprintf(
-			readout[:],
-			"phase: %s  step %d  symbol %c",
-			phase,
-			pb.current_step + 1,
-			pb.current_symbol,
-		)
-	} else {
-		_ = fmt.bprintf(readout[:], "phase: %s  step %d", phase, pb.current_step + 1)
-	}
-	rl.DrawTextEx(ui_font(app), to_cstr(readout[:]), {x, y}, UI_SMALL_TEXT_SIZE, 0, PANEL_TEXT)
-
-	y += 20
-	status_buf: [256]u8
-	status := cstr(buffer_string(pb.status[:]), status_buf[:])
-	rl.DrawTextEx(ui_font(app), status, {x, y}, UI_SMALL_TEXT_SIZE, 0, STATUS_TEXT)
 }
 
 /*
