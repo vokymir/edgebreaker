@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """
+run this here:
+python downloader.py fetch --format obj --thingi-scan 100000 --thingi-top 100000 --thingi-bad 100000 --thingi-max-vertices 1000000000 --no-analyze
+
+
 meshkit.py - fetch standard triangle-mesh test sets, report their topology,
              and check whether two meshes are isomorphic.
 
