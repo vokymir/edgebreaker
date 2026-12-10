@@ -20,11 +20,15 @@ draw_settings :: proc(app: ^App) {
 	panel_w := max(min(w - 2 * margin, 760), 260)
 	x := (w - panel_w) / 2
 	y := f32(54)
-	panel_h := max(h - y - 42, 240)
+	panel_h := max(h - y - 82, 200)
 
 	panel := rl.Rectangle{x, y, panel_w, panel_h}
 	rl.GuiPanel(panel, "Source & run")
 	draw_run_panel(app, panel)
+	if rl.GuiButton({w - 188, h - 70, 160, 30}, "Help") {
+		open_help_panel(app)
+	}
+	draw_help_overlay(app)
 	draw_status(app, 20, h - 28, w - 40)
 }
 
@@ -109,7 +113,6 @@ draw_run_panel :: proc(app: ^App, panel: rl.Rectangle) {
 			len(r.log.events),
 			len(r.log.issues),
 		)
-		rl.GuiPanel({x, y, width, 36}, "")
 		gui_label({x + 8, y + 7, width - 116, 24}, label)
 		if len(r.log.events) > 0 && rl.GuiButton({x + width - 116, y + 4, 108, 28}, "View") {
 			app.screen = .VIS
