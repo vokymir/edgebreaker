@@ -1,12 +1,8 @@
 # Current visualizer instructions 
 
 - good, what is wrong:
-    1. the triangles should have a little space empty between them so the edge
-       is nicely visible
-    2. from the two dots left only one dot (current vtx) and create a "triangle"
-       which shows current corner (edge)
-    3. add the colors for CLERS triangles (togglable on/of in the menu, same as
-       distortion button) - only color already processed triangles obviously
-    4. remove those small texts from playback panel - left only those two
-       sliders
-    5. in viewport those buttons should be a little better spaced (now cramped)
+    1. NO triangle should be highlighted (you use yellow for some reason) only
+       thing should be the GATE
+    2. on hover, the triangle if anything should change color to white
+    3. in spirale reversi, you don't show the clers colors even if the toggle is
+       on???
