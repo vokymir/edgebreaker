@@ -158,7 +158,7 @@ test_all_objs :: proc(force: bool) {
 	for info in os.walker_walk(&walker) {
 		free_all(context.temp_allocator)
 		if path, werr := os.walker_error(&walker); werr != nil {
-			log.errorf("walk error @ %v : %v", path, werr)
+			log.errorf("\nwalk error @ %v : %v", path, werr)
 			continue
 		}
 		if info.type == .Directory {
@@ -182,13 +182,18 @@ test_all_objs :: proc(force: bool) {
 				},
 			)
 			if err != os.ERROR_NONE {
-				fmt.eprintln("failed to launch:", err)
+				fmt.eprintln("\nfailed to launch:", err)
 				continue
 			}
 
 			state, werr := os.process_wait(p)
 			if werr != os.ERROR_NONE || !state.success {
-				fmt.eprintln("failed or killed:", werr)
+				fmt.eprintfln(
+					"\nfailed: %s exit_code=%d err=%v",
+					info.fullpath,
+					state.exit_code,
+					werr,
+				)
 			}
 
 			print_progress(done, total)
