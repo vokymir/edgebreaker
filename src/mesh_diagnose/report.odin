@@ -98,6 +98,7 @@ print_report :: proc(r: Mesh_Report) {
 
 	fmt.printfln("vertex ranks (valence, border -> count):")
 	keys := make([dynamic]Vertex_Rank, context.temp_allocator)
+	defer delete(keys)
 	for k in r.rank_hist {append(&keys, k)}
 	slice.sort_by(keys[:], proc(a, b: Vertex_Rank) -> bool {
 		if a.border != b.border {return !a.border}

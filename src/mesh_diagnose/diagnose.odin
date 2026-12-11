@@ -41,7 +41,7 @@ diagnose_mesh :: proc(
 	analyse_edges(&r, &w)
 	collect_vertex_stats(&r, &w)
 	check_vertex_fans(t, &r, &w, allocator, loc)
-	compute_signature(t, &r, &w)
+	compute_signature(t, &r, &w, allocator, loc)
 	compute_geometry_signature(t, &r, &w, allocator, loc)
 
 	r.closed = r.border == 0
@@ -153,7 +153,7 @@ count_corners :: proc(
 
 		edge := Mesh_Report_Edge{n, p}
 		w.edges_count[edge] += 1
-		if w.edges_count[edge] > 1 {append(&r.same_dir_edges, edge)}
+		if w.edges_count[edge] == 2 {append(&r.same_dir_edges, edge)}
 
 		w.incident_count[v] += 1
 		uf_union(w.comp_uf, int(v), int(n))
@@ -166,11 +166,15 @@ analyse_edges :: proc(r: ^Mesh_Report, w: ^Work) {
 	for e, n in w.edges_count {
 		reverse := w.edges_count[Mesh_Report_Edge{e.b, e.a}] // 0 if absent
 		canonical := reverse == 0 || e.a < e.b // count each unoriented edge once
+		if !canonical {continue}
 
-		if canonical {r.edge_count += 1}
-		if canonical && n + reverse > 2 {append(&r.nonmanifold_edges, e)}
-		if reverse == 0 {
-			r.border += n
+		total := n + reverse
+		r.edge_count += 1
+		if total > 2 {append(&r.nonmanifold_edges, e)}
+		// border = edge with exactly one incident triangle; same-direction
+		// pairs are interior edges of a non-orientable surface, not borders
+		if total == 1 {
+			r.border += 1
 			w.on_border[e.a] = true
 			w.on_border[e.b] = true
 			uf_union(w.loop_uf, int(e.a), int(e.b))
@@ -241,8 +245,15 @@ is_nonmanifold_vertex :: proc(v: Mesh_Report_Vertex, corners: int) -> bool {
 
 // neighbour colors are summed => independent of numbering
 @(private)
-compute_signature :: proc(t: ct.Corner_Table, r: ^Mesh_Report, w: ^Work) {
-	acc := make([]u64, len(w.color), context.temp_allocator)
+compute_signature :: proc(
+	t: ct.Corner_Table,
+	r: ^Mesh_Report,
+	w: ^Work,
+	allocator: runtime.Allocator,
+	loc: runtime.Source_Code_Location,
+) {
+	acc := make([]u64, len(w.color), allocator, loc)
+	defer delete(acc, allocator, loc)
 	for _ in 0 ..< WL_ROUNDS {
 		refine_colors(t, w, acc)
 	}
