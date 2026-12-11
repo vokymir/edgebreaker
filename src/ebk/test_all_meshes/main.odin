@@ -207,6 +207,8 @@ run_worker :: proc(obj_path, logfile_path: string, force: bool) {
 	csv.writer_init(&w, os.to_stream(f))
 
 	test_file(obj_path, &w, force)
+
+	csv.write(&w, {obj_path, "DONE"})
 }
 
 test_file :: proc(fullpath: string, w: ^csv.Writer, force: bool) {
@@ -217,11 +219,13 @@ test_file :: proc(fullpath: string, w: ^csv.Writer, force: bool) {
 		context.temp_allocator,
 	)
 	csv.write(w, {fullpath, "FOUND", "OUT", out})
+	csv.writer_flush(w)
 	if os.exists(out) {
 		if force {
 			os.remove(out)
 		} else {
 			csv.write(w, {fullpath, "SKIP"})
+			csv.writer_flush(w)
 			return
 		}}
 
@@ -230,7 +234,37 @@ test_file :: proc(fullpath: string, w: ^csv.Writer, force: bool) {
 
 	ok := ct.load(&orig_mesh, fullpath)
 	csv.write(w, {fullpath, "LOADED", to_string(ok)})
+	csv.writer_flush(w)
 	if !ok {return}
+
+	r := validator.diagnose_mesh(orig_mesh)
+	defer validator.destroy_report(&r)
+	csv.write(
+		w,
+		{
+			fullpath,
+			"DIAGNOSE",
+			to_string(r.vertex_count),
+			to_string(r.triangle_count),
+			to_string(r.edge_count),
+			to_string(r.component_count),
+			to_string(r.boundary_loop_count),
+			to_string(r.signature),
+			to_string(r.geometry_signature),
+			to_string(r.closed),
+			to_string(r.manifold),
+			to_string(r.oriented),
+			to_string(r.border),
+			to_string(len(r.non_finite_vertices)),
+			to_string(len(r.degenerate_triangles)),
+			to_string(len(r.duplicate_triangles)),
+			to_string(len(r.same_dir_edges)),
+			to_string(len(r.nonmanifold_edges)),
+			to_string(len(r.nonmanifold_vertices)),
+			to_string(len(r.unreferenced_vertices)),
+		},
+	)
+	csv.writer_flush(w)
 
 	test_mesh(fullpath, w, out, orig_mesh)
 }
@@ -250,19 +284,35 @@ test_one_compression :: proc(
 	start := time.tick_now()
 	err, em := ebk.compress_table(orig_mesh, codec)
 	elapsed := time.tick_since(start)
-	csv.write(w, {fullpath, "COMPRESSION", to_string(err), to_string(codec), to_string(elapsed)})
+	csv.write(
+		w,
+		{
+			fullpath,
+			"COMPRESSION",
+			to_string(err),
+			to_string(codec),
+			to_string(elapsed),
+			to_string(len(em.symbols)),
+			to_string(len(em.vertices)),
+			to_string(len(em.topology)),
+			to_string(len(em.components)),
+		},
+	)
+	csv.writer_flush(w)
 
 	if err != .NONE {return}
 	defer ebk.destroy_em(em)
 
 	ok := ebk.write(em^, out)
 	csv.write(w, {fullpath, "SAVE_FILE", to_string(ok)})
+	csv.writer_flush(w)
 	if !ok {return}
 	f, ferr := os.open(out, {.Read})
 	if ferr == os.ERROR_NONE {
 		filesize, serr := os.file_size(f)
 		if serr != os.ERROR_NONE {filesize = -1}
 		csv.write(w, {fullpath, "FILE_SIZE", to_string(filesize)})
+		csv.writer_flush(w)
 		os.close(f)
 	}
 
@@ -296,10 +346,12 @@ test_one_decompression :: proc(
 			to_string(elapsed),
 		},
 	)
+	csv.writer_flush(w)
 	if err != .NONE {return}
 	// <> ?
 	ok := validator.mesh_eq(orig_mesh, new_mesh)
 	csv.write(w, {fullpath, "EQUALITY", to_string(ok)})
+	csv.writer_flush(w)
 }
 
 prefetch_via_python :: proc() -> (ok: bool) {
@@ -442,6 +494,8 @@ to_string :: proc {
 	bool_to_string,
 	decoder_to_string,
 	i64_to_string,
+	int_to_string,
+	u64_to_string,
 }
 
 vertex_codec_to_string :: proc(c: ebk.Vertex_Codec_Kind) -> string {
@@ -459,7 +513,7 @@ step_error_to_string :: proc(e: ebk.Step_Error) -> string {
 }
 
 elapsed_to_string :: proc(t: time.Duration) -> string {
-	return fmt.tprintf("%d", t)
+	return fmt.tprintf("%d", time.duration_nanoseconds(t))
 }
 
 bool_to_string :: proc(b: bool) -> string {
@@ -472,4 +526,12 @@ decoder_to_string :: proc(d: ebk.Decoder_Kind) -> string {
 
 i64_to_string :: proc(i: i64) -> string {
 	return fmt.tprintf("%d", i)
+}
+
+int_to_string :: proc(i: int) -> string {
+	return fmt.tprintf("%d", i)
+}
+
+u64_to_string :: proc(u: u64) -> string {
+	return fmt.tprintf("%d", u)
 }
