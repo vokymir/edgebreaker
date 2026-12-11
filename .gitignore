@@ -14,13 +14,13 @@ assets/*
 !assets/fonts/OFL.txt
 
 # since I do not compile into build/ dir, I need to ignore all binaries
-ebk/ebk
-ebk-vis/ebk-vis
-vibed-vis/vibed-vis
-# `odin build src/ebk_vis/cmd` defaults to this name in the repo root
-/cmd
-/cmd.exe
-/ebk_vis.exe
+*.exe
+ebk
+ebk-vis
+vibed-vis
+test_all_meshes
+cmd
+ebk_vis_rewrite
 
 # logs
 log*
