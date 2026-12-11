@@ -246,6 +246,7 @@ test_one_compression :: proc(
 		filesize, serr := os.file_size(f)
 		if serr != os.ERROR_NONE {filesize = -1}
 		csv.write(w, {fullpath, "FILE_SIZE", to_string(filesize)})
+		os.close(f)
 	}
 
 	test_one_decompression(fullpath, w, em^, orig_mesh, codec, .WRAP_AND_ZIP)
