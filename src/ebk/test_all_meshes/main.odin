@@ -111,7 +111,8 @@ convert_everything_to_obj :: proc(force: bool) {
 			)
 			csv.write(&w, {info.fullpath, "FOUND", "OUT", out})
 			if os.exists(out) {
-				if force {os.remove(out)} else {csv.write(&w, {info.fullpath, "SKIP"})}}
+				if force {os.remove(out)} else {
+					csv.write(&w, {info.fullpath, "SKIP"}); continue}}
 			err := obj.convert_file(info.fullpath, out)
 			if err == .None {
 				csv.write(&w, {info.fullpath, "OK"})
@@ -394,7 +395,8 @@ wanted_callback_for_obj :: proc(w: ^os.Walker, info: os.File_Info) -> bool {
 }
 
 print_progress :: proc(done, total: int) {
-	fmt.eprintf("\r\x1b[K[%d/%d] %.0f%%", done, total, int(100 * f32(done) / f32(max(total, 1))))
+	pct := 100 * done / max(total, 1)
+	fmt.eprintf("\r\x1b[K[%d/%d] %d%%", done, total, pct)
 }
 
 ext_lower :: proc(path: string) -> string {
