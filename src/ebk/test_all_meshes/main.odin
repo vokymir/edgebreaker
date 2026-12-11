@@ -47,7 +47,7 @@ main :: proc() {
 	context.allocator = mem.tracking_allocator(&track)
 
 	if len(os.args) >= 3 && os.args[1] == "--worker" {
-		run_worker(os.args[2], os.args[3], true if os.args[4] == "FORCE" else false)
+		run_worker(os.args[2], os.args[3], os.args[4] == "FORCE")
 		return
 	}
 
@@ -202,11 +202,12 @@ test_file :: proc(fullpath: string, w: ^csv.Writer, force: bool) {
 	)
 	csv.write(w, {fullpath, "FOUND", "OUT", out})
 	if os.exists(out) {
-		if force {os.remove(out)} else {
+		if force {
+			os.remove(out)
+		} else {
 			csv.write(w, {fullpath, "SKIP"})
 			return
 		}}
-
 
 	orig_mesh := ct.Corner_Table{}
 
@@ -232,15 +233,24 @@ test_one_compression :: proc(
 	err, em := ebk.compress_table(orig_mesh, codec)
 	elapsed := time.tick_since(start)
 	csv.write(w, {fullpath, "COMPRESSION", to_string(err), to_string(codec), to_string(elapsed)})
+
 	if err != .NONE {return}
 	defer ebk.destroy_em(em)
 
 	ok := ebk.write(em^, out)
+	defer if os.exists(out) {os.remove(out)}
 	csv.write(w, {fullpath, "SAVE_FILE", to_string(ok)})
 	if !ok {return}
+	f, ferr := os.open(out, {.Read})
+	if ferr == os.ERROR_NONE {
+		filesize, serr := os.file_size(f)
+		if serr != os.ERROR_NONE {filesize = -1}
+		csv.write(w, {fullpath, "FILE_SIZE", to_string(filesize)})
+	}
 
 	test_one_decompression(fullpath, w, em^, orig_mesh, codec, .WRAP_AND_ZIP)
 	test_one_decompression(fullpath, w, em^, orig_mesh, codec, .SPIRALE_REVERSI)
+
 }
 test_one_decompression :: proc(
 	fullpath: string,
@@ -410,6 +420,7 @@ to_string :: proc {
 	elapsed_to_string,
 	bool_to_string,
 	decoder_to_string,
+	i64_to_string,
 }
 
 vertex_codec_to_string :: proc(c: ebk.Vertex_Codec_Kind) -> string {
@@ -431,9 +442,13 @@ elapsed_to_string :: proc(t: time.Duration) -> string {
 }
 
 bool_to_string :: proc(b: bool) -> string {
-	return "1" if b else "0"
+	return "0" if b else "1" // its easier to reason about 0 being OK everywhere
 }
 
 decoder_to_string :: proc(d: ebk.Decoder_Kind) -> string {
 	return fmt.aprintf("%d", d)
+}
+
+i64_to_string :: proc(i: i64) -> string {
+	return fmt.aprintf("%d", i)
 }
