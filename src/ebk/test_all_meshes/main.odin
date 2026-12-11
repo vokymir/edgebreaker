@@ -59,7 +59,8 @@ main :: proc() {
 	}
 
 	// am I child process??
-	if len(os.args) >= 3 && os.args[1] == "--worker" {
+	if len(os.args) >= 2 && os.args[1] == "--worker" {
+		if len(os.args) < 5 {fmt.eprintln("invalid args for worker proc")}
 		run_worker(os.args[2], os.args[3], os.args[4] == "FORCE")
 		return
 	}
@@ -74,20 +75,26 @@ main :: proc() {
 	if false { 	// now I already have it downloaded
 		ok := prefetch_via_python()
 		if !ok {log.error("couldn't prefetch meshes - python error. continuing nevertheless in hope that there already are some meshes.")}
+		free_all(context.temp_allocator)
 	}
 
 	if false {
 		fmt.println("Converting every file I can to .obj")
 		convert_everything_to_obj(false)
+		free_all(context.temp_allocator)
 	}
 
-	fmt.println("Testing all .obj files in assets directory")
-	test_all_objs(false)
+	if true {
+		fmt.println("Testing all .obj files in assets directory")
+		test_all_objs(false)
+		free_all(context.temp_allocator)
+	}
 }
 
 convert_everything_to_obj :: proc(force: bool) {
 	f, err := os.open(CONVERT_INFO, {.Write, .Create, .Append, .Read})
 	if err != os.ERROR_NONE {return}
+	defer os.close(f)
 
 	w: csv.Writer
 	csv.writer_init(&w, os.to_stream(f))
@@ -99,6 +106,7 @@ convert_everything_to_obj :: proc(force: bool) {
 	done := 0
 	print_progress(done, total)
 	for info in os.walker_walk(&walker) {
+		free_all(context.temp_allocator)
 		if path, werr := os.walker_error(&walker); werr != nil {
 			log.errorf("walk error @ %v : %v", path, werr)
 			continue
@@ -148,6 +156,7 @@ test_all_objs :: proc(force: bool) {
 	print_progress(done, total)
 
 	for info in os.walker_walk(&walker) {
+		free_all(context.temp_allocator)
 		if path, werr := os.walker_error(&walker); werr != nil {
 			log.errorf("walk error @ %v : %v", path, werr)
 			continue
@@ -217,6 +226,7 @@ test_file :: proc(fullpath: string, w: ^csv.Writer, force: bool) {
 		}}
 
 	orig_mesh := ct.Corner_Table{}
+	defer ct.destroy(&orig_mesh)
 
 	ok := ct.load(&orig_mesh, fullpath)
 	csv.write(w, {fullpath, "LOADED", to_string(ok)})
@@ -269,9 +279,12 @@ test_one_decompression :: proc(
 	decoder: ebk.Decoder_Kind,
 ) {
 	new_mesh := ct.Corner_Table{}
+	defer ct.destroy(&new_mesh)
+
 	start := time.tick_now()
 	err := ebk.decode_mesh(em, &new_mesh, decoder)
 	elapsed := time.tick_since(start)
+
 	csv.write(
 		w,
 		{
@@ -341,7 +354,7 @@ prefetch_via_python :: proc() -> (ok: bool) {
 			"--no-analyze",
 		)
 
-		fmt.print(strings.join(command[:], " "))
+		fmt.print(strings.join(command[:], " ", context.temp_allocator))
 
 		state, out, errout, err := os.process_exec(
 			os.Process_Desc{command = command[:]},
@@ -372,7 +385,7 @@ is_ignored_d :: proc(name: string) -> bool {
 
 // hehe
 abs_path :: proc(rel_path: string) -> string {
-	path, ok := filepath.abs(rel_path)
+	path, ok := filepath.abs(rel_path, context.temp_allocator)
 	return path
 }
 
@@ -442,11 +455,11 @@ vertex_codec_to_string :: proc(c: ebk.Vertex_Codec_Kind) -> string {
 }
 
 step_error_to_string :: proc(e: ebk.Step_Error) -> string {
-	return fmt.aprintf("%d", e)
+	return fmt.tprintf("%d", e)
 }
 
 elapsed_to_string :: proc(t: time.Duration) -> string {
-	return fmt.aprintf("%d", t)
+	return fmt.tprintf("%d", t)
 }
 
 bool_to_string :: proc(b: bool) -> string {
@@ -454,9 +467,9 @@ bool_to_string :: proc(b: bool) -> string {
 }
 
 decoder_to_string :: proc(d: ebk.Decoder_Kind) -> string {
-	return fmt.aprintf("%d", d)
+	return fmt.tprintf("%d", d)
 }
 
 i64_to_string :: proc(i: i64) -> string {
-	return fmt.aprintf("%d", i)
+	return fmt.tprintf("%d", i)
 }

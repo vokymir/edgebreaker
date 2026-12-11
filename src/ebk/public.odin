@@ -192,6 +192,7 @@ File_Kind :: enum {
 @(private)
 file_kind :: proc(filename: string) -> File_Kind {
 	tokens := strings.split(filename, ".")
+	defer delete(tokens)
 	if len(tokens) < 2 {return .UNKNOWN}
 
 	last_idx := len(tokens) - 1
