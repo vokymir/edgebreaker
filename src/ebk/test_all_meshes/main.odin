@@ -36,7 +36,7 @@ init_filenames :: proc() {
 }
 
 timed_filename :: proc(f: string) -> string {
-	return fmt.aprint("%s/%s_%d%s", filepath.dir(f), filepath.stem(f), TIME_NOW, filepath.ext(f))
+	return fmt.aprintf("%s/%s_%d%s", filepath.dir(f), filepath.stem(f), TIME_NOW, filepath.ext(f))
 }
 
 main :: proc() {
@@ -54,6 +54,7 @@ main :: proc() {
 	init_filenames()
 
 	// LOGGER
+	fmt.println(LOGGER)
 	fh, err := os.open(LOGGER, {.Write, .Append, .Trunc, .Read, .Create})
 	if err != os.ERROR_NONE {fmt.eprint("Cannot create file logger...", err); return}
 	defer os.close(fh)
