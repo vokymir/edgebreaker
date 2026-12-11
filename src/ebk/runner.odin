@@ -112,6 +112,25 @@ decode_file :: proc(
 	return trace_result(&w)
 }
 
+decode_mesh :: proc(
+	em: Encoded_Mesh,
+	t: ^ct.Corner_Table,
+	decoder: Decoder_Kind,
+	trace_path := "",
+	allocator := context.allocator,
+	loc := #caller_location,
+) -> Step_Error {
+	w: Trace_Writer
+	listener, trace_ok := open_trace(trace_path, "from_memory", &w)
+	if !trace_ok {
+		return .CANNOT_OPEN_TRACE
+	}
+	defer if w.f != nil {close_trace_writer(&w)}
+
+	decompress(em, t, decoder, listener, allocator, loc)
+	return trace_result(&w)
+}
+
 // Decode `encoded` and save the resulting mesh as an OBJ file.
 decode_file_to_path :: proc(
 	encoded: string,
