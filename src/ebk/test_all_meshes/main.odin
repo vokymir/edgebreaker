@@ -15,7 +15,7 @@ import "core:strings"
 import "core:time"
 
 // locations of various files
-ASSETS_REL :: "../../../assets/simple"
+ASSETS_REL :: "../../../assets"
 FETCHED_REL :: ASSETS_REL + "/fetched"
 PYTHON_REL :: FETCHED_REL + "/.venv/bin/python"
 PY_SCRIPT_REL :: FETCHED_REL + "/downloader.py"
