@@ -5,7 +5,6 @@ import ct "../../corner_table"
 import validator "../../mesh_diagnose"
 import obj "../../obj"
 
-import "core:encoding/csv"
 import "core:fmt"
 import "core:log"
 import "core:mem"
@@ -96,8 +95,9 @@ convert_everything_to_obj :: proc(force: bool) {
 	if err != os.ERROR_NONE {return}
 	defer os.close(f)
 
-	w: csv.Writer
-	csv.writer_init(&w, os.to_stream(f))
+	w: Json_Log
+	json_log_init(&w, f)
+	defer json_log_destroy(&w)
 
 	walker := os.walker_create(ASSETS_REL)
 	defer os.walker_destroy(&walker)
@@ -124,18 +124,17 @@ convert_everything_to_obj :: proc(force: bool) {
 				{dir, strings.concatenate({"converted_", name, ".obj"}, context.temp_allocator)},
 				context.temp_allocator,
 			)
-			csv.write(&w, {info.fullpath, "FOUND", "OUT", out})
+			write_json(&w, Record_Found{file = info.fullpath, event = .FOUND, out = out})
 			if os.exists(out) {
 				if force {os.remove(out)} else {
-					csv.write(&w, {info.fullpath, "SKIP"}); continue}}
+					write_json(&w, Record_Header{file = info.fullpath, event = .SKIP}); continue}}
 			err := obj.convert_file(info.fullpath, out)
 			if err == .None {
-				csv.write(&w, {info.fullpath, "OK"})
+				write_json(&w, Record_Header{file = info.fullpath, event = .OK})
 			} else {
-				csv.write(&w, {info.fullpath, "FAIL"})
+				write_json(&w, Record_Header{file = info.fullpath, event = .FAIL})
 			}
 
-			csv.writer_flush(&w)
 			print_progress(done, total)
 		}
 	}
@@ -208,29 +207,28 @@ run_worker :: proc(obj_path, logfile_path: string, force: bool) {
 	if err != os.ERROR_NONE {return}
 	defer os.close(f)
 
-	w: csv.Writer
-	csv.writer_init(&w, os.to_stream(f))
+	w: Json_Log
+	json_log_init(&w, f)
+	defer json_log_destroy(&w)
 
 	test_file(obj_path, &w, force)
 
-	csv.write(&w, {obj_path, "DONE"})
+	write_json(&w, Record_Header{file = obj_path, event = .DONE})
 }
 
-test_file :: proc(fullpath: string, w: ^csv.Writer, force: bool) {
+test_file :: proc(fullpath: string, w: ^Json_Log, force: bool) {
 	dir := filepath.dir(fullpath)
 	name := filepath.stem(fullpath)
 	out, _ := filepath.join(
 		{dir, strings.concatenate({"compressed_", name, ".ebk"}, context.temp_allocator)},
 		context.temp_allocator,
 	)
-	csv.write(w, {fullpath, "FOUND", "OUT", out})
-	csv.writer_flush(w)
+	write_json(w, Record_Found{file = fullpath, event = .FOUND, out = out})
 	if os.exists(out) {
 		if force {
 			os.remove(out)
 		} else {
-			csv.write(w, {fullpath, "SKIP"})
-			csv.writer_flush(w)
+			write_json(w, Record_Header{file = fullpath, event = .SKIP})
 			return
 		}}
 
@@ -238,42 +236,40 @@ test_file :: proc(fullpath: string, w: ^csv.Writer, force: bool) {
 	defer ct.destroy(&orig_mesh)
 
 	ok := ct.load(&orig_mesh, fullpath)
-	csv.write(w, {fullpath, "LOADED", to_string(ok)})
-	csv.writer_flush(w)
+	write_json(w, Record_Loaded{file = fullpath, event = .LOADED, ok = ok})
 	if !ok {return}
 
 	r := validator.diagnose_mesh(orig_mesh)
 	defer validator.destroy_report(&r)
-	csv.write(
+	write_json(
 		w,
-		{
-			fullpath,
-			"DIAGNOSE",
-			to_string(r.vertex_count),
-			to_string(r.triangle_count),
-			to_string(r.edge_count),
-			to_string(r.component_count),
-			to_string(r.boundary_loop_count),
-			to_string(r.signature),
-			to_string(r.geometry_signature),
-			to_string(r.closed),
-			to_string(r.manifold),
-			to_string(r.oriented),
-			to_string(r.border),
-			to_string(len(r.non_finite_vertices)),
-			to_string(len(r.degenerate_triangles)),
-			to_string(len(r.duplicate_triangles)),
-			to_string(len(r.same_dir_edges)),
-			to_string(len(r.nonmanifold_edges)),
-			to_string(len(r.nonmanifold_vertices)),
-			to_string(len(r.unreferenced_vertices)),
+		Record_Diagnose {
+			file = fullpath,
+			event = .DIAGNOSE,
+			vertices = r.vertex_count,
+			triangles = r.triangle_count,
+			edges = r.edge_count,
+			components = r.component_count,
+			boundary_loops = r.boundary_loop_count,
+			signature = r.signature,
+			geometry_signature = r.geometry_signature,
+			closed = r.closed,
+			manifold = r.manifold,
+			oriented = r.oriented,
+			border = r.border,
+			non_finite = len(r.non_finite_vertices),
+			degenerate = len(r.degenerate_triangles),
+			duplicate = len(r.duplicate_triangles),
+			same_dir = len(r.same_dir_edges),
+			nonmanifold_edges = len(r.nonmanifold_edges),
+			nonmanifold_verts = len(r.nonmanifold_vertices),
+			unreferenced = len(r.unreferenced_vertices),
 		},
 	)
-	csv.writer_flush(w)
 
 	test_mesh(fullpath, w, out, orig_mesh)
 }
-test_mesh :: proc(fullpath: string, w: ^csv.Writer, out: string, orig_mesh: ct.Corner_Table) {
+test_mesh :: proc(fullpath: string, w: ^Json_Log, out: string, orig_mesh: ct.Corner_Table) {
 	test_one_compression(fullpath, w, out, orig_mesh, .RAW)
 	if os.exists(out) {os.remove(out)}
 	test_one_compression(fullpath, w, out, orig_mesh, .DELTA_PARALLELOGRAM)
@@ -281,7 +277,7 @@ test_mesh :: proc(fullpath: string, w: ^csv.Writer, out: string, orig_mesh: ct.C
 // with all decompressions
 test_one_compression :: proc(
 	fullpath: string,
-	w: ^csv.Writer,
+	w: ^Json_Log,
 	out: string,
 	orig_mesh: ct.Corner_Table,
 	codec: ebk.Vertex_Codec_Kind,
@@ -289,35 +285,32 @@ test_one_compression :: proc(
 	start := time.tick_now()
 	err, em := ebk.compress_table(orig_mesh, codec)
 	elapsed := time.tick_since(start)
-	csv.write(
+	write_json(
 		w,
-		{
-			fullpath,
-			"COMPRESSION",
-			to_string(err),
-			to_string(codec),
-			to_string(elapsed),
-			to_string(len(em.symbols)),
-			to_string(len(em.vertices)),
-			to_string(len(em.topology)),
-			to_string(len(em.components)),
+		Record_Compression {
+			file = fullpath,
+			event = .COMPRESSION,
+			error = err,
+			codec = codec,
+			nanoseconds = time.duration_nanoseconds(elapsed),
+			symbols = len(em.symbols),
+			vertices = len(em.vertices),
+			topology = len(em.topology),
+			components = len(em.components),
 		},
 	)
-	csv.writer_flush(w)
 
 	if err != .NONE {return}
 	defer ebk.destroy_em(em)
 
 	ok := ebk.write(em^, out)
-	csv.write(w, {fullpath, "SAVE_FILE", to_string(ok)})
-	csv.writer_flush(w)
+	write_json(w, Record_Save{file = fullpath, event = .SAVE_FILE, ok = ok})
 	if !ok {return}
 	f, ferr := os.open(out, {.Read})
 	if ferr == os.ERROR_NONE {
 		filesize, serr := os.file_size(f)
 		if serr != os.ERROR_NONE {filesize = -1}
-		csv.write(w, {fullpath, "FILE_SIZE", to_string(filesize)})
-		csv.writer_flush(w)
+		write_json(w, Record_File_Size{file = fullpath, event = .FILE_SIZE, bytes = filesize})
 		os.close(f)
 	}
 
@@ -327,7 +320,7 @@ test_one_compression :: proc(
 }
 test_one_decompression :: proc(
 	fullpath: string,
-	w: ^csv.Writer,
+	w: ^Json_Log,
 	em: ebk.Encoded_Mesh,
 	orig_mesh: ct.Corner_Table,
 	codec: ebk.Vertex_Codec_Kind,
@@ -340,23 +333,21 @@ test_one_decompression :: proc(
 	err := ebk.decode_mesh(em, &new_mesh, decoder)
 	elapsed := time.tick_since(start)
 
-	csv.write(
+	write_json(
 		w,
-		{
-			fullpath,
-			"DECOMPRESSION",
-			to_string(err),
-			to_string(codec),
-			to_string(decoder),
-			to_string(elapsed),
+		Record_Decompression {
+			file = fullpath,
+			event = .DECOMPRESSION,
+			error = err,
+			codec = codec,
+			decoder = decoder,
+			nanoseconds = time.duration_nanoseconds(elapsed),
 		},
 	)
-	csv.writer_flush(w)
 	if err != .NONE {return}
 	// <> ?
 	ok := validator.mesh_eq(orig_mesh, new_mesh)
-	csv.write(w, {fullpath, "EQUALITY", to_string(ok)})
-	csv.writer_flush(w)
+	write_json(w, Record_Equality{file = fullpath, event = .EQUALITY, equal = ok})
 }
 
 prefetch_via_python :: proc() -> (ok: bool) {
@@ -488,55 +479,4 @@ print_progress :: proc(done, total: int) {
 
 ext_lower :: proc(path: string) -> string {
 	return strings.to_lower(filepath.ext(path), context.temp_allocator)
-}
-
-// printing things
-
-to_string :: proc {
-	vertex_codec_to_string,
-	step_error_to_string,
-	elapsed_to_string,
-	bool_to_string,
-	decoder_to_string,
-	i64_to_string,
-	int_to_string,
-	u64_to_string,
-}
-
-vertex_codec_to_string :: proc(c: ebk.Vertex_Codec_Kind) -> string {
-	switch c {
-	case .RAW:
-		return "RW"
-	case .DELTA_PARALLELOGRAM:
-		return "DP"
-	}
-	return "XX"
-}
-
-step_error_to_string :: proc(e: ebk.Step_Error) -> string {
-	return fmt.tprintf("%d", e)
-}
-
-elapsed_to_string :: proc(t: time.Duration) -> string {
-	return fmt.tprintf("%d", time.duration_nanoseconds(t))
-}
-
-bool_to_string :: proc(b: bool) -> string {
-	return "0" if b else "1" // its easier to reason about 0 being OK everywhere
-}
-
-decoder_to_string :: proc(d: ebk.Decoder_Kind) -> string {
-	return fmt.tprintf("%d", d)
-}
-
-i64_to_string :: proc(i: i64) -> string {
-	return fmt.tprintf("%d", i)
-}
-
-int_to_string :: proc(i: int) -> string {
-	return fmt.tprintf("%d", i)
-}
-
-u64_to_string :: proc(u: u64) -> string {
-	return fmt.tprintf("%d", u)
 }
