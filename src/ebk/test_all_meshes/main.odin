@@ -219,6 +219,7 @@ test_file :: proc(fullpath: string, w: ^csv.Writer, force: bool) {
 }
 test_mesh :: proc(fullpath: string, w: ^csv.Writer, out: string, orig_mesh: ct.Corner_Table) {
 	test_one_compression(fullpath, w, out, orig_mesh, .RAW)
+	if os.exists(out) {os.remove(out)}
 	test_one_compression(fullpath, w, out, orig_mesh, .DELTA_PARALLELOGRAM)
 }
 // with all decompressions
@@ -238,7 +239,6 @@ test_one_compression :: proc(
 	defer ebk.destroy_em(em)
 
 	ok := ebk.write(em^, out)
-	defer if os.exists(out) {os.remove(out)}
 	csv.write(w, {fullpath, "SAVE_FILE", to_string(ok)})
 	if !ok {return}
 	f, ferr := os.open(out, {.Read})
