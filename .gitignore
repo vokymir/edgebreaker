@@ -25,3 +25,4 @@ vibed-vis/vibed-vis
 # logs
 log*
 *.log
+*.info
