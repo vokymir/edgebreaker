@@ -1,7 +1,7 @@
 package ebk
 
 import ct "../corner_table"
-import "core:path/filepath"
+import "core:strings"
 
 /*******************************************************************************
 *                                Alias                                         *
@@ -183,18 +183,23 @@ decompress :: proc(
 *                                File handling                                 *
 *******************************************************************************/
 
-File_Kind :: enum { UNKNOWN, SIMPLE, BINARY }
+File_Kind :: enum {
+	UNKNOWN,
+	SIMPLE,
+	BINARY,
+}
 
 @(private)
 file_kind :: proc(filename: string) -> File_Kind {
-	switch filepath.long_ext(filename) {
-	case ".simple.ebk":
-		return .SIMPLE
-	case ".ebk":
-		return .BINARY
-	case:
-		return .UNKNOWN
+	tokens := strings.split(filename, ".")
+	if len(tokens) < 2 {return .UNKNOWN}
+
+	last_idx := len(tokens) - 1
+	if tokens[last_idx] == "ebk" {
+		if len(tokens) < 3 {return .BINARY}
+		if tokens[last_idx - 1] == "simple" {return .SIMPLE} else {return .BINARY}
 	}
+	return .UNKNOWN
 }
 
 /*
