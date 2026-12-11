@@ -15,13 +15,13 @@ import "core:strings"
 import "core:time"
 
 // locations of various files
-ASSETS_REL :: "../../../assets"
+ASSETS_REL :: "../../../assets/simple"
 FETCHED_REL :: ASSETS_REL + "/fetched"
 PYTHON_REL :: FETCHED_REL + "/.venv/bin/python"
 PY_SCRIPT_REL :: FETCHED_REL + "/downloader.py"
 
 // for file tree walking
-IGNORED_DIRS := []string{"__pycache__", ".venv", "_downloads", "fonts"}
+IGNORED_DIRS :: []string{"__pycache__", ".venv", "_downloads", "fonts"}
 
 TIME_NOW: i64
 CONVERT_INFO: string
@@ -40,21 +40,31 @@ timed_filename :: proc(f: string) -> string {
 }
 
 main :: proc() {
-	// tracking allocator START
+	// those should be not tracked - sure, unnecessarily created for childs
+	init_filenames()
+
 	track: mem.Tracking_Allocator
 	mem.tracking_allocator_init(&track, context.allocator)
-	defer mem.tracking_allocator_destroy(&track)
 	context.allocator = mem.tracking_allocator(&track)
+	defer {
+		for _, leak in track.allocation_map {
+			if leak.size < 40 {
+				data := ([^]byte)(leak.memory)[:leak.size]
+				fmt.printf("%v leaked %m: %q\n", leak.location, leak.size, string(data))
+			} else {
+				fmt.printf("%v leaked %m\n", leak.location, leak.size)
+			}
+		}
+		mem.tracking_allocator_destroy(&track)
+	}
 
+	// am I child process??
 	if len(os.args) >= 3 && os.args[1] == "--worker" {
 		run_worker(os.args[2], os.args[3], os.args[4] == "FORCE")
 		return
 	}
 
-	init_filenames()
-
 	// LOGGER
-	fmt.println(LOGGER)
 	fh, err := os.open(LOGGER, {.Write, .Append, .Read, .Create})
 	if err != os.ERROR_NONE {fmt.eprint("Cannot create file logger...", err); return}
 	defer os.close(fh)
@@ -66,16 +76,13 @@ main :: proc() {
 		if !ok {log.error("couldn't prefetch meshes - python error. continuing nevertheless in hope that there already are some meshes.")}
 	}
 
-	fmt.println("Converting every file I can to .obj")
-	convert_everything_to_obj(false)
+	if false {
+		fmt.println("Converting every file I can to .obj")
+		convert_everything_to_obj(false)
+	}
 
 	fmt.println("Testing all .obj files in assets directory")
 	test_all_objs(false)
-
-	// tracking allocator END
-	for _, leak in track.allocation_map {
-		fmt.printf("%v leaked %m\n", leak.location, leak.size)
-	}
 }
 
 convert_everything_to_obj :: proc(force: bool) {
