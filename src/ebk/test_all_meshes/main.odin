@@ -160,7 +160,13 @@ test_all_objs :: proc(force: bool) {
 			done += 1
 			p, err := os.process_start(
 				{
-					command = {exe, "--worker", info.fullpath, "FORCE" if force else ":)"},
+					command = {
+						exe,
+						"--worker",
+						info.fullpath,
+						RUN_INFO,
+						"FORCE" if force else ":)",
+					},
 					stdout = os.stdout,
 					stderr = os.stderr,
 				},
