@@ -55,7 +55,7 @@ main :: proc() {
 
 	// LOGGER
 	fmt.println(LOGGER)
-	fh, err := os.open(LOGGER, {.Write, .Append, .Trunc, .Read, .Create})
+	fh, err := os.open(LOGGER, {.Write, .Append, .Read, .Create})
 	if err != os.ERROR_NONE {fmt.eprint("Cannot create file logger...", err); return}
 	defer os.close(fh)
 	file_logger := log.create_file_logger(fh, lowest = .Debug)
@@ -79,7 +79,7 @@ main :: proc() {
 }
 
 convert_everything_to_obj :: proc(force: bool) {
-	f, err := os.open(CONVERT_INFO, {.Write, .Create, .Append, .Trunc, .Read})
+	f, err := os.open(CONVERT_INFO, {.Write, .Create, .Append, .Read})
 	if err != os.ERROR_NONE {return}
 
 	w: csv.Writer
@@ -130,12 +130,6 @@ convert_everything_to_obj :: proc(force: bool) {
 
 // if force=true, will force retest all obj files
 test_all_objs :: proc(force: bool) {
-	f, err := os.open(CONVERT_INFO, {.Write, .Create, .Append, .Trunc, .Read})
-	if err != os.ERROR_NONE {return}
-
-	w: csv.Writer
-	csv.writer_init(&w, os.to_stream(f))
-
 	walker := os.walker_create(ASSETS_REL)
 	defer os.walker_destroy(&walker)
 
@@ -175,10 +169,6 @@ test_all_objs :: proc(force: bool) {
 				fmt.eprintln("failed to launch:", err)
 				continue
 			}
-			defer {
-				err = os.process_kill(p)
-				if err != os.ERROR_NONE {fmt.eprintln("failed to kill:", err, p)}
-			}
 
 			state, werr := os.process_wait(p)
 			if werr != os.ERROR_NONE || !state.success {
@@ -193,11 +183,14 @@ test_all_objs :: proc(force: bool) {
 }
 
 run_worker :: proc(obj_path, logfile_path: string, force: bool) {
-	f, err := os.open(logfile_path, {.Write, .Create, .Append, .Trunc, .Read})
+	f, err := os.open(logfile_path, {.Write, .Create, .Append, .Read})
 	if err != os.ERROR_NONE {return}
+	defer os.close(f)
 
 	w: csv.Writer
 	csv.writer_init(&w, os.to_stream(f))
+
+	test_file(obj_path, &w, force)
 }
 
 test_file :: proc(fullpath: string, w: ^csv.Writer, force: bool) {
@@ -430,11 +423,11 @@ vertex_codec_to_string :: proc(c: ebk.Vertex_Codec_Kind) -> string {
 }
 
 step_error_to_string :: proc(e: ebk.Step_Error) -> string {
-	return fmt.aprint("%d", e)
+	return fmt.aprintf("%d", e)
 }
 
 elapsed_to_string :: proc(t: time.Duration) -> string {
-	return fmt.aprint("%d", t)
+	return fmt.aprintf("%d", t)
 }
 
 bool_to_string :: proc(b: bool) -> string {
@@ -442,5 +435,5 @@ bool_to_string :: proc(b: bool) -> string {
 }
 
 decoder_to_string :: proc(d: ebk.Decoder_Kind) -> string {
-	return fmt.aprint("%d", d)
+	return fmt.aprintf("%d", d)
 }
