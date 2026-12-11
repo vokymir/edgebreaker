@@ -26,18 +26,20 @@ Error :: enum u8 {
 /********************************** CLI OPTIONS *******************************/
 
 Options :: struct {
-	input:        string `args:"pos=0" usage:"Input file to (de)compress,
+	input:          string `args:"pos=0" usage:"Input file to (de)compress,
   supported formats can be view via -formats."`,
-	output:       string `args:"name=out" usage:"Optional output file path."`,
-	vertex_codec: ebk.Vertex_Codec_Kind `args:"name=codec" usage:"Optional vertex codec selection, see -codecs.
+	output:         string `args:"name=out" usage:"Optional output file path."`,
+	vertex_codec:   ebk.Vertex_Codec_Kind `args:"name=codec" usage:"Optional vertex codec selection, see -codecs.
   (only for compression, in .ebk file the codec is already selected.)"`,
-	decoder:      ebk.Decoder_Kind `args:"name=decoder" usage:"Optional decoder selection, see -decoders.
+	decoder:        ebk.Decoder_Kind `args:"name=decoder" usage:"Optional decoder selection, see -decoders.
   (only for decompression.)"`,
-	formats:      bool `args:"name=formats" usage:"List supported file formats."`,
-	codecs:       bool `args:"name=codecs" usage:"List available vertex codecs."`,
-	decoders:     bool `args:"name=decoders" usage:"List available decoders."`,
-	trace:        string `args:"name=trace" usage:"Optional path for a step-by-step event trace log.
+	formats:        bool `args:"name=formats" usage:"List supported file formats."`,
+	codecs:         bool `args:"name=codecs" usage:"List available vertex codecs."`,
+	decoders:       bool `args:"name=decoders" usage:"List available decoders."`,
+	trace:          string `args:"name=trace" usage:"Optional path for a step-by-step event trace log.
   Requires a build with -define:TRACE=true."`,
+	ugly_mesh_info: bool `args:"name=ugly_mesh" usage:"If true will print info
+  about that ugly mesh."`,
 }
 
 /******************************** PROCS ***************************************/
@@ -64,18 +66,28 @@ main :: proc() {
 	f, _ := format_from_filename(opt.input) // opt.input validated before
 	switch f {
 	case .OBJ:
-		err = to_error(ebk.compress_file(opt.input, opt.output, opt.vertex_codec, opt.trace), opt)
+		err = to_error(
+			ebk.compress_file(
+				opt.input,
+				opt.output,
+				opt.vertex_codec,
+				opt.trace,
+				opt.ugly_mesh_info,
+			),
+			opt,
+		)
 	case .EBK, .SIMPLE_EBK:
 		err = to_error(ebk.decode_file_to_path(opt.input, opt.output, opt.decoder, opt.trace), opt)
 	}
 
 	if err != .OK {
+		fmt.println(err)
 		os.exit(int(err))
 	}
 }
 
 validate_options :: proc(opt: ^Options) -> Error {
-	if opt.formats || opt.codecs || opt.decoders { // user wants to know about something
+	if opt.formats || opt.codecs || opt.decoders { 	// user wants to know about something
 		if opt.formats {
 			print_formats()
 		}
@@ -88,7 +100,7 @@ validate_options :: proc(opt: ^Options) -> Error {
 		return .DONE
 	}
 
-	if opt.input == "" { // no input file given
+	if opt.input == "" { 	// no input file given
 		flags.write_usage(os.to_stream(os.stdout), typeid_of(Options), os.args[0])
 		return .DONE
 	}
@@ -98,13 +110,13 @@ validate_options :: proc(opt: ^Options) -> Error {
 	}
 
 	input_format, inp_ok := format_from_filename(opt.input)
-	if !inp_ok { // unsupported input file
+	if !inp_ok { 	// unsupported input file
 		fmt.print("invalid input file format")
 		return .INVALID_INPUT_FILE
 	}
 	inp_info := format_info(input_format)
 
-	if opt.output == "" { // set default output path next to the input file
+	if opt.output == "" { 	// set default output path next to the input file
 		dir := filepath.dir(opt.input) // may alias opt.input, do not delete
 
 		name := strings.concatenate(
@@ -155,7 +167,7 @@ print_formats :: proc() {
 	}
 }
 
-print_info_list :: proc(title: string, $T: typeid, info: proc(T) -> ebk.Codec_Info) {
+print_info_list :: proc(title: string, $T: typeid, info: proc(_: T) -> ebk.Codec_Info) {
 	fmt.println(title)
 	for kind in T {
 		desc := info(kind)
@@ -165,11 +177,19 @@ print_info_list :: proc(title: string, $T: typeid, info: proc(T) -> ebk.Codec_In
 }
 
 print_codecs :: proc() {
-	print_info_list("Vertex codecs (-codec <name>, compression only):", ebk.Vertex_Codec_Kind, ebk.vertex_codec_info)
+	print_info_list(
+		"Vertex codecs (-codec <name>, compression only):",
+		ebk.Vertex_Codec_Kind,
+		ebk.vertex_codec_info,
+	)
 }
 
 print_decoders :: proc() {
-	print_info_list("Decoders (-decoder <name>, decompression only):", ebk.Decoder_Kind, ebk.decoder_info)
+	print_info_list(
+		"Decoders (-decoder <name>, decompression only):",
+		ebk.Decoder_Kind,
+		ebk.decoder_info,
+	)
 }
 
 // the runner never logs, reporting is the CLI's job
