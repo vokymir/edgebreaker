@@ -29,6 +29,10 @@ CONVERT_INFO: string
 RUN_INFO: string
 LOGGER: string
 
+// Where --analyse looks for the run log: a directory (newest run_*.jsonl) or an
+// explicit .jsonl path passed as the second argument.
+LOG_TO_ANALYSE: string = "."
+
 init_filenames :: proc() {
 	TIME_NOW = time.to_unix_seconds(time.now())
 	CONVERT_INFO = timed_filename("./convert.jsonl")
@@ -41,6 +45,8 @@ timed_filename :: proc(f: string) -> string {
 }
 
 maybe_run :: proc(run: bool, p: proc(), m := "What have just run?") {
+	if !run {return}
+
 	track: mem.Tracking_Allocator
 	mem.tracking_allocator_init(&track, context.allocator)
 	context.allocator = mem.tracking_allocator(&track)
@@ -86,6 +92,10 @@ main :: proc() {
 		return
 	}
 
+	// Analysis only: read existing run_*.jsonl logs, do not touch the meshes.
+	analyse_only := len(os.args) >= 2 && os.args[1] == "--analyse"
+	if analyse_only && len(os.args) >= 3 {LOG_TO_ANALYSE = os.args[2]}
+
 	// LOGGER
 	fh, err := os.open(LOGGER, {.Write, .Append, .Read, .Create})
 	if err != os.ERROR_NONE {fmt.eprint("Cannot create file logger...", err); return}
@@ -94,34 +104,35 @@ main :: proc() {
 	defer log.destroy_file_logger(file_logger)
 
 	// already have it downloaded
-	maybe_run(false, proc() {
+	maybe_run(false && !analyse_only, proc() {
 			ok := prefetch_via_python()
 			if !ok {log.error("couldn't prefetch meshes - python error. continuing nevertheless in hope that there already are some meshes.")}
 			free_all(context.temp_allocator)
 		}, "Python fetcher")
 
 	// already have converted
-	maybe_run(false, proc() {
+	maybe_run(false && !analyse_only, proc() {
 			fmt.println("Converting every file I can to .obj")
 			convert_everything_to_obj(false)
 			free_all(context.temp_allocator)
 		}, "OBJ converter")
 
-	maybe_run(true, proc() {
+	// already ran
+	maybe_run(false && !analyse_only, proc() {
 			fmt.println("Testing all .obj files in assets directory")
 			test_all_objs(false)
 			free_all(context.temp_allocator)
 		}, "OBJ tester")
 
 	maybe_run(true, proc() {
-			d := diagnose()
+			d := diagnose(LOG_TO_ANALYSE)
 			print_diagnosis(d)
 			destroy_diagnosis(&d)
 			free_all(context.temp_allocator)
 		}, "Test diagnosis")
 
 	maybe_run(true, proc() {
-			a := analyse()
+			a := analyse(LOG_TO_ANALYSE)
 			print_analysis(a)
 			destroy_analysis(&a)
 			free_all(context.temp_allocator)
@@ -238,8 +249,11 @@ test_all_objs :: proc(force: bool) {
 
 		if ext_lower(info.fullpath) == ".obj" {
 			done += 1
-			p, err := os.process_start(
-				{
+
+			// Capture the worker's stderr so a panic/assertion message is
+			// preserved in the log instead of being lost in the terminal.
+			state, out, errout, werr := os.process_exec(
+				os.Process_Desc {
 					command = {
 						exe,
 						"--worker",
@@ -247,32 +261,18 @@ test_all_objs :: proc(force: bool) {
 						RUN_INFO,
 						"FORCE" if force else ":)",
 					},
-					stdout = os.stdout,
-					stderr = os.stderr,
 				},
+				context.allocator,
 			)
-			if err != os.ERROR_NONE {
-				fmt.eprintln("\nfailed to launch:", err)
-				write_json(
-					&run_log,
-					Record_Worker_Exit {
-						file = info.fullpath,
-						event = .WORKER_EXIT,
-						success = false,
-						exit_code = -1,
-						err = fmt.tprintf("%v", err),
-					},
-				)
-				continue
-			}
 
-			state, werr := os.process_wait(p)
-			if werr != os.ERROR_NONE || !state.success {
+			stderr_tail := tail_text(string(errout), 2000)
+			if werr != nil || !state.success {
 				fmt.eprintfln(
-					"\nfailed: %s exit_code=%d err=%v",
+					"\nfailed: %s exit_code=%d err=%v %s",
 					info.fullpath,
 					state.exit_code,
 					werr,
+					stderr_tail,
 				)
 			}
 			write_json(
@@ -280,11 +280,14 @@ test_all_objs :: proc(force: bool) {
 				Record_Worker_Exit {
 					file = info.fullpath,
 					event = .WORKER_EXIT,
-					success = state.success,
+					success = werr == nil && state.success,
 					exit_code = int(state.exit_code),
 					err = fmt.tprintf("%v", werr),
+					stderr = stderr_tail,
 				},
 			)
+			delete(out)
+			delete(errout)
 
 			print_progress(done, total)
 		}
@@ -335,6 +338,14 @@ file_size_of :: proc(path: string) -> i64 {
 	size, serr := os.file_size(f)
 	if serr != os.ERROR_NONE {return -1}
 	return size
+}
+
+// Keeps the end of a captured stream: panics/assertions are the last thing a
+// worker prints, and the full stream may contain a long progress trace.
+tail_text :: proc(text: string, limit: int) -> string {
+	s := strings.trim_space(text)
+	if limit > 0 && len(s) > limit {s = s[len(s) - limit:]}
+	return s
 }
 
 emit_problems :: proc(w: ^Json_Log, fullpath: string, r: validator.Mesh_Report) {
@@ -462,6 +473,16 @@ test_one_compression :: proc(
 	start := time.tick_now()
 	err, em := ebk.compress_table(orig_mesh, codec)
 	elapsed := time.tick_since(start)
+
+	// On error the encoder returns a nil mesh; never dereference it before the
+	// error check (that used to crash every worker on an invalid input mesh).
+	symbols, vertices, topology, components: int
+	if em != nil {
+		symbols = len(em.symbols)
+		vertices = len(em.vertices)
+		topology = len(em.topology)
+		components = len(em.components)
+	}
 	write_json(
 		w,
 		Record_Compression {
@@ -470,10 +491,10 @@ test_one_compression :: proc(
 			error = err,
 			codec = codec,
 			nanoseconds = time.duration_nanoseconds(elapsed),
-			symbols = len(em.symbols),
-			vertices = len(em.vertices),
-			topology = len(em.topology),
-			components = len(em.components),
+			symbols = symbols,
+			vertices = vertices,
+			topology = topology,
+			components = components,
 		},
 	)
 
@@ -539,9 +560,19 @@ test_one_decompression :: proc(
 		return
 	}
 	stats.decompressions += 1
-	// <> ?
-	ok := validator.mesh_eq(orig_mesh, new_mesh)
-	write_json(w, Record_Equality{file = fullpath, event = .EQUALITY, equal = ok})
+	difference := validator.mesh_diff(orig_mesh, new_mesh)
+	ok := difference == .None
+	write_json(
+		w,
+		Record_Equality {
+			file = fullpath,
+			event = .EQUALITY,
+			equal = ok,
+			difference = difference,
+			codec = codec,
+			decoder = decoder,
+		},
+	)
 	if ok {
 		stats.equalities += 1
 	} else {

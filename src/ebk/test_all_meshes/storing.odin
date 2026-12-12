@@ -1,6 +1,7 @@
 package main
 
 import ebk ".."
+import mesh_diag "../../mesh_diagnose"
 
 import "core:encoding/json"
 import "core:io"
@@ -150,8 +151,11 @@ Record_Decompression :: struct {
 }
 
 Record_Equality :: struct {
-	using _: Record_Header,
-	equal:   bool `json:"equal"`,
+	using _:    Record_Header,
+	equal:      bool `json:"equal"`,
+	difference: mesh_diag.Mesh_Difference `json:"difference"`,
+	codec:      ebk.Vertex_Codec_Kind `json:"codec"`,
+	decoder:    ebk.Decoder_Kind `json:"decoder"`,
 }
 
 Record_Worker_Exit :: struct {
@@ -159,6 +163,7 @@ Record_Worker_Exit :: struct {
 	success:   bool   `json:"success"`,
 	exit_code: int    `json:"exit_code"`,
 	err:       string `json:"err"`,
+	stderr:    string `json:"stderr"`,
 }
 
 Record_Done :: struct {
