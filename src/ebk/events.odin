@@ -167,7 +167,13 @@ emit_t :: #force_inline proc(l: Listener, step: int, op: Operation, phase := Tra
 }
 
 // a = vertex/emission index as before; b = original mesh vertex id when known (-1 otherwise).
-emit_v :: #force_inline proc(l: Listener, vertex: int, pos: Vector3, phase := Trace_Phase.NONE, orig := -1) {
+emit_v :: #force_inline proc(
+	l: Listener,
+	vertex: int,
+	pos: Vector3,
+	phase := Trace_Phase.NONE,
+	orig := -1,
+) {
 	when TRACE {
 		emit_event(l, {kind = .V, phase = phase, a = vertex, b = orig, pos = pos})
 	}
@@ -231,10 +237,10 @@ emit_topology_event :: #force_inline proc(
 		emit_event(
 			l,
 			{
-				kind  = .TOPOLOGY,
-				a     = s_step,
-				b     = arrival_step,
-				c     = hole_len,
+				kind = .TOPOLOGY,
+				a = s_step,
+				b = arrival_step,
+				c = hole_len,
 				extra = side_name(arrival_side),
 			},
 		)
