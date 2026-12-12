@@ -9,17 +9,19 @@ import "core:os"
 import "core:strings"
 
 Event :: enum u8 {
+	RUN,
 	FOUND,
 	SKIP,
 	OK,
 	FAIL,
 	LOADED,
 	DIAGNOSE,
+	PROBLEM,
 	COMPRESSION,
 	SAVE_FILE,
-	FILE_SIZE,
 	DECOMPRESSION,
 	EQUALITY,
+	WORKER_EXIT,
 	DONE,
 }
 
@@ -63,6 +65,18 @@ write_json :: proc(l: ^Json_Log, record: any) -> bool {
 
 // ---- records ----
 
+Record_Run :: struct {
+	event:          Event  `json:"event"`,
+	schema_version: int    `json:"schema_version"`,
+	timestamp:      i64    `json:"timestamp"`,
+	asset_root:     string `json:"asset_root"`,
+	force:          bool   `json:"force"`,
+	git_commit:     string `json:"git_commit"`,
+	odin_version:   string `json:"odin_version"`,
+	build_mode:     string `json:"build_mode"`,
+	odin_debug:     bool   `json:"odin_debug"`,
+}
+
 Record_Header :: struct {
 	file:  string `json:"file"`,
 	event: Event `json:"event"`,
@@ -80,11 +94,11 @@ Record_Loaded :: struct {
 
 Record_Diagnose :: struct {
 	using _:            Record_Header,
-	vertices:           int `json:"vertices"`,
-	triangles:          int `json:"triangles"`,
-	edges:              int `json:"edges"`,
-	components:         int `json:"components"`,
-	boundary_loops:     int `json:"boundary_loops"`,
+	vertex_count:       int `json:"vertices"`,
+	triangle_count:     int `json:"triangles"`,
+	edge_count:         int `json:"edges"`,
+	component_count:    int `json:"components"`,
+	boundary_loop_count: int `json:"boundary_loops"`,
 	signature:          u64 `json:"signature"`,
 	geometry_signature: u64 `json:"geometry_signature"`,
 	closed:             bool `json:"closed"`,
@@ -98,6 +112,14 @@ Record_Diagnose :: struct {
 	nonmanifold_edges:  int `json:"nonmanifold_edges"`,
 	nonmanifold_verts:  int `json:"nonmanifold_verts"`,
 	unreferenced:       int `json:"unreferenced"`,
+	obj_bytes:          i64 `json:"obj_bytes"`,
+}
+
+Record_Problem :: struct {
+	using _: Record_Header,
+	kind:    string `json:"kind"`,
+	count:   int    `json:"count"`,
+	first:   int    `json:"first"`,
 }
 
 Record_Compression :: struct {
@@ -112,13 +134,11 @@ Record_Compression :: struct {
 }
 
 Record_Save :: struct {
-	using _: Record_Header,
-	ok:      bool `json:"ok"`,
-}
-
-Record_File_Size :: struct {
-	using _: Record_Header,
-	bytes:   i64 `json:"bytes"`,
+	using _:      Record_Header,
+	codec:        ebk.Vertex_Codec_Kind `json:"codec"`,
+	ok:           bool `json:"ok"`,
+	bytes:        i64  `json:"bytes"`,
+	source_bytes: i64  `json:"source_bytes"`,
 }
 
 Record_Decompression :: struct {
@@ -132,4 +152,20 @@ Record_Decompression :: struct {
 Record_Equality :: struct {
 	using _: Record_Header,
 	equal:   bool `json:"equal"`,
+}
+
+Record_Worker_Exit :: struct {
+	using _:   Record_Header,
+	success:   bool   `json:"success"`,
+	exit_code: int    `json:"exit_code"`,
+	err:       string `json:"err"`,
+}
+
+Record_Done :: struct {
+	using _:        Record_Header,
+	compressions:   int `json:"compressions"`,
+	decompressions: int `json:"decompressions"`,
+	failures:       int `json:"failures"`,
+	equalities:     int `json:"equalities"`,
+	elapsed_ns:     i64 `json:"elapsed_ns"`,
 }

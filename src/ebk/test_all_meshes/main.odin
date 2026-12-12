@@ -19,6 +19,8 @@ FETCHED_REL :: ASSETS_REL + "/fetched"
 PYTHON_REL :: FETCHED_REL + "/.venv/bin/python"
 PY_SCRIPT_REL :: FETCHED_REL + "/downloader.py"
 
+LOG_SCHEMA_VERSION :: 1
+
 // for file tree walking
 IGNORED_DIRS :: []string{"__pycache__", ".venv", "_downloads", "fonts"}
 
@@ -29,13 +31,33 @@ LOGGER: string
 
 init_filenames :: proc() {
 	TIME_NOW = time.to_unix_seconds(time.now())
-	CONVERT_INFO = timed_filename("./convert.info")
-	RUN_INFO = timed_filename("./run.info")
+	CONVERT_INFO = timed_filename("./convert.jsonl")
+	RUN_INFO = timed_filename("./run.jsonl")
 	LOGGER = timed_filename("./run.log")
 }
 
 timed_filename :: proc(f: string) -> string {
 	return fmt.aprintf("%s/%s_%d%s", filepath.dir(f), filepath.stem(f), TIME_NOW, filepath.ext(f))
+}
+
+maybe_run :: proc(run: bool, p: proc(), m := "What have just run?") {
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	context.allocator = mem.tracking_allocator(&track)
+	defer {
+		fmt.eprintf("\n---\n%v\n---\n", m)
+		for _, leak in track.allocation_map {
+			if leak.size < 40 {
+				data := ([^]byte)(leak.memory)[:leak.size]
+				fmt.eprintf("%v leaked %m: %q\n", leak.location, leak.size, string(data))
+			} else {
+				fmt.eprintf("%v leaked %m\n", leak.location, leak.size)
+			}
+		}
+		mem.tracking_allocator_destroy(&track)
+	}
+
+	p()
 }
 
 main :: proc() {
@@ -71,23 +93,50 @@ main :: proc() {
 	file_logger := log.create_file_logger(fh, lowest = .Debug)
 	defer log.destroy_file_logger(file_logger)
 
-	if false { 	// now I already have it downloaded
-		ok := prefetch_via_python()
-		if !ok {log.error("couldn't prefetch meshes - python error. continuing nevertheless in hope that there already are some meshes.")}
-		free_all(context.temp_allocator)
-	}
+	// already have it downloaded
+	maybe_run(false, proc() {
+			ok := prefetch_via_python()
+			if !ok {log.error("couldn't prefetch meshes - python error. continuing nevertheless in hope that there already are some meshes.")}
+			free_all(context.temp_allocator)
+		}, "Python fetcher")
 
-	if false {
-		fmt.println("Converting every file I can to .obj")
-		convert_everything_to_obj(false)
-		free_all(context.temp_allocator)
-	}
+	// already have converted
+	maybe_run(false, proc() {
+			fmt.println("Converting every file I can to .obj")
+			convert_everything_to_obj(false)
+			free_all(context.temp_allocator)
+		}, "OBJ converter")
 
-	if true {
-		fmt.println("Testing all .obj files in assets directory")
-		test_all_objs(false)
-		free_all(context.temp_allocator)
-	}
+	maybe_run(true, proc() {
+			fmt.println("Testing all .obj files in assets directory")
+			test_all_objs(false)
+			free_all(context.temp_allocator)
+		}, "OBJ tester")
+
+	maybe_run(true, proc() {
+			d := diagnose()
+			print_diagnosis(d)
+			destroy_diagnosis(&d)
+			free_all(context.temp_allocator)
+		}, "Test diagnosis")
+
+	maybe_run(true, proc() {
+			a := analyse()
+			print_analysis(a)
+			destroy_analysis(&a)
+			free_all(context.temp_allocator)
+		}, "Test analysis")
+}
+
+current_git_commit :: proc() -> string {
+	state, out, errout, err := os.process_exec(
+		os.Process_Desc{command = []string{"git", "rev-parse", "HEAD"}},
+		context.allocator,
+	)
+	defer delete(out)
+	defer delete(errout)
+	if err != nil || !state.success {return strings.clone("unknown")}
+	return strings.clone(strings.trim_space(string(out)))
 }
 
 convert_everything_to_obj :: proc(force: bool) {
@@ -142,13 +191,35 @@ convert_everything_to_obj :: proc(force: bool) {
 	fmt.println()
 }
 
-// if force=true, will force retest all obj files
 test_all_objs :: proc(force: bool) {
 	walker := os.walker_create(ASSETS_REL)
 	defer os.walker_destroy(&walker)
 
 	exe, _ := os.get_executable_path(context.allocator)
 	defer delete(exe)
+
+	log_f, err := os.open(RUN_INFO, {.Write, .Append, .Read, .Create})
+	if err != os.ERROR_NONE {fmt.eprintln("cannot open run log:", err); return}
+	defer os.close(log_f)
+	run_log: Json_Log
+	json_log_init(&run_log, log_f)
+	defer json_log_destroy(&run_log)
+	commit := current_git_commit()
+	write_json(
+		&run_log,
+		Record_Run {
+			event = .RUN,
+			schema_version = LOG_SCHEMA_VERSION,
+			timestamp = TIME_NOW,
+			asset_root = ASSETS_REL,
+			force = force,
+			git_commit = commit,
+			odin_version = ODIN_VERSION,
+			build_mode = fmt.tprintf("%v", ODIN_BUILD_MODE),
+			odin_debug = ODIN_DEBUG,
+		},
+	)
+	delete(commit)
 
 	total := count_files(ASSETS_REL, wanted_callback_for_obj)
 	done := 0
@@ -182,6 +253,16 @@ test_all_objs :: proc(force: bool) {
 			)
 			if err != os.ERROR_NONE {
 				fmt.eprintln("\nfailed to launch:", err)
+				write_json(
+					&run_log,
+					Record_Worker_Exit {
+						file = info.fullpath,
+						event = .WORKER_EXIT,
+						success = false,
+						exit_code = -1,
+						err = fmt.tprintf("%v", err),
+					},
+				)
 				continue
 			}
 
@@ -194,12 +275,31 @@ test_all_objs :: proc(force: bool) {
 					werr,
 				)
 			}
+			write_json(
+				&run_log,
+				Record_Worker_Exit {
+					file = info.fullpath,
+					event = .WORKER_EXIT,
+					success = state.success,
+					exit_code = int(state.exit_code),
+					err = fmt.tprintf("%v", werr),
+				},
+			)
 
 			print_progress(done, total)
 		}
 	}
 
 	fmt.println()
+}
+
+File_Stats :: struct {
+	tested:         bool,
+	compressions:   int,
+	decompressions: int,
+	equalities:     int,
+	failures:       int,
+	start:          time.Tick,
 }
 
 run_worker :: proc(obj_path, logfile_path: string, force: bool) {
@@ -211,12 +311,71 @@ run_worker :: proc(obj_path, logfile_path: string, force: bool) {
 	json_log_init(&w, f)
 	defer json_log_destroy(&w)
 
-	test_file(obj_path, &w, force)
+	stats := test_file(obj_path, &w, force)
+	if !stats.tested {return}
 
-	write_json(&w, Record_Header{file = obj_path, event = .DONE})
+	write_json(
+		&w,
+		Record_Done {
+			file = obj_path,
+			event = .DONE,
+			compressions = stats.compressions,
+			decompressions = stats.decompressions,
+			failures = stats.failures,
+			equalities = stats.equalities,
+			elapsed_ns = time.duration_nanoseconds(time.tick_since(stats.start)),
+		},
+	)
 }
 
-test_file :: proc(fullpath: string, w: ^Json_Log, force: bool) {
+file_size_of :: proc(path: string) -> i64 {
+	f, err := os.open(path, {.Read})
+	if err != os.ERROR_NONE {return -1}
+	defer os.close(f)
+	size, serr := os.file_size(f)
+	if serr != os.ERROR_NONE {return -1}
+	return size
+}
+
+emit_problems :: proc(w: ^Json_Log, fullpath: string, r: validator.Mesh_Report) {
+	if n := len(r.non_finite_vertices); n > 0 {
+		emit_problem(w, fullpath, "non_finite", n, int(r.non_finite_vertices[0]))
+	}
+	if n := len(r.degenerate_triangles); n > 0 {
+		emit_problem(w, fullpath, "degenerate", n, int(r.degenerate_triangles[0]))
+	}
+	if n := len(r.duplicate_triangles); n > 0 {
+		emit_problem(w, fullpath, "duplicate", n, int(r.duplicate_triangles[0]))
+	}
+	if n := len(r.same_dir_edges); n > 0 {
+		emit_problem(w, fullpath, "same_dir", n, int(r.same_dir_edges[0].a))
+	}
+	if n := len(r.nonmanifold_edges); n > 0 {
+		emit_problem(w, fullpath, "nonmanifold_edge", n, int(r.nonmanifold_edges[0].a))
+	}
+	if n := len(r.nonmanifold_vertices); n > 0 {
+		emit_problem(w, fullpath, "nonmanifold_vertex", n, int(r.nonmanifold_vertices[0].v))
+	}
+	if n := len(r.unreferenced_vertices); n > 0 {
+		emit_problem(w, fullpath, "unreferenced", n, int(r.unreferenced_vertices[0].v))
+	}
+}
+
+emit_problem :: proc(w: ^Json_Log, fullpath, kind: string, count, first: int) {
+	write_json(
+		w,
+		Record_Problem {
+			file = fullpath,
+			event = .PROBLEM,
+			kind = kind,
+			count = count,
+			first = first,
+		},
+	)
+}
+
+test_file :: proc(fullpath: string, w: ^Json_Log, force: bool) -> (stats: File_Stats) {
+	stats.start = time.tick_now()
 	dir := filepath.dir(fullpath)
 	name := filepath.stem(fullpath)
 	out, _ := filepath.join(
@@ -237,8 +396,12 @@ test_file :: proc(fullpath: string, w: ^Json_Log, force: bool) {
 
 	ok := ct.load(&orig_mesh, fullpath)
 	write_json(w, Record_Loaded{file = fullpath, event = .LOADED, ok = ok})
-	if !ok {return}
+	if !ok {
+		stats.failures += 1
+		return
+	}
 
+	obj_bytes := file_size_of(fullpath)
 	r := validator.diagnose_mesh(orig_mesh)
 	defer validator.destroy_report(&r)
 	write_json(
@@ -246,11 +409,11 @@ test_file :: proc(fullpath: string, w: ^Json_Log, force: bool) {
 		Record_Diagnose {
 			file = fullpath,
 			event = .DIAGNOSE,
-			vertices = r.vertex_count,
-			triangles = r.triangle_count,
-			edges = r.edge_count,
-			components = r.component_count,
-			boundary_loops = r.boundary_loop_count,
+			vertex_count = r.vertex_count,
+			triangle_count = r.triangle_count,
+			edge_count = r.edge_count,
+			component_count = r.component_count,
+			boundary_loop_count = r.boundary_loop_count,
 			signature = r.signature,
 			geometry_signature = r.geometry_signature,
 			closed = r.closed,
@@ -264,15 +427,27 @@ test_file :: proc(fullpath: string, w: ^Json_Log, force: bool) {
 			nonmanifold_edges = len(r.nonmanifold_edges),
 			nonmanifold_verts = len(r.nonmanifold_vertices),
 			unreferenced = len(r.unreferenced_vertices),
+			obj_bytes = obj_bytes,
 		},
 	)
+	emit_problems(w, fullpath, r)
 
-	test_mesh(fullpath, w, out, orig_mesh)
+	stats.tested = true
+	test_mesh(fullpath, w, out, orig_mesh, obj_bytes, &stats)
+	return
 }
-test_mesh :: proc(fullpath: string, w: ^Json_Log, out: string, orig_mesh: ct.Corner_Table) {
-	test_one_compression(fullpath, w, out, orig_mesh, .RAW)
+
+test_mesh :: proc(
+	fullpath: string,
+	w: ^Json_Log,
+	out: string,
+	orig_mesh: ct.Corner_Table,
+	source_bytes: i64,
+	stats: ^File_Stats,
+) {
+	test_one_compression(fullpath, w, out, orig_mesh, .RAW, source_bytes, stats)
 	if os.exists(out) {os.remove(out)}
-	test_one_compression(fullpath, w, out, orig_mesh, .DELTA_PARALLELOGRAM)
+	test_one_compression(fullpath, w, out, orig_mesh, .DELTA_PARALLELOGRAM, source_bytes, stats)
 }
 // with all decompressions
 test_one_compression :: proc(
@@ -281,6 +456,8 @@ test_one_compression :: proc(
 	out: string,
 	orig_mesh: ct.Corner_Table,
 	codec: ebk.Vertex_Codec_Kind,
+	source_bytes: i64,
+	stats: ^File_Stats,
 ) {
 	start := time.tick_now()
 	err, em := ebk.compress_table(orig_mesh, codec)
@@ -300,22 +477,34 @@ test_one_compression :: proc(
 		},
 	)
 
-	if err != .NONE {return}
+	if err != .NONE {
+		stats.failures += 1
+		return
+	}
 	defer ebk.destroy_em(em)
+	stats.compressions += 1
 
 	ok := ebk.write(em^, out)
-	write_json(w, Record_Save{file = fullpath, event = .SAVE_FILE, ok = ok})
-	if !ok {return}
-	f, ferr := os.open(out, {.Read})
-	if ferr == os.ERROR_NONE {
-		filesize, serr := os.file_size(f)
-		if serr != os.ERROR_NONE {filesize = -1}
-		write_json(w, Record_File_Size{file = fullpath, event = .FILE_SIZE, bytes = filesize})
-		os.close(f)
+	encoded_bytes: i64 = -1
+	if ok {encoded_bytes = file_size_of(out)}
+	write_json(
+		w,
+		Record_Save {
+			file = fullpath,
+			event = .SAVE_FILE,
+			codec = codec,
+			ok = ok,
+			bytes = encoded_bytes,
+			source_bytes = source_bytes,
+		},
+	)
+	if !ok {
+		stats.failures += 1
+		return
 	}
 
-	test_one_decompression(fullpath, w, em^, orig_mesh, codec, .WRAP_AND_ZIP)
-	test_one_decompression(fullpath, w, em^, orig_mesh, codec, .SPIRALE_REVERSI)
+	test_one_decompression(fullpath, w, em^, orig_mesh, codec, .WRAP_AND_ZIP, stats)
+	test_one_decompression(fullpath, w, em^, orig_mesh, codec, .SPIRALE_REVERSI, stats)
 
 }
 test_one_decompression :: proc(
@@ -325,6 +514,7 @@ test_one_decompression :: proc(
 	orig_mesh: ct.Corner_Table,
 	codec: ebk.Vertex_Codec_Kind,
 	decoder: ebk.Decoder_Kind,
+	stats: ^File_Stats,
 ) {
 	new_mesh := ct.Corner_Table{}
 	defer ct.destroy(&new_mesh)
@@ -344,10 +534,19 @@ test_one_decompression :: proc(
 			nanoseconds = time.duration_nanoseconds(elapsed),
 		},
 	)
-	if err != .NONE {return}
+	if err != .NONE {
+		stats.failures += 1
+		return
+	}
+	stats.decompressions += 1
 	// <> ?
 	ok := validator.mesh_eq(orig_mesh, new_mesh)
 	write_json(w, Record_Equality{file = fullpath, event = .EQUALITY, equal = ok})
+	if ok {
+		stats.equalities += 1
+	} else {
+		stats.failures += 1
+	}
 }
 
 prefetch_via_python :: proc() -> (ok: bool) {
