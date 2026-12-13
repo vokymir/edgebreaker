@@ -19,6 +19,9 @@ FETCHED_REL :: ASSETS_REL + "/fetched"
 PYTHON_REL :: FETCHED_REL + "/.venv/bin/python"
 PY_SCRIPT_REL :: FETCHED_REL + "/downloader.py"
 
+STX_FORCE :: false
+OBJ_FORCE :: true
+
 LOG_SCHEMA_VERSION :: 1
 
 // for file tree walking
@@ -113,14 +116,14 @@ main :: proc() {
 	// already have converted
 	maybe_run(false && !analyse_only, proc() {
 			fmt.println("Converting every file I can to .obj")
-			convert_everything_to_obj(false)
+			convert_everything_to_obj(STX_FORCE)
 			free_all(context.temp_allocator)
 		}, "OBJ converter")
 
 	// already ran
-	maybe_run(false && !analyse_only, proc() {
+	maybe_run(!analyse_only, proc() {
 			fmt.println("Testing all .obj files in assets directory")
-			test_all_objs(false)
+			test_all_objs(OBJ_FORCE)
 			free_all(context.temp_allocator)
 		}, "OBJ tester")
 
@@ -632,8 +635,6 @@ prefetch_via_python :: proc() -> (ok: bool) {
 			"--no-analyze",
 		)
 
-		fmt.print(strings.join(command[:], " ", context.temp_allocator))
-
 		state, out, errout, err := os.process_exec(
 			os.Process_Desc{command = command[:]},
 			context.allocator,
@@ -704,7 +705,7 @@ wanted_callback_for_obj :: proc(w: ^os.Walker, info: os.File_Info) -> bool {
 
 print_progress :: proc(done, total: int) {
 	pct := 100 * done / max(total, 1)
-	fmt.eprintf("\r\x1b[K[%d/%d] %d%%", done, total, pct)
+	fmt.printf("\r\x1b[K[%d/%d] %d%%", done, total, pct)
 }
 
 ext_lower :: proc(path: string) -> string {
