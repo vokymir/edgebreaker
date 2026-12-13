@@ -1,5 +1,6 @@
 package ebk
 
+import ct "../corner_table"
 import "core:math"
 
 // must be reasonable - difference between f32 (20 is ok) and f64 (might be
@@ -43,4 +44,34 @@ dequantize :: proc(q: Quantization, v: Vector3) -> Vector3 {
 		r[i] = f32(f64(q.origin[i]) + f64(v[i]) * f64(q.step))
 	}
 	return r
+}
+
+///////////////////////
+
+/*
+What a lossless decoder must reproduce: the original connectivity with every
+position passed through quantize -> dequantize. Shares c2v/op/v2c with `t`;
+free only the returned .pos with destroy_quantized_reference.
+*/
+quantized_reference :: proc(
+	t: ct.Corner_Table,
+	q: Quantization,
+	allocator := context.allocator,
+	loc := #caller_location,
+) -> ct.Corner_Table {
+	ref := t
+	ref.pos = make([dynamic]Vector3, len(t.pos), allocator, loc)
+	for p, i in t.pos {
+		ref.pos[i] = dequantize(q, quantize(q, p))
+	}
+	return ref
+}
+
+destroy_quantized_reference :: proc(
+	ref: ^ct.Corner_Table,
+	allocator := context.allocator,
+	loc := #caller_location,
+) {
+	delete(ref.pos)
+	ref.pos = nil
 }

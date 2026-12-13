@@ -16,14 +16,14 @@ Mesh_Error :: enum {
 
 @(private)
 MESH_ERROR_MESSAGES := [Mesh_Error]string {
-	.None                    = "",
-	.Non_Finite_Vertices     = "Mesh contains non-finite vertices.",
-	.Degenerate_Triangles    = "Mesh contains degenerate triangles.",
-	.Duplicate_Triangles     = "Mesh contains duplicate triangles.",
-	.Non_Manifold_Edges      = "Mesh contains non-manifold edges.",
-	.Non_Manifold_Vertices   = "Mesh contains non-manifold vertices.",
-	.Non_Orientable          = "Mesh contains non-orientable faces.",
-	.Unreferenced_Vertices   = "Mesh contains unreferenced vertices.",
+	.None                  = "",
+	.Non_Finite_Vertices   = "Mesh contains non-finite vertices.",
+	.Degenerate_Triangles  = "Mesh contains degenerate triangles.",
+	.Duplicate_Triangles   = "Mesh contains duplicate triangles.",
+	.Non_Manifold_Edges    = "Mesh contains non-manifold edges.",
+	.Non_Manifold_Vertices = "Mesh contains non-manifold vertices.",
+	.Non_Orientable        = "Mesh contains non-orientable faces.",
+	.Unreferenced_Vertices = "Mesh contains unreferenced vertices.",
 }
 
 // report is printed only on failure, always destroyed
@@ -116,7 +116,8 @@ mesh_diff :: proc(
 	if len(ra.duplicate_triangles) != len(rb.duplicate_triangles) {return .Duplicate_Triangles}
 	if len(ra.nonmanifold_edges) != len(rb.nonmanifold_edges) {return .Non_Manifold_Edges}
 	if len(ra.same_dir_edges) != len(rb.same_dir_edges) {return .Same_Direction_Edges}
-	if len(ra.unreferenced_vertices) != len(rb.unreferenced_vertices) {return .Unreferenced_Vertices}
+	if len(ra.unreferenced_vertices) !=
+	   len(rb.unreferenced_vertices) {return .Unreferenced_Vertices}
 	// nonmanifold_vertices skipped: fan start depends on numbering
 
 	if len(ra.rank_hist) != len(rb.rank_hist) {return .Rank_Histogram}

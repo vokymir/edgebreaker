@@ -14,7 +14,7 @@ import "core:strings"
 import "core:time"
 
 // locations of various files
-ASSETS_REL :: "../../../assets"
+ASSETS_REL :: "../../../assets/test"
 FETCHED_REL :: ASSETS_REL + "/fetched"
 PYTHON_REL :: FETCHED_REL + "/.venv/bin/python"
 PY_SCRIPT_REL :: FETCHED_REL + "/downloader.py"
@@ -563,7 +563,9 @@ test_one_decompression :: proc(
 		return
 	}
 	stats.decompressions += 1
-	difference := validator.mesh_diff(orig_mesh, new_mesh)
+	ref := ebk.quantized_reference(orig_mesh, em.quant)
+	defer ebk.destroy_quantized_reference(&ref)
+	difference := validator.mesh_diff(ref, new_mesh)
 	ok := difference == .None
 	write_json(
 		w,
