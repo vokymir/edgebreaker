@@ -14,7 +14,7 @@ import "core:strings"
 import "core:time"
 
 // locations of various files
-ASSETS_REL :: "../../../assets"
+ASSETS_REL :: "../../../assets/test"
 FETCHED_REL :: ASSETS_REL + "/fetched"
 PYTHON_REL :: FETCHED_REL + "/.venv/bin/python"
 PY_SCRIPT_REL :: FETCHED_REL + "/downloader.py"
@@ -35,6 +35,13 @@ LOGGER: string
 // Where --analyse looks for the run log: a directory (newest run_*.jsonl) or an
 // explicit .jsonl path passed as the second argument.
 LOG_TO_ANALYSE: string = "."
+
+// Draco reference codec, run as external processes (draco_encoder / draco_decoder).
+DRACO_ENABLED :: true
+DRACO_ENCODER_EXE_PATH :: "/home/vokolovic/school/draco/build/draco_encoder-1.5.9"
+DRACO_DECODER_EXE_PATH :: "/home/vokolovic/school/draco/build/draco_decoder-1.5.9"
+DRACO_ENCODER_ARGS :: []string{"-cl", "10", "-qp", "16"}
+DRACO_DECODER_ARGS :: []string{}
 
 init_filenames :: proc() {
 	TIME_NOW = time.to_unix_seconds(time.now())
@@ -306,6 +313,7 @@ File_Stats :: struct {
 	equalities:     int,
 	failures:       int,
 	start:          time.Tick,
+	draco_ns:       i64, // time spent in draco, excluded from the worker wall time
 }
 
 run_worker :: proc(obj_path, logfile_path: string, force: bool) {
@@ -329,7 +337,7 @@ run_worker :: proc(obj_path, logfile_path: string, force: bool) {
 			decompressions = stats.decompressions,
 			failures = stats.failures,
 			equalities = stats.equalities,
-			elapsed_ns = time.duration_nanoseconds(time.tick_since(stats.start)),
+			elapsed_ns = time.duration_nanoseconds(time.tick_since(stats.start)) - stats.draco_ns,
 		},
 	)
 }
@@ -445,6 +453,12 @@ test_file :: proc(fullpath: string, w: ^Json_Log, force: bool) -> (stats: File_S
 		},
 	)
 	emit_problems(w, fullpath, r)
+
+	if DRACO_ENABLED {
+		stats.draco_ns = test_draco(fullpath, w, obj_bytes)
+	}
+
+	stats.tested = true
 
 	stats.tested = true
 	test_mesh(fullpath, w, out, orig_mesh, obj_bytes, &stats)
@@ -712,4 +726,87 @@ print_progress :: proc(done, total: int) {
 
 ext_lower :: proc(path: string) -> string {
 	return strings.to_lower(filepath.ext(path), context.temp_allocator)
+}
+
+
+/////////////// DRACO ////////////////
+
+Draco_Run :: struct {
+	ok:        bool,
+	ns:        i64,
+	exit_code: int,
+}
+
+run_draco_tool :: proc(exe: string, args: []string, in_path, out_path: string) -> (r: Draco_Run) {
+	command := make([dynamic]string, context.temp_allocator)
+	append(&command, exe)
+	append(&command, ..args)
+	append(&command, "-i", in_path, "-o", out_path)
+
+	start := time.tick_now()
+	state, out, errout, err := os.process_exec(
+		os.Process_Desc{command = command[:]},
+		context.allocator,
+	)
+	r.ns = time.duration_nanoseconds(time.tick_since(start))
+	delete(out)
+	delete(errout)
+
+	if err != nil {
+		r.exit_code = -1
+		return
+	}
+	r.exit_code = int(state.exit_code)
+	r.ok = state.success && state.exit_code == 0
+	return
+}
+
+// Returns the total ns spent in draco (both steps).
+test_draco :: proc(fullpath: string, w: ^Json_Log, source_bytes: i64) -> (total_ns: i64) {
+	dir := filepath.dir(fullpath)
+	name := filepath.stem(fullpath)
+	drc, _ := filepath.join(
+		{dir, strings.concatenate({"draco_", name, ".drc"}, context.temp_allocator)},
+		context.temp_allocator,
+	)
+	// .ply on purpose: a decoded .obj would be picked up by the OBJ walker as a new input.
+	ply, _ := filepath.join(
+		{dir, strings.concatenate({"draco_decoded_", name, ".ply"}, context.temp_allocator)},
+		context.temp_allocator,
+	)
+	if os.exists(drc) {os.remove(drc)}
+
+	enc := run_draco_tool(DRACO_ENCODER_EXE_PATH, DRACO_ENCODER_ARGS, fullpath, drc)
+	total_ns += enc.ns
+	drc_bytes: i64 = -1
+	if enc.ok {drc_bytes = file_size_of(drc)}
+	enc_ok := enc.ok && drc_bytes >= 0
+	write_json(
+		w,
+		Record_Draco_Compression {
+			file = fullpath,
+			event = .DRACO_COMPRESSION,
+			ok = enc_ok,
+			exit_code = enc.exit_code,
+			nanoseconds = enc.ns,
+			bytes = drc_bytes,
+			source_bytes = source_bytes,
+		},
+	)
+	if !enc_ok {return}
+
+	dec := run_draco_tool(DRACO_DECODER_EXE_PATH, DRACO_DECODER_ARGS, drc, ply)
+	total_ns += dec.ns
+	write_json(
+		w,
+		Record_Draco_Decompression {
+			file = fullpath,
+			event = .DRACO_DECOMPRESSION,
+			ok = dec.ok,
+			exit_code = dec.exit_code,
+			nanoseconds = dec.ns,
+		},
+	)
+	if os.exists(ply) {os.remove(ply)}
+	return
 }

@@ -24,6 +24,8 @@ Event :: enum u8 {
 	EQUALITY,
 	WORKER_EXIT,
 	DONE,
+	DRACO_COMPRESSION,
+	DRACO_DECOMPRESSION,
 }
 
 JSON_OPTS :: json.Marshal_Options {
@@ -67,15 +69,15 @@ write_json :: proc(l: ^Json_Log, record: any) -> bool {
 // ---- records ----
 
 Record_Run :: struct {
-	event:          Event  `json:"event"`,
-	schema_version: int    `json:"schema_version"`,
-	timestamp:      i64    `json:"timestamp"`,
+	event:          Event `json:"event"`,
+	schema_version: int `json:"schema_version"`,
+	timestamp:      i64 `json:"timestamp"`,
 	asset_root:     string `json:"asset_root"`,
-	force:          bool   `json:"force"`,
+	force:          bool `json:"force"`,
 	git_commit:     string `json:"git_commit"`,
 	odin_version:   string `json:"odin_version"`,
 	build_mode:     string `json:"build_mode"`,
-	odin_debug:     bool   `json:"odin_debug"`,
+	odin_debug:     bool `json:"odin_debug"`,
 }
 
 Record_Header :: struct {
@@ -94,33 +96,33 @@ Record_Loaded :: struct {
 }
 
 Record_Diagnose :: struct {
-	using _:            Record_Header,
-	vertex_count:       int `json:"vertices"`,
-	triangle_count:     int `json:"triangles"`,
-	edge_count:         int `json:"edges"`,
-	component_count:    int `json:"components"`,
+	using _:             Record_Header,
+	vertex_count:        int `json:"vertices"`,
+	triangle_count:      int `json:"triangles"`,
+	edge_count:          int `json:"edges"`,
+	component_count:     int `json:"components"`,
 	boundary_loop_count: int `json:"boundary_loops"`,
-	signature:          u64 `json:"signature"`,
-	geometry_signature: u64 `json:"geometry_signature"`,
-	closed:             bool `json:"closed"`,
-	manifold:           bool `json:"manifold"`,
-	oriented:           bool `json:"oriented"`,
-	border:             int `json:"border"`,
-	non_finite:         int `json:"non_finite"`,
-	degenerate:         int `json:"degenerate"`,
-	duplicate:          int `json:"duplicate"`,
-	same_dir:           int `json:"same_dir"`,
-	nonmanifold_edges:  int `json:"nonmanifold_edges"`,
-	nonmanifold_verts:  int `json:"nonmanifold_verts"`,
-	unreferenced:       int `json:"unreferenced"`,
-	obj_bytes:          i64 `json:"obj_bytes"`,
+	signature:           u64 `json:"signature"`,
+	geometry_signature:  u64 `json:"geometry_signature"`,
+	closed:              bool `json:"closed"`,
+	manifold:            bool `json:"manifold"`,
+	oriented:            bool `json:"oriented"`,
+	border:              int `json:"border"`,
+	non_finite:          int `json:"non_finite"`,
+	degenerate:          int `json:"degenerate"`,
+	duplicate:           int `json:"duplicate"`,
+	same_dir:            int `json:"same_dir"`,
+	nonmanifold_edges:   int `json:"nonmanifold_edges"`,
+	nonmanifold_verts:   int `json:"nonmanifold_verts"`,
+	unreferenced:        int `json:"unreferenced"`,
+	obj_bytes:           i64 `json:"obj_bytes"`,
 }
 
 Record_Problem :: struct {
 	using _: Record_Header,
 	kind:    string `json:"kind"`,
-	count:   int    `json:"count"`,
-	first:   int    `json:"first"`,
+	count:   int `json:"count"`,
+	first:   int `json:"first"`,
 }
 
 Record_Compression :: struct {
@@ -138,8 +140,8 @@ Record_Save :: struct {
 	using _:      Record_Header,
 	codec:        ebk.Vertex_Codec_Kind `json:"codec"`,
 	ok:           bool `json:"ok"`,
-	bytes:        i64  `json:"bytes"`,
-	source_bytes: i64  `json:"source_bytes"`,
+	bytes:        i64 `json:"bytes"`,
+	source_bytes: i64 `json:"source_bytes"`,
 }
 
 Record_Decompression :: struct {
@@ -160,8 +162,8 @@ Record_Equality :: struct {
 
 Record_Worker_Exit :: struct {
 	using _:   Record_Header,
-	success:   bool   `json:"success"`,
-	exit_code: int    `json:"exit_code"`,
+	success:   bool `json:"success"`,
+	exit_code: int `json:"exit_code"`,
 	err:       string `json:"err"`,
 	stderr:    string `json:"stderr"`,
 }
@@ -173,4 +175,20 @@ Record_Done :: struct {
 	failures:       int `json:"failures"`,
 	equalities:     int `json:"equalities"`,
 	elapsed_ns:     i64 `json:"elapsed_ns"`,
+}
+
+Record_Draco_Compression :: struct {
+	using _:      Record_Header,
+	ok:           bool `json:"ok"`,
+	exit_code:    int `json:"exit_code"`,
+	nanoseconds:  i64 `json:"ns"`,
+	bytes:        i64 `json:"bytes"`, // size of the .drc file
+	source_bytes: i64 `json:"source_bytes"`,
+}
+
+Record_Draco_Decompression :: struct {
+	using _:     Record_Header,
+	ok:          bool `json:"ok"`,
+	exit_code:   int `json:"exit_code"`,
+	nanoseconds: i64 `json:"ns"`,
 }

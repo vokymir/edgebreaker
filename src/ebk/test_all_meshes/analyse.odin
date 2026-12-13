@@ -133,6 +133,67 @@ Log_Record :: struct {
 
 Record_Visitor :: proc(user: rawptr, rec: ^Log_Record)
 
+// ---- draco comparison ----
+
+CMP_CODECS :: [?]Log_Codec{.RAW, .DELTA_PARALLELOGRAM}
+CMP_DECODERS :: [?]Log_Decoder{.WRAP_AND_ZIP, .SPIRALE_REVERSI}
+
+// Exclusive upper bounds of the input-size groups; bigger files land in a last open group.
+SIZE_LIMITS :: [?]i64{1 << 10, 10 << 10, 100 << 10, 1 << 20, 10 << 20}
+
+Cmp_Enc :: struct {
+	ok:    bool, // compress succeeded
+	ns:    i64,
+	saved: bool, // file written
+	bytes: i64,
+}
+
+Cmp_Dec :: struct {
+	ok: bool,
+	ns: i64,
+}
+
+Cmp_File :: struct {
+	source_bytes: i64,
+	enc:          [Log_Codec]Cmp_Enc,
+	dec:          [Log_Codec][Log_Decoder]Cmp_Dec,
+	dr_enc_ok:    bool,
+	dr_enc_ns:    i64,
+	dr_bytes:     i64,
+	dr_dec_ok:    bool,
+	dr_dec_ns:    i64,
+}
+
+Cmp_Enc_Group :: struct {
+	pairs:       int,
+	source:      i64,
+	ebk_bytes:   i64,
+	dr_bytes:    i64,
+	ebk_pct:     f64, // sum of per-file encoded/source in %
+	dr_pct:      f64,
+	ebk_smaller: int,
+	ebk_ns:      i64,
+	dr_ns:       i64,
+	ebk_faster:  int,
+}
+
+// decode time, ebk(codec, decoder) vs draco, over files where both decoded
+Cmp_Dec_Group :: struct {
+	pairs:      int,
+	ebk_ns:     i64,
+	dr_ns:      i64,
+	ebk_faster: int,
+}
+
+Cmp_Group :: struct {
+	files:    int,
+	draco_ok: int,
+	ebk_ok:   [Log_Codec]int,
+	enc:      [Log_Codec]Cmp_Enc_Group,
+	dec:      [Log_Codec][Log_Decoder]Cmp_Dec_Group,
+}
+
+
 // Resolves the log to read: an explicit .jsonl path, or the newest run_*.jsonl
 // in `dir`. Picking one log keeps totals for a single suite run exact.
 resolve_log :: proc(dir: string) -> (path: string, ok: bool) {
@@ -438,7 +499,13 @@ mesh_error_count :: proc(rec: ^Log_Record, d: Failure_Detail) -> int {
 		return rec.same_dir
 	case .UNREFERENCED:
 		return rec.unreferenced
-	case .UNKNOWN, .NONE, .CANNOT_LOAD, .CANNOT_OPEN_TRACE, .COMPRESSION_FAILED, .DECOMPRESSION_FAILED, .FAILED_WRITE:
+	case .UNKNOWN,
+	     .NONE,
+	     .CANNOT_LOAD,
+	     .CANNOT_OPEN_TRACE,
+	     .COMPRESSION_FAILED,
+	     .DECOMPRESSION_FAILED,
+	     .FAILED_WRITE:
 		return 0
 	}
 	return 0
@@ -516,87 +583,76 @@ Equality_Key :: struct {
 }
 
 File_State :: struct {
-	seen:              bool,
-	skipped:           bool,
-	has_diag:          bool,
-	valid:             bool,
-	closed:            bool,
-	first_error:       Failure_Detail,
-	load_failed:       bool,
-	comp_attempts:     int,
-	comp_successes:    int,
-	comp_failures:     int,
-	first_comp_error:  Failure_Detail,
-	dec_attempts:      int,
-	dec_failures:      int,
-	eq_failures:       int,
-	crashed:           bool,
-	exit_known:        bool,
-	exit_code:         int,
+	seen:             bool,
+	skipped:          bool,
+	has_diag:         bool,
+	valid:            bool,
+	closed:           bool,
+	first_error:      Failure_Detail,
+	load_failed:      bool,
+	comp_attempts:    int,
+	comp_successes:   int,
+	comp_failures:    int,
+	first_comp_error: Failure_Detail,
+	dec_attempts:     int,
+	dec_failures:     int,
+	eq_failures:      int,
+	crashed:          bool,
+	exit_known:       bool,
+	exit_code:        int,
 }
 
 Diagnosis :: struct {
-	log_path: string,
-	records:  int,
-
-	files_found:   int,
-	files_skipped: int,
-	loaded_ok:     int,
-	loaded_failed: int,
-
-	diagnosed:  int,
-	valid:      int,
-	invalid:    int,
-	valid_closed: int,
-	valid_open:   int,
-	invalid_manifold: int,
-	invalid_oriented: int,
-
-	invalid_reasons: map[Failure_Detail]int,
-
-	completed: int,
-	crashed:   int,
+	log_path:                   string,
+	records:                    int,
+	files_found:                int,
+	files_skipped:              int,
+	loaded_ok:                  int,
+	loaded_failed:              int,
+	diagnosed:                  int,
+	valid:                      int,
+	invalid:                    int,
+	valid_closed:               int,
+	valid_open:                 int,
+	invalid_manifold:           int,
+	invalid_oriented:           int,
+	invalid_reasons:            map[Failure_Detail]int,
+	completed:                  int,
+	crashed:                    int,
 	crashed_before_compression: int,
 	crashed_after_compression:  int,
-	no_exit:   int,
-	exit_codes: map[int]int,
-
-	comp_attempts:  int,
-	comp_ok:        int,
-	comp_failed:    int,
-	comp_fail_reasons: map[Failure_Detail]int,
-
-	valid_compressed:          int,
-	valid_compression_failed:  int,
-	valid_no_compression:      int,
-	invalid_compressed:        int,
+	no_exit:                    int,
+	exit_codes:                 map[int]int,
+	comp_attempts:              int,
+	comp_ok:                    int,
+	comp_failed:                int,
+	comp_fail_reasons:          map[Failure_Detail]int,
+	valid_compressed:           int,
+	valid_compression_failed:   int,
+	valid_no_compression:       int,
+	invalid_compressed:         int,
 	invalid_compression_failed: int,
-	invalid_no_compression:    int,
+	invalid_no_compression:     int,
 	valid_uncompressed_reasons: map[Failure_Detail]int,
-
-	dec_attempts:  int,
-	dec_ok:        int,
-	dec_failed:    int,
-	dec_fail_reasons: map[Failure_Detail]int,
-
-	eq_checked:   int,
-	eq_same:      int,
-	eq_different: int,
-	eq_checked_by: map[Equality_Key]int,
-	eq_diff_by:    map[Equality_Key]int,
-	eq_diff_props: map[Mesh_Diff]int,
-
-	files: map[string]File_State,
-
-	last_codec:   Log_Codec,
-	last_decoder: Log_Decoder,
-
-	invalid_samples:  [dynamic]Sample,
-	comp_fail_samples: [dynamic]Sample,
-	load_fail_samples: [dynamic]Sample,
-	crash_before_samples: [dynamic]Sample,
-	crash_after_samples:  [dynamic]Sample,
-	eq_fail_samples:  [dynamic]Sample,
+	dec_attempts:               int,
+	dec_ok:                     int,
+	dec_failed:                 int,
+	dec_fail_reasons:           map[Failure_Detail]int,
+	eq_checked:                 int,
+	eq_same:                    int,
+	eq_different:               int,
+	eq_checked_by:              map[Equality_Key]int,
+	eq_diff_by:                 map[Equality_Key]int,
+	eq_diff_props:              map[Mesh_Diff]int,
+	files:                      map[string]File_State,
+	last_codec:                 Log_Codec,
+	last_decoder:               Log_Decoder,
+	invalid_samples:            [dynamic]Sample,
+	comp_fail_samples:          [dynamic]Sample,
+	load_fail_samples:          [dynamic]Sample,
+	crash_before_samples:       [dynamic]Sample,
+	crash_after_samples:        [dynamic]Sample,
+	eq_fail_samples:            [dynamic]Sample,
 }
 
 diagnose :: proc(dir := ".") -> (d: Diagnosis) {
@@ -708,7 +764,10 @@ diagnose_visit :: proc(user: rawptr, rec: ^Log_Record) {
 		if codec == .UNKNOWN {codec = d.last_codec}
 		decoder := parse_decoder(rec.decoder)
 		if decoder == .UNKNOWN {decoder = d.last_decoder}
-		key := Equality_Key{codec = codec, decoder = decoder}
+		key := Equality_Key {
+			codec   = codec,
+			decoder = decoder,
+		}
 
 		d.eq_checked += 1
 		d.eq_checked_by[key] += 1
@@ -932,11 +991,7 @@ print_diagnosis :: proc(d: Diagnosis) {
 	)
 	fmt.printf("    closed:            %d\n", d.valid_closed)
 	fmt.printf("    open (has border): %d\n", d.valid_open)
-	fmt.printf(
-		"  INVALID: %d (%.1f%%)\n",
-		d.invalid,
-		percent(d.invalid, d.diagnosed),
-	)
+	fmt.printf("  INVALID: %d (%.1f%%)\n", d.invalid, percent(d.invalid, d.diagnosed))
 	fmt.printf(
 		"    still manifold=%d still consistently oriented=%d (a mesh can be manifold\n" +
 		"    and oriented yet invalid: degenerate/duplicate triangles and unreferenced\n" +
@@ -959,13 +1014,11 @@ print_diagnosis :: proc(d: Diagnosis) {
 	print_exit_codes(d.exit_codes)
 	fmt.println()
 
-	fmt.println("compression (per attempt; the harness tries RAW and DELTA_PARALLELOGRAM per mesh):")
-	fmt.printf("  attempts:  %d\n", d.comp_attempts)
-	fmt.printf(
-		"  succeeded: %d (%.2f%%)\n",
-		d.comp_ok,
-		percent(d.comp_ok, d.comp_attempts),
+	fmt.println(
+		"compression (per attempt; the harness tries RAW and DELTA_PARALLELOGRAM per mesh):",
 	)
+	fmt.printf("  attempts:  %d\n", d.comp_attempts)
+	fmt.printf("  succeeded: %d (%.2f%%)\n", d.comp_ok, percent(d.comp_ok, d.comp_attempts))
 	fmt.printf(
 		"  failed:    %d (%.2f%%)\n",
 		d.comp_failed,
@@ -977,7 +1030,10 @@ print_diagnosis :: proc(d: Diagnosis) {
 	fmt.printf("    could not be compressed: %d\n", d.valid_compression_failed)
 	fmt.printf("    no compression record:   %d\n", d.valid_no_compression)
 	if len(d.valid_uncompressed_reasons) > 0 {
-		print_reason_counts("    reasons valid meshes were rejected:", d.valid_uncompressed_reasons)
+		print_reason_counts(
+			"    reasons valid meshes were rejected:",
+			d.valid_uncompressed_reasons,
+		)
 	}
 	fmt.println("  invalid meshes:")
 	fmt.printf("    compressed:              %d\n", d.invalid_compressed)
@@ -994,11 +1050,7 @@ print_diagnosis :: proc(d: Diagnosis) {
 
 	fmt.println("decompression (per attempt):")
 	fmt.printf("  attempts:  %d\n", d.dec_attempts)
-	fmt.printf(
-		"  succeeded: %d (%.2f%%)\n",
-		d.dec_ok,
-		percent(d.dec_ok, d.dec_attempts),
-	)
+	fmt.printf("  succeeded: %d (%.2f%%)\n", d.dec_ok, percent(d.dec_ok, d.dec_attempts))
 	fmt.printf("  failed:    %d\n", d.dec_failed)
 	print_reason_counts("  failure reasons:", d.dec_fail_reasons)
 	if d.crashed_after_compression > 0 {
@@ -1013,11 +1065,7 @@ print_diagnosis :: proc(d: Diagnosis) {
 
 	fmt.println("equality (decoded mesh vs original):")
 	fmt.printf("  checked:    %d\n", d.eq_checked)
-	fmt.printf(
-		"  same:       %d (%.2f%%)\n",
-		d.eq_same,
-		percent(d.eq_same, d.eq_checked),
-	)
+	fmt.printf("  same:       %d (%.2f%%)\n", d.eq_same, percent(d.eq_same, d.eq_checked))
 	fmt.printf(
 		"  DIFFERENT:  %d (%.2f%%)\n",
 		d.eq_different,
@@ -1035,7 +1083,9 @@ print_diagnosis :: proc(d: Diagnosis) {
 
 	fmt.println("=== first failing meshes (up to 10 per category) ===")
 	fmt.println()
-	fmt.println("invalid input meshes (rejected before compression; reason = first failing check):")
+	fmt.println(
+		"invalid input meshes (rejected before compression; reason = first failing check):",
+	)
 	print_samples(d.invalid_samples[:])
 	fmt.println()
 	fmt.println("valid meshes the encoder rejected (reason = encoder/decompressor error):")
@@ -1050,7 +1100,9 @@ print_diagnosis :: proc(d: Diagnosis) {
 	fmt.println("worker crashes after a successful compression (inside the decompressor):")
 	print_samples(d.crash_after_samples[:])
 	fmt.println()
-	fmt.println("decoded meshes that differ from the original (reason = codec/decoder + difference):")
+	fmt.println(
+		"decoded meshes that differ from the original (reason = codec/decoder + difference):",
+	)
 	print_samples(d.eq_fail_samples[:])
 }
 
@@ -1109,10 +1161,7 @@ print_reason_counts :: proc(prefix: string, counts: map[Failure_Detail]int) {
 	}
 }
 
-print_equality_breakdown :: proc(
-	checked: map[Equality_Key]int,
-	different: map[Equality_Key]int,
-) {
+print_equality_breakdown :: proc(checked: map[Equality_Key]int, different: map[Equality_Key]int) {
 	if len(checked) == 0 {return}
 	fmt.println("  by codec / decoder:")
 	keys := make([dynamic]Equality_Key, 0, len(checked), context.temp_allocator)
@@ -1201,15 +1250,13 @@ Equality_Rate :: struct {
 }
 
 Analysis :: struct {
-	log_path: string,
-	records:  int,
-
-	runs:    int,
-	files:   int,
-	skipped: int,
-
-	compression:       map[Log_Codec]Timing,
-	compression_total: Timing,
+	log_path:            string,
+	records:             int,
+	runs:                int,
+	files:               int,
+	skipped:             int,
+	compression:         map[Log_Codec]Timing,
+	compression_total:   Timing,
 	decompression:       map[Log_Decoder]Timing,
 	decompression_total: Timing,
 	ratio:               map[Log_Codec]Ratio,
@@ -1218,9 +1265,9 @@ Analysis :: struct {
 	equality_total:      Equality_Rate,
 	wall_ns:             i64,
 	wall_runs:           int,
-
-	last_codec:   Log_Codec,
-	last_decoder: Log_Decoder,
+	last_codec:          Log_Codec,
+	last_decoder:        Log_Decoder,
+	cmp:                 map[string]Cmp_File, // per-file state for the draco comparison
 }
 
 analyse :: proc(dir := ".") -> (a: Analysis) {
@@ -1235,12 +1282,14 @@ analyse :: proc(dir := ".") -> (a: Analysis) {
 	a.decompression = make(map[Log_Decoder]Timing)
 	a.ratio = make(map[Log_Codec]Ratio)
 	a.equality = make(map[Equality_Key]Equality_Rate)
+	a.cmp = make(map[string]Cmp_File)
 	a.records = for_each_record(path, &a, analyse_visit)
 	return
 }
 
 analyse_visit :: proc(user: rawptr, rec: ^Log_Record) {
 	a := (^Analysis)(user)
+	track_compare(a, rec)
 
 	switch rec.event {
 	case "RUN":
@@ -1278,7 +1327,10 @@ analyse_visit :: proc(user: rawptr, rec: ^Log_Record) {
 		if codec == .UNKNOWN {codec = a.last_codec}
 		decoder := parse_decoder(rec.decoder)
 		if decoder == .UNKNOWN {decoder = a.last_decoder}
-		key := Equality_Key{codec = codec, decoder = decoder}
+		key := Equality_Key {
+			codec   = codec,
+			decoder = decoder,
+		}
 
 		r := a.equality[key]
 		r.checked += 1
@@ -1318,19 +1370,15 @@ destroy_analysis :: proc(a: ^Analysis) {
 	delete(a.decompression)
 	delete(a.ratio)
 	delete(a.equality)
+	for key, _ in a.cmp {delete(key)}
+	delete(a.cmp)
 	a^ = {}
 }
 
 print_analysis :: proc(a: Analysis) {
 	fmt.println("=== ANALYSIS ===")
 	fmt.printf("log: %s\n", a.log_path)
-	fmt.printf(
-		"records=%d runs=%d files=%d skipped=%d\n\n",
-		a.records,
-		a.runs,
-		a.files,
-		a.skipped,
-	)
+	fmt.printf("records=%d runs=%d files=%d skipped=%d\n\n", a.records, a.runs, a.files, a.skipped)
 
 	if len(a.compression) > 0 {
 		fmt.println("compression:")
@@ -1400,6 +1448,8 @@ print_analysis :: proc(a: Analysis) {
 			f64(a.wall_ns) / 1e9,
 		)
 	}
+
+	print_draco_comparison(a)
 }
 
 print_timing :: proc(label: string, t: Timing) {
@@ -1415,11 +1465,206 @@ print_ratio :: proc(label: string, r: Ratio) {
 	if r.total_source > 0 {
 		overall_pct = 100.0 * f64(r.total_encoded) / f64(r.total_source)
 	}
-	fmt.printf(
-		"  %-22s n=% 7d avg=%.3f%% overall=%.3f%%\n",
-		label,
-		r.count,
-		avg_pct,
-		overall_pct,
+	fmt.printf("  %-22s n=% 7d avg=%.3f%% overall=%.3f%%\n", label, r.count, avg_pct, overall_pct)
+}
+
+track_compare :: proc(a: ^Analysis, rec: ^Log_Record) {
+	if rec.file == "" {return}
+	switch rec.event {
+	case "DIAGNOSE",
+	     "COMPRESSION",
+	     "SAVE_FILE",
+	     "DECOMPRESSION",
+	     "DRACO_COMPRESSION",
+	     "DRACO_DECOMPRESSION":
+	case:
+		return
+	}
+
+	state, exists := a.cmp[rec.file]
+	switch rec.event {
+	case "DIAGNOSE":
+		state.source_bytes = rec.obj_bytes
+	case "COMPRESSION":
+		if c := parse_codec(rec.codec); c != .UNKNOWN && rec.error == "NONE" {
+			state.enc[c].ok = true
+			state.enc[c].ns = rec.ns
+		}
+	case "SAVE_FILE":
+		if c := parse_codec(rec.codec); c != .UNKNOWN && rec.ok && rec.bytes >= 0 {
+			state.enc[c].saved = true
+			state.enc[c].bytes = rec.bytes
+			if state.source_bytes == 0 {state.source_bytes = rec.source_bytes}
+		}
+	case "DECOMPRESSION":
+		c := parse_codec(rec.codec)
+		d := parse_decoder(rec.decoder)
+		if c != .UNKNOWN && d != .UNKNOWN && rec.error == "NONE" {
+			state.dec[c][d] = Cmp_Dec {
+				ok = true,
+				ns = rec.ns,
+			}
+		}
+	case "DRACO_COMPRESSION":
+		if rec.ok {
+			state.dr_enc_ok = true
+			state.dr_enc_ns = rec.ns
+			state.dr_bytes = rec.bytes
+		}
+		if state.source_bytes == 0 {state.source_bytes = rec.source_bytes}
+	case "DRACO_DECOMPRESSION":
+		if rec.ok {
+			state.dr_dec_ok = true
+			state.dr_dec_ns = rec.ns
+		}
+	}
+
+	if exists {
+		a.cmp[rec.file] = state
+	} else {
+		a.cmp[strings.clone(rec.file)] = state
+	}
+}
+
+size_text :: proc(b: i64) -> string {
+	switch {
+	case b >= 1 << 20:
+		return fmt.tprintf("%d MiB", b >> 20)
+	case b >= 1 << 10:
+		return fmt.tprintf("%d KiB", b >> 10)
+	}
+	return fmt.tprintf("%d B", b)
+}
+
+size_group :: proc(bytes: i64) -> int {
+	limits := SIZE_LIMITS
+	for l, i in limits {
+		if bytes < l {return i}
+	}
+	return len(limits)
+}
+
+size_group_label :: proc(i: int) -> string {
+	limits := SIZE_LIMITS
+	if i < len(limits) {return fmt.tprintf("< %s", size_text(limits[i]))}
+	return fmt.tprintf(">= %s", size_text(limits[len(limits) - 1]))
+}
+
+safe_div :: proc(n, d: f64) -> f64 {
+	if d == 0 {return 0}
+	return n / d
+}
+
+cmp_add :: proc(g: ^Cmp_Group, f: Cmp_File) {
+	g.files += 1
+	if f.dr_enc_ok {g.draco_ok += 1}
+
+	for codec in CMP_CODECS {
+		e := f.enc[codec]
+		ebk_ok := e.ok && e.saved
+		if ebk_ok {g.ebk_ok[codec] += 1}
+
+		if ebk_ok && f.dr_enc_ok && f.source_bytes > 0 {
+			p := &g.enc[codec]
+			p.pairs += 1
+			p.source += f.source_bytes
+			p.ebk_bytes += e.bytes
+			p.dr_bytes += f.dr_bytes
+			p.ebk_pct += 100.0 * f64(e.bytes) / f64(f.source_bytes)
+			p.dr_pct += 100.0 * f64(f.dr_bytes) / f64(f.source_bytes)
+			if e.bytes < f.dr_bytes {p.ebk_smaller += 1}
+			p.ebk_ns += e.ns
+			p.dr_ns += f.dr_enc_ns
+			if e.ns < f.dr_enc_ns {p.ebk_faster += 1}
+		}
+
+		for decoder in CMP_DECODERS {
+			d := f.dec[codec][decoder]
+			if d.ok && f.dr_dec_ok {
+				p := &g.dec[codec][decoder]
+				p.pairs += 1
+				p.ebk_ns += d.ns
+				p.dr_ns += f.dr_dec_ns
+				if d.ns < f.dr_dec_ns {p.ebk_faster += 1}
+			}
+		}
+	}
+}
+
+print_cmp_group :: proc(label: string, g: Cmp_Group) {
+	if g.files == 0 {return}
+	fmt.printf("  %-12s files=% 6d  draco ok=% 6d\n", label, g.files, g.draco_ok)
+
+	for codec in CMP_CODECS {
+		p := g.enc[codec]
+		fmt.printf(
+			"    %-20s ebk ok=% 6d  paired=% 6d\n",
+			codec_label(codec),
+			g.ebk_ok[codec],
+			p.pairs,
+		)
+		if p.pairs > 0 {
+			n := f64(p.pairs)
+			fmt.printf(
+				"      size   avg: ebk=%.3f%% draco=%.3f%%  overall: ebk=%.3f%% draco=%.3f%%  draco/ebk=%.3fx  ebk smaller in %.1f%%\n",
+				p.ebk_pct / n,
+				p.dr_pct / n,
+				100.0 * safe_div(f64(p.ebk_bytes), f64(p.source)),
+				100.0 * safe_div(f64(p.dr_bytes), f64(p.source)),
+				safe_div(f64(p.dr_bytes), f64(p.ebk_bytes)),
+				percent(p.ebk_smaller, p.pairs),
+			)
+			fmt.printf(
+				"      encode avg: ebk=%.2fµs draco=%.2fµs  draco/ebk=%.2fx  ebk faster in %.1f%%\n",
+				f64(p.ebk_ns) / n / 1000.0,
+				f64(p.dr_ns) / n / 1000.0,
+				safe_div(f64(p.dr_ns), f64(p.ebk_ns)),
+				percent(p.ebk_faster, p.pairs),
+			)
+		}
+		for decoder in CMP_DECODERS {
+			d := g.dec[codec][decoder]
+			if d.pairs == 0 {continue}
+			n := f64(d.pairs)
+			fmt.printf(
+				"      decode %-16s n=% 6d avg: ebk=%.2fµs draco=%.2fµs  draco/ebk=%.2fx  ebk faster in %.1f%%\n",
+				decoder_label(decoder),
+				d.pairs,
+				f64(d.ebk_ns) / n / 1000.0,
+				f64(d.dr_ns) / n / 1000.0,
+				safe_div(f64(d.dr_ns), f64(d.ebk_ns)),
+				percent(d.ebk_faster, d.pairs),
+			)
+		}
+	}
+}
+
+print_draco_comparison :: proc(a: Analysis) {
+	groups: [len(SIZE_LIMITS) + 1]Cmp_Group
+	total: Cmp_Group
+	for _, f in a.cmp {
+		if f.source_bytes <= 0 {continue}
+		cmp_add(&groups[size_group(f.source_bytes)], f)
+		cmp_add(&total, f)
+	}
+
+	fmt.println()
+	fmt.println("=== DRACO COMPARISON ===")
+	if total.draco_ok == 0 {
+		fmt.println("  no successful draco runs in this log (DRACO_ENABLED / exe paths?)")
+		return
+	}
+	fmt.println(
+		"every ebk codec / decoder combination vs draco. draco/ebk > 1 means ebk is better\n" +
+		"(smaller / faster). Only files where BOTH sides succeeded are compared (\"paired\").\n" +
+		"Encode and size are per codec; decode is per codec + decoder. Input size = source .obj bytes.\n" +
+		"note: draco times include process spawn and file I/O, ebk times are in-process.\n",
 	)
+
+	print_cmp_group("ALL", total)
+	fmt.println()
+	fmt.println("by input .obj size:")
+	for g, i in groups {
+		print_cmp_group(size_group_label(i), g)
+	}
 }
