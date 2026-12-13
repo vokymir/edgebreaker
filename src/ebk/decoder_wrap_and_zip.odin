@@ -162,6 +162,46 @@ decode_component_connectivity :: proc(wz: ^Wrap_a_Zip_State, comp: Component_Inf
 	decode_component_triangles(wz, start)
 	last_tri := int(wz.last_tri + 1)
 
+	finish_zips(wz, first_tri, last_tri)
+
+	// // ALSO WORKS, but funny
+	// progress := true
+	// for progress {
+	// 	progress = false
+	// 	for i in 3 * first_tri ..< 3 * last_tri {
+	// 		c := ct.Corner(i)
+	// 		if wz.t.op[c] == FREE_RIGHT {
+	// 			zip(wz, c)
+	// 			if wz.t.op[c] != FREE_RIGHT {progress = true}
+	// 		}
+	// 	}
+	// }
+
+	// // DEBUG PRINTS
+	// n_unset, n_fl, n_fr := 0, 0, 0
+	// first_fl, first_fr := ct.INVALID_CORNER, ct.INVALID_CORNER
+	// for i in 3 * first_tri ..< 3 * last_tri {
+	// 	c := ct.Corner(i)
+	// 	switch wz.t.op[c] {
+	// 	case FREE_LEFT:
+	// 		n_fl += 1
+	// 		if first_fl == ct.INVALID_CORNER {first_fl = c}
+	// 	case FREE_RIGHT:
+	// 		n_fr += 1
+	// 		if first_fr == ct.INVALID_CORNER {first_fr = c}
+	// 	case ct.INVALID_CORNER:
+	// 		n_unset += 1
+	// 	}
+	// }
+	// log.errorf(
+	// 	"unset=%v free_left=%v free_right=%v first_fl=%v first_fr=%v",
+	// 	n_unset,
+	// 	n_fl,
+	// 	n_fr,
+	// 	first_fl,
+	// 	first_fr,
+	// )
+
 	assert_component_border_edges(wz^, first_tri, last_tri, comp)
 	finish_component(wz, start, first_vertex, comp)
 
@@ -442,7 +482,26 @@ zip :: proc(wz: ^Wrap_a_Zip_State, c: ct.Corner) {
 
 	for t.op[c] == FREE_RIGHT {
 		b := zip_pair(t^, c)
-		if t.op[b] != FREE_LEFT {return}
+		if t.op[b] != FREE_LEFT {
+			// // DEBUG OUTPUT
+			// @(static) n := 0
+			// if n < 20 {
+			// 	n += 1
+			// 	log.errorf(
+			// 		"zip stop: c=%v tri=%v sym=%v | b=%v tri=%v op[b]=%v | v(c)=%v v(next c)=%v v(prev c)=%v",
+			// 		c,
+			// 		ct.c2t(c),
+			// 		wz.symbols[ct.c2t(c)],
+			// 		b,
+			// 		ct.c2t(b),
+			// 		t.op[b],
+			// 		t.c2v[c],
+			// 		t.c2v[next(c)],
+			// 		t.c2v[prev(c)],
+			// 	)
+			// }
+			return
+		}
 
 		t.op[c], t.op[b] = b, c
 		next_corner := zip_next(t^, b, c)
@@ -495,6 +554,35 @@ zip_next :: proc(t: ct.Corner_Table, b, c: ct.Corner) -> ct.Corner {
 	}
 
 	return curr
+}
+
+/*
+Retry all zips that were blocked while their neighbour was not ready.
+Border edges stay FREE_RIGHT forever, so only a handful remain in the list.
+*/
+finish_zips :: proc(wz: ^Wrap_a_Zip_State, first_tri, last_tri: int) {
+	pending := make([dynamic]ct.Corner, 0, 64, context.temp_allocator)
+	for i in 3 * first_tri ..< 3 * last_tri {
+		c := ct.Corner(i)
+		if wz.t.op[c] == FREE_RIGHT {append(&pending, c)}
+	}
+
+	for {
+		progress := false
+		keep := 0
+		for c in pending {
+			if wz.t.op[c] != FREE_RIGHT {continue} 	// zipped by a cascade
+			zip(wz, c)
+			if wz.t.op[c] == FREE_RIGHT {
+				pending[keep] = c
+				keep += 1
+			} else {
+				progress = true
+			}
+		}
+		resize(&pending, keep)
+		if !progress {break}
+	}
 }
 
 /******************************** CORNER TABLE ********************************/
