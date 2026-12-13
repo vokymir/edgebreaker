@@ -50,6 +50,7 @@ By itself this is sufficient to restore the compressed mesh.
 */
 Encoded_Mesh :: struct {
 	vertex_codec: Vertex_Codec_Kind,
+	quant:        Quantization,
 	symbols:      [dynamic]Operation,
 	vertices:     [dynamic]Vector3,
 	topology:     [dynamic]Topology_Entry,

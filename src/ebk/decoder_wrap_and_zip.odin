@@ -66,7 +66,7 @@ init_wz :: proc(
 	}
 
 	init_dcs(&wz.common, em, t, listener, allocator)
-	init_dgs(&wz.geometry, n_vertices, n_triangles, em.vertex_codec, allocator, loc)
+	init_dgs(&wz.geometry, n_vertices, n_triangles, em.vertex_codec, em.quant, allocator, loc)
 
 	prepare_topology_lookups(wz, em.topology[:])
 }

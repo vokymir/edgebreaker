@@ -21,10 +21,12 @@ write_file_binary :: proc(
 ) -> bool {
 	size_hint :=
 		32 +
+		1 +
+		4 * size_of(Coord_Scalar) +
 		len(em.symbols) / 2 +
 		len(em.topology) * 8 +
 		len(em.components) * 2 +
-		len(em.vertices) * 3 * size_of(Coord_Scalar)
+		len(em.vertices) * 3 * 2
 	buf := make([dynamic]byte, 0, size_hint, allocator, loc)
 	defer delete(buf)
 
@@ -34,6 +36,15 @@ write_file_binary :: proc(
 	put_le(&buf, BINARY_VERSION)
 	append(&buf, u8(em.vertex_codec))
 	append(&buf, u8(size_of(Coord_Scalar)))
+
+	// quant
+	if !valid_quantization(em.quant) {
+		log.debugf("Invalid quantization: %v", em.quant)
+		return false
+	}
+	append(&buf, em.quant.bits)
+	for i in 0 ..< 3 {put_coord(&buf, em.quant.origin[i])}
+	put_coord(&buf, em.quant.step)
 
 	// symbols
 	put_uvarint(&buf, u64(len(em.symbols)))
@@ -67,10 +78,13 @@ write_file_binary :: proc(
 
 	// vertices
 	put_uvarint(&buf, u64(len(em.vertices)))
-	for v in em.vertices {
-		put_coord(&buf, v.x)
-		put_coord(&buf, v.y)
-		put_coord(&buf, v.z)
+	for v, i in em.vertices {
+		for k in 0 ..< 3 {
+			if !put_coord_int(&buf, v[k]) {
+				log.debugf("Vertex %d has a non-integer or out-of-range value: %v", i, v)
+				return false
+			}
+		}
 	}
 
 	f, err := os.create(filename)
@@ -112,6 +126,16 @@ write_file_simple :: proc(
 
 	fmt.sbprintln(&sb, "vertex codec:")
 	fmt.sbprintln(&sb, em.vertex_codec)
+
+	fmt.sbprintln(&sb, "quantization:")
+	fmt.sbprintln(
+		&sb,
+		em.quant.bits,
+		em.quant.origin.x,
+		em.quant.origin.y,
+		em.quant.origin.z,
+		em.quant.step,
+	)
 
 	fmt.sbprintln(&sb, "symbols:")
 	for sym in em.symbols {
@@ -203,4 +227,16 @@ flush_bits :: proc(bw: ^Bit_Writer) {
 		append(bw.buf, bw.acc << (8 - bw.n))
 		bw.acc, bw.n = 0, 0
 	}
+}
+/*
+Writes an integer-valued coordinate as a zigzag varint. Returns false and
+writes nothing for NaN, inf, |c| > RESIDUAL_LIMIT or a fractional part, all of
+which mean quantization was skipped or broke upstream.
+*/
+put_coord_int :: proc(b: ^[dynamic]byte, c: Coord_Scalar) -> bool {
+	if !(abs(c) <= RESIDUAL_LIMIT) {return false} 	// NaN fails this too
+	i := int(c)
+	if Coord_Scalar(i) != c {return false}
+	put_ivarint(b, i)
+	return true
 }

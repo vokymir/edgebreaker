@@ -37,7 +37,7 @@ init_sr :: proc(
 	prepare_corner_table(t, n_vertices, n_triangles, loc)
 
 	init_dcs(&sr.dcs, em, t, listener, allocator)
-	init_dgs(&sr.geo, n_vertices, n_triangles, em.vertex_codec, allocator, loc)
+	init_dgs(&sr.geo, n_vertices, n_triangles, em.vertex_codec, em.quant, allocator, loc)
 
 	sr.handle_s = make(map[int]int, allocator, loc)
 	sr.gate_stack = make([dynamic]Gate, allocator, loc)

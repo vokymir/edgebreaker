@@ -38,6 +38,7 @@ Decoder_Geometry_State :: struct {
 	vertex_done: []bool,
 	tri_done:    []bool,
 	vtx_codec:   Vertex_Codec,
+	quant:       Quantization,
 	// for destroy
 	allocator:   runtime.Allocator,
 }
@@ -68,6 +69,7 @@ init_dgs :: proc(
 	dgs: ^Decoder_Geometry_State,
 	n_verts, n_tris: int,
 	codec: Vertex_Codec_Kind,
+	quant: Quantization,
 	allocator := context.allocator,
 	loc := #caller_location,
 ) {
@@ -78,6 +80,7 @@ init_dgs :: proc(
 		vtx_pos     = 0,
 		vertex_done = make([]bool, n_verts, allocator, loc),
 		tri_done    = make([]bool, n_tris, allocator, loc),
+		quant       = quant,
 		vtx_codec   = vertex_codec_of(codec),
 		//
 		allocator   = allocator,
@@ -119,6 +122,8 @@ decode_geometry :: proc(
 		decode_component_geometry(dcs, dgs, starts[i], comp)
 	}
 	assert(dgs.vtx_pos == len(dcs.vertices), "unused vertices")
+
+	for v in 0 ..< len(dcs.t.pos) {dcs.t.pos[v] = dequantize(dgs.quant, dcs.t.pos[v])}
 }
 
 /*

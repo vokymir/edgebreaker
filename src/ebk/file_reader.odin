@@ -79,6 +79,34 @@ read_file_binary :: proc(
 		return nil
 	}
 
+	// quantization
+	bits, bok := get_le(&r, u8)
+	if !bok {
+		log.debug("Binary file is truncated (quantization)")
+		return nil
+	}
+	quant := Quantization {
+		bits = bits,
+	}
+	for i in 0 ..< 3 {
+		o, ook := get_coord(&r)
+		if !ook {
+			log.debug("Binary file is truncated (quantization origin)")
+			return nil
+		}
+		quant.origin[i] = o
+	}
+	step, stok := get_coord(&r)
+	if !stok {
+		log.debug("Binary file is truncated (quantization step)")
+		return nil
+	}
+	quant.step = step
+	if !valid_quantization(quant) {
+		log.debugf("Invalid quantization in file: %v", quant)
+		return nil
+	}
+
 	em := new(Encoded_Mesh, allocator, loc)
 	ok := false
 	defer if !ok {
@@ -87,6 +115,7 @@ read_file_binary :: proc(
 
 	em.vertex_codec = codec
 	init_em(em, allocator = allocator, loc = loc)
+	em.quant = quant
 
 	if !decode_binary_body(&r, em) {
 		log.debugf("Malformed binary file (section '%s', byte offset %d)", r.section, r.pos)
@@ -126,6 +155,7 @@ read_file_simple :: proc(
 	Section :: enum {
 		None,
 		Vertex_Codec,
+		Quantization,
 		Symbols,
 		Topology,
 		Components,
@@ -139,6 +169,9 @@ read_file_simple :: proc(
 		switch line {
 		case "vertex codec:":
 			section = .Vertex_Codec
+			continue
+		case "quantization:":
+			section = .Quantization
 			continue
 		case "symbols:":
 			section = .Symbols
@@ -169,6 +202,22 @@ read_file_simple :: proc(
 				return nil
 			}
 			em.vertex_codec = codec
+
+		case .Quantization:
+			if line == "" {continue}
+			rest := line
+			q: Quantization
+			a, b, c, d, e: bool
+			q.bits, a = next_as(&rest, type_of(q.bits))
+			q.origin.x, b = next_as(&rest, type_of(q.origin.x))
+			q.origin.y, c = next_as(&rest, type_of(q.origin.y))
+			q.origin.z, d = next_as(&rest, type_of(q.origin.z))
+			q.step, e = next_as(&rest, type_of(q.step))
+			if !(a && b && c && d && e) || !valid_quantization(q) {
+				log.debugf("line %d: invalid quantization '%s'", i + 1, line)
+				return nil
+			}
+			em.quant = q
 
 		case .Symbols:
 			// one line, one character per symbol (may be empty)
@@ -274,13 +323,13 @@ decode_binary_body :: proc(r: ^Byte_Reader, em: ^Encoded_Mesh) -> (ok: bool) {
 
 	// vertices
 	r.section = "vertices"
-	n_vertices := get_count(r, 3 * 8 * size_of(Coord_Scalar)) or_return
+	n_vertices := get_count(r, 3 * 8) or_return // each coordinate is >= 1 byte now
 	reserve(&em.vertices, n_vertices)
 	for _ in 0 ..< n_vertices {
 		v: Vector3
-		v.x = get_coord(r) or_return
-		v.y = get_coord(r) or_return
-		v.z = get_coord(r) or_return
+		v.x = get_coord_int(r) or_return
+		v.y = get_coord_int(r) or_return
+		v.z = get_coord_int(r) or_return
 		append(&em.vertices, v)
 	}
 
@@ -423,4 +472,16 @@ get_symbol :: proc(br: ^Bit_Reader) -> (op: Operation, ok: bool) {
 	hi := get_bit(br) or_return
 	lo := get_bit(br) or_return
 	return symbol_from_suffix((hi << 1) | lo), true
+}
+/*
+Inverse of put_coord_int. Rejects values the writer could never have produced
+(|v| > RESIDUAL_LIMIT), so a corrupt file can't inject huge or odd floats.
+*/
+get_coord_int :: proc(r: ^Byte_Reader) -> (c: Coord_Scalar, ok: bool) {
+	i := get_ivarint(r) or_return
+	if i < -int(RESIDUAL_LIMIT) || i > int(RESIDUAL_LIMIT) {
+		log.debugf("Vertex value %d out of range", i)
+		return 0, false
+	}
+	return Coord_Scalar(i), true
 }

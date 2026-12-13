@@ -108,22 +108,30 @@ compress_internal :: proc(
 	e := diag.check_mesh(t, print_report_on_mesh_diagnostics_failure, allocator, loc)
 	if e != .None {return nil, err_convert(e)}
 
+	// use tq (quantized table) everywhere instead of t
+	q := quantization_make(t.pos[:])
+	tq := t
+	tq.pos = make([dynamic]Vector3, len(t.pos), allocator, loc)
+	defer delete(tq.pos)
+	for p, i in t.pos {tq.pos[i] = quantize(q, p)}
+
 	es: Encoder_State
-	init_es(&es, t, vertex_codec, listener, allocator, loc)
+	init_es(&es, tq, vertex_codec, listener, allocator, loc)
 	defer destroy_es(&es, loc)
 
 	em = new(Encoded_Mesh, allocator, loc)
 	init_em(em, len(t.c2v) / 3, len(t.pos), allocator, loc)
 	em.vertex_codec = es.vertex_codec.kind
+	em.quant = q
 	es.em = em
 
 	emit_mode(listener, .COMPRESS)
 	emit_codec(listener, vertex_codec)
-	emit_event(listener, {kind = .TRIANGLES, a = len(t.c2v) / 3})
-	emit_def_table(listener, TABLE_SYMBOLS, len(t.c2v) / 3)
-	emit_def_table(listener, TABLE_VERTICES, len(t.pos))
-	emit_def_table(listener, TABLE_TRI_STEP, len(t.c2v) / 3)
-	emit_def_table(listener, TABLE_VERTEX_MARKS, len(t.pos))
+	emit_event(listener, {kind = .TRIANGLES, a = len(tq.c2v) / 3})
+	emit_def_table(listener, TABLE_SYMBOLS, len(tq.c2v) / 3)
+	emit_def_table(listener, TABLE_VERTICES, len(tq.pos))
+	emit_def_table(listener, TABLE_TRI_STEP, len(tq.c2v) / 3)
+	emit_def_table(listener, TABLE_VERTEX_MARKS, len(tq.pos))
 	emit_def_dyn_table(listener, TABLE_TOPOLOGY)
 	emit_def_dyn_table(listener, TABLE_COMPONENTS)
 	emit_def_dyn_table(listener, TABLE_HOLE_LEN_OF_S)
@@ -132,10 +140,10 @@ compress_internal :: proc(
 	// Marking is a preparation pass, not part of connectivity: every border
 	// vertex is flagged before the first triangle is visited.
 	emit_phase(listener, .MARKING)
-	mark_all_holes(&es, t)
+	mark_all_holes(&es, tq)
 
 	emit_phase(listener, .CONNECTIVITY)
-	index, has_boundary, found := next_component(es, t)
+	index, has_boundary, found := next_component(es, tq)
 
 	for found {
 		log.debug("component found on", index)
@@ -144,18 +152,18 @@ compress_internal :: proc(
 		vert0 := len(es.em.vertices)
 		topo0 := len(es.em.topology)
 
-		gate := ct.v2c(t, ct.Vertex(index))
+		gate := ct.v2c(tq, ct.Vertex(index))
 		if has_boundary {
 			// here 'gate' is absolutely not a gate, but either gs or ge!
-			ge, _ := ct.v2c_right_border(t, ct.Vertex(index))
-			gate = gate_from_corner(t, ge)
+			ge, _ := ct.v2c_right_border(tq, ct.Vertex(index))
+			gate = gate_from_corner(tq, ge)
 		}
 
-		compress_component(&es, t, gate)
+		compress_component(&es, tq, gate)
 
 		assert_component_euler(es, sym0, vert0, topo0, has_boundary)
 
-		index, has_boundary, found = next_component(es, t, index, has_boundary)
+		index, has_boundary, found = next_component(es, tq, index, has_boundary)
 	}
 
 	assert(len(em.symbols) == len(t.c2v) / 3, "not one symbol per triangle")
