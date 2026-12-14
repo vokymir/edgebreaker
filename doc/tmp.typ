@@ -21,37 +21,10 @@ fix commit: 1851051097161e8cc8c3e2859a0f3b8016778ce6
 
 = testing
 
-- run 4 7h 22m 55s :)
-- export in file `run_1797071497.jsonl`
+- ran for 2h 28m 34s on this machine (all testing) in -o:speed (draco release) mode
+- export in file `run_1797191381.jsonl` (not tracked)
+- analysis in file `superlog69` (tracked)
 
-```sh
-=== DIAGNOSIS ===
-logs=2 records=531944 files=46257 skipped=81 done=24881 failures=67349
-by failure:
-  EQUALITY/NONE: 22724
-  WORKER_EXIT/UNKNOWN: 21294
-  MESH/DEGENERATE: 1622
-  MESH/DUPLICATE: 32
-  MESH/SAME_DIR: 840
-  MESH/NONMANIFOLD_EDGE: 661
-  MESH/NONMANIFOLD_VERTEX: 20169
-  MESH/UNREFERENCED: 7
-worker exit codes:
-  4: 106
-  11: 21188
-=== ANALYSIS ===
-logs=2 records=531944 runs=2 files=46257 skipped=81
-compression:
-  RAW: n=24987 avg=67358.92µs
-  DELTA_PARALLELOGRAM: n=24881 avg=65096.60µs
-  all: n=49868 avg=66230.17µs
-decompression:
-  WRAP_AND_ZIP: n=49762 avg=10939.70µs
-  SPIRALE_REVERSI: n=49762 avg=10204.02µs
-  all: n=99524 avg=10571.86µs
-compression ratio:
-  RAW: n=24987 avg=29.955% overall=16.384%
-  DELTA_PARALLELOGRAM: n=24881 avg=30.002% overall=16.471%
-  all: n=49868 avg=29.978% overall=16.427%
-worker wall: n=24881 avg=790.28ms
-```
+the failing meshes (\# = 12) fails due to quantization - contains degenerate
+triangles even before. namely it is for example `thingi10k/thingi_62587_g1.obj`
+(you can see it is some 3d viewer 4 yourself)
