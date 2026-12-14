@@ -1,0 +1,249 @@
+Testing all .obj files in assets directory
+=== DIAGNOSIS ===
+log: /home/vokolovic/school/edgebreaker/src/ebk/test_all_meshes/run_1797191381.jsonl
+records read: 690173
+
+summary:
+  input files:                 46248 found, 0 skipped (already compressed), 46248 loaded
+  valid meshes:                25063 of 46248 tested (54.2%)
+  invalid meshes:              21185
+  valid meshes compressed:     25063
+  valid meshes NOT compressed: 0
+  worker crashes:              0
+    before any compression:    0 (mesh could not be encoded at all)
+    after compression:         0 (crashed while decompressing or comparing)
+  decompression failures:      0 reported of 100252 attempts (crashes are counted above)
+  equality differences:        48 of 100252 checks
+  note: these categories overlap; see the sections below. A crash is often
+        why an invalid mesh has no compression record at all.
+
+input files:
+  found:        46248
+  skipped:      0 (already compressed)
+  loaded ok:    46248
+  load failed:  0
+
+mesh validity (46248 meshes diagnosed):
+  VALID:   25063 (54.2%)   every valid mesh is manifold and consistently oriented
+    closed:            7032
+    open (has border): 18031
+  INVALID: 21185 (45.8%)
+    still manifold=933 still consistently oriented=20346 (a mesh can be manifold
+    and oriented yet invalid: degenerate/duplicate triangles and unreferenced
+    vertices also invalidate it)
+    first failing check (a mesh may fail several; only the first is shown):
+      degenerate triangles                         1621 (7.7%)
+      duplicate triangles                            13 (0.1%)
+      non-manifold edges                            379 (1.8%)
+      non-manifold vertices                       19168 (90.5%)
+      unreferenced vertices                           4 (0.0%)
+
+worker status:
+  completed (exit 0): 46248
+  crashed:            0
+    before compression:        0
+    after compression:         0
+
+compression (per attempt; the harness tries RAW and DELTA_PARALLELOGRAM per mesh):
+  attempts:  92496
+  succeeded: 50126 (54.19%)
+  failed:    42370 (45.81%)
+  failure reasons:
+    encoder rejected the mesh                  42370
+  valid meshes:
+    compressed:              25063
+    could not be compressed: 0
+    no compression record:   0
+  invalid meshes:
+    compressed:              0
+    could not be compressed: 21185
+    no compression record:   0
+
+decompression (per attempt):
+  attempts:  100252
+  succeeded: 100252 (100.00%)
+  failed:    0
+
+equality (decoded mesh vs original):
+  checked:    100252
+  same:       100204 (99.95%)
+  DIFFERENT:  48 (0.05%)
+  meaning: DIFFERENT means mesh_diff found a concrete structural difference
+           between the decoded mesh and the original input. The comparison ran
+           successfully; this is NOT "the equality test could not run".
+  by codec / decoder:
+    RAW                    / WRAP_AND_ZIP      checked=  25063 different=     12 (0.05%)
+    RAW                    / SPIRALE_REVERSI   checked=  25063 different=     12 (0.05%)
+    DELTA_PARALLELOGRAM    / WRAP_AND_ZIP      checked=  25063 different=     12 (0.05%)
+    DELTA_PARALLELOGRAM    / SPIRALE_REVERSI   checked=  25063 different=     12 (0.05%)
+  first differing property:
+    degenerate triangles                       48
+  reading: both decoders mismatch on the same number of meshes, so the difference
+           is produced before decoding (encoder/codec), not by a decoder.
+
+=== first failing meshes (up to 10 per category) ===
+
+invalid input meshes (rejected before compression; reason = first failing check):
+    1. /home/vokolovic/school/edgebreaker/assets/non_orientable/klein-bottle.obj
+       reason: non-manifold vertices (18 found)
+    2. /home/vokolovic/school/edgebreaker/assets/TestData3/converted_631520$1.3D.obj
+       reason: non-manifold vertices (220 found)
+    3. /home/vokolovic/school/edgebreaker/assets/TestData3/converted_649773$5.3D.obj
+       reason: non-manifold vertices (12 found)
+    4. /home/vokolovic/school/edgebreaker/assets/TestData3/converted_644472$1.3D.obj
+       reason: degenerate triangles (48 found)
+    5. /home/vokolovic/school/edgebreaker/assets/TestData3/converted_629544$1.3D.obj
+       reason: non-manifold vertices (207 found)
+    6. /home/vokolovic/school/edgebreaker/assets/TestData3/converted_506549$1.3D.obj
+       reason: non-manifold vertices (791 found)
+    7. /home/vokolovic/school/edgebreaker/assets/TestData3/converted_636045$1.3D.obj
+       reason: non-manifold vertices (116 found)
+    8. /home/vokolovic/school/edgebreaker/assets/TestData3/converted_619087$1.3D.obj
+       reason: non-manifold vertices (12 found)
+    9. /home/vokolovic/school/edgebreaker/assets/TestData3/converted_501458$1.3D.obj
+       reason: non-manifold vertices (862 found)
+    10. /home/vokolovic/school/edgebreaker/assets/TestData3/converted_646418$1.3D.obj
+       reason: non-manifold vertices (144 found)
+
+valid meshes the encoder rejected (reason = encoder/decompressor error):
+    (none)
+
+meshes that could not be loaded at all:
+    (none)
+
+worker crashes before any compression (invalid/unencodable meshes):
+    (none)
+
+worker crashes after a successful compression (inside the decompressor):
+    (none)
+
+decoded meshes that differ from the original (reason = codec/decoder + difference):
+    1. /home/vokolovic/school/edgebreaker/assets/fetched/meshes/thingi10k/thingi_62587_g1.obj
+       reason: RAW / WRAP_AND_ZIP: first difference = degenerate triangles
+    2. /home/vokolovic/school/edgebreaker/assets/fetched/meshes/thingi10k/thingi_88382_g0.obj
+       reason: RAW / WRAP_AND_ZIP: first difference = degenerate triangles
+    3. /home/vokolovic/school/edgebreaker/assets/fetched/meshes/thingi10k/thingi_331802_g8.obj
+       reason: RAW / WRAP_AND_ZIP: first difference = degenerate triangles
+    4. /home/vokolovic/school/edgebreaker/assets/fetched/meshes/thingi10k/thingi_331808_g8.obj
+       reason: RAW / WRAP_AND_ZIP: first difference = degenerate triangles
+    5. /home/vokolovic/school/edgebreaker/assets/fetched/meshes/thingi10k/thingi_285365_g1.obj
+       reason: RAW / WRAP_AND_ZIP: first difference = degenerate triangles
+    6. /home/vokolovic/school/edgebreaker/assets/fetched/meshes/thingi10k/thingi_331804_g8.obj
+       reason: RAW / WRAP_AND_ZIP: first difference = degenerate triangles
+    7. /home/vokolovic/school/edgebreaker/assets/fetched/meshes/thingi10k/thingi_331805_g8.obj
+       reason: RAW / WRAP_AND_ZIP: first difference = degenerate triangles
+    8. /home/vokolovic/school/edgebreaker/assets/fetched/meshes/thingi10k/thingi_331809_g8.obj
+       reason: RAW / WRAP_AND_ZIP: first difference = degenerate triangles
+    9. /home/vokolovic/school/edgebreaker/assets/fetched/meshes/thingi10k/thingi_331806_g8.obj
+       reason: RAW / WRAP_AND_ZIP: first difference = degenerate triangles
+    10. /home/vokolovic/school/edgebreaker/assets/fetched/meshes/thingi10k/thingi_70559_g0.obj
+       reason: RAW / WRAP_AND_ZIP: first difference = degenerate triangles
+=== ANALYSIS ===
+log: /home/vokolovic/school/edgebreaker/src/ebk/test_all_meshes/run_1797191381.jsonl
+records=690173 runs=1 files=46248 skipped=0
+
+compression:
+  RAW                    n=  25063 avg=21020.05µs
+  DELTA_PARALLELOGRAM    n=  25063 avg=20626.72µs
+  all                    n=  50126 avg=20823.38µs
+decompression:
+  WRAP_AND_ZIP           n=  50126 avg=3009.88µs
+  SPIRALE_REVERSI        n=  50126 avg=2949.84µs
+  all                    n= 100252 avg=2979.86µs
+compression ratio (encoded / source):
+  RAW                    n=  25063 avg=18.463% overall=11.353%
+  DELTA_PARALLELOGRAM    n=  25063 avg=13.012% overall=5.536%
+  all                    n=  50126 avg=15.737% overall=8.445%
+equality (decoded mesh vs original):
+  RAW                    / WRAP_AND_ZIP      checked=  25063 different=     12 (0.05%)
+  RAW                    / SPIRALE_REVERSI   checked=  25063 different=     12 (0.05%)
+  DELTA_PARALLELOGRAM    / WRAP_AND_ZIP      checked=  25063 different=     12 (0.05%)
+  DELTA_PARALLELOGRAM    / SPIRALE_REVERSI   checked=  25063 different=     12 (0.05%)
+  all                                        checked= 100252 different=     48 (0.05%)
+worker wall: n=46248 avg=170.71ms total=7894.8s
+
+=== DRACO COMPARISON ===
+every ebk codec / decoder combination vs draco. draco/ebk > 1 means ebk is better
+(smaller / faster). Only files where BOTH sides succeeded are compared ("paired").
+Encode and size are per codec; decode is per codec + decoder. Input size = source .obj bytes.
+note: draco times include process spawn and file I/O, ebk times are in-process.
+
+  ALL          files= 46248  draco ok= 46233
+    RAW                  ebk ok= 25063  paired= 25049
+      size   avg: ebk=18.465% draco=6.222%  overall: ebk=11.353% draco=2.968%  draco/ebk=0.261x  ebk smaller in 0.5%
+      encode avg: ebk=21028.79µs draco=18254.02µs  draco/ebk=0.87x  ebk faster in 90.7%
+      decode WRAP_AND_ZIP     n= 25049 avg: ebk=3046.29µs draco=4467.82µs  draco/ebk=1.47x  ebk faster in 99.6%
+      decode SPIRALE_REVERSI  n= 25049 avg: ebk=2937.95µs draco=4467.82µs  draco/ebk=1.52x  ebk faster in 99.7%
+    DELTA_PARALLELOGRAM  ebk ok= 25063  paired= 25049
+      size   avg: ebk=13.011% draco=6.222%  overall: ebk=5.536% draco=2.968%  draco/ebk=0.536x  ebk smaller in 1.2%
+      encode avg: ebk=20635.21µs draco=18254.02µs  draco/ebk=0.88x  ebk faster in 91.9%
+      decode WRAP_AND_ZIP     n= 25049 avg: ebk=2975.86µs draco=4467.82µs  draco/ebk=1.50x  ebk faster in 99.6%
+      decode SPIRALE_REVERSI  n= 25049 avg: ebk=2964.07µs draco=4467.82µs  draco/ebk=1.51x  ebk faster in 99.7%
+
+by input .obj size:
+  < 1 KiB      files=  1929  draco ok=  1917
+    RAW                  ebk ok=  1606  paired=  1594
+      size   avg: ebk=35.134% draco=23.309%  overall: ebk=32.642% draco=21.145%  draco/ebk=0.648x  ebk smaller in 6.3%
+      encode avg: ebk=40.60µs draco=1476.70µs  draco/ebk=36.37x  ebk faster in 100.0%
+      decode WRAP_AND_ZIP     n=  1594 avg: ebk=19.51µs draco=1217.78µs  draco/ebk=62.42x  ebk faster in 100.0%
+      decode SPIRALE_REVERSI  n=  1594 avg: ebk=13.49µs draco=1217.78µs  draco/ebk=90.28x  ebk faster in 100.0%
+    DELTA_PARALLELOGRAM  ebk ok=  1606  paired=  1594
+      size   avg: ebk=32.407% draco=23.309%  overall: ebk=29.985% draco=21.145%  draco/ebk=0.705x  ebk smaller in 7.5%
+      encode avg: ebk=23.54µs draco=1476.70µs  draco/ebk=62.74x  ebk faster in 100.0%
+      decode WRAP_AND_ZIP     n=  1594 avg: ebk=96.23µs draco=1217.78µs  draco/ebk=12.65x  ebk faster in 100.0%
+      decode SPIRALE_REVERSI  n=  1594 avg: ebk=9.04µs draco=1217.78µs  draco/ebk=134.70x  ebk faster in 100.0%
+  < 10 KiB     files=  4748  draco ok=  4748
+    RAW                  ebk ok=  3354  paired=  3354
+      size   avg: ebk=20.491% draco=7.858%  overall: ebk=20.031% draco=7.075%  draco/ebk=0.353x  ebk smaller in 0.8%
+      encode avg: ebk=253.93µs draco=1996.55µs  draco/ebk=7.86x  ebk faster in 100.0%
+      decode WRAP_AND_ZIP     n=  3354 avg: ebk=99.49µs draco=1307.06µs  draco/ebk=13.14x  ebk faster in 100.0%
+      decode SPIRALE_REVERSI  n=  3354 avg: ebk=54.07µs draco=1307.06µs  draco/ebk=24.17x  ebk faster in 100.0%
+    DELTA_PARALLELOGRAM  ebk ok=  3354  paired=  3354
+      size   avg: ebk=15.875% draco=7.858%  overall: ebk=15.238% draco=7.075%  draco/ebk=0.464x  ebk smaller in 4.7%
+      encode avg: ebk=223.67µs draco=1996.55µs  draco/ebk=8.93x  ebk faster in 100.0%
+      decode WRAP_AND_ZIP     n=  3354 avg: ebk=74.91µs draco=1307.06µs  draco/ebk=17.45x  ebk faster in 100.0%
+      decode SPIRALE_REVERSI  n=  3354 avg: ebk=49.37µs draco=1307.06µs  draco/ebk=26.47x  ebk faster in 100.0%
+  < 100 KiB    files= 25844  draco ok= 25844
+    RAW                  ebk ok= 13702  paired= 13702
+      size   avg: ebk=18.256% draco=4.823%  overall: ebk=17.938% draco=4.678%  draco/ebk=0.261x  ebk smaller in 0.0%
+      encode avg: ebk=1550.01µs draco=3125.44µs  draco/ebk=2.02x  ebk faster in 100.0%
+      decode WRAP_AND_ZIP     n= 13702 avg: ebk=362.56µs draco=1535.85µs  draco/ebk=4.24x  ebk faster in 100.0%
+      decode SPIRALE_REVERSI  n= 13702 avg: ebk=233.64µs draco=1535.85µs  draco/ebk=6.57x  ebk faster in 100.0%
+    DELTA_PARALLELOGRAM  ebk ok= 13702  paired= 13702
+      size   avg: ebk=12.618% draco=4.823%  overall: ebk=12.205% draco=4.678%  draco/ebk=0.383x  ebk smaller in 0.1%
+      encode avg: ebk=1457.11µs draco=3125.44µs  draco/ebk=2.14x  ebk faster in 100.0%
+      decode WRAP_AND_ZIP     n= 13702 avg: ebk=295.57µs draco=1535.85µs  draco/ebk=5.20x  ebk faster in 100.0%
+      decode SPIRALE_REVERSI  n= 13702 avg: ebk=232.10µs draco=1535.85µs  draco/ebk=6.62x  ebk faster in 100.0%
+  < 1 MiB      files= 11198  draco ok= 11196
+    RAW                  ebk ok=  5073  paired=  5072
+      size   avg: ebk=14.354% draco=4.277%  overall: ebk=13.567% draco=4.218%  draco/ebk=0.311x  ebk smaller in 0.0%
+      encode avg: ebk=11132.00µs draco=12183.54µs  draco/ebk=1.09x  ebk faster in 77.9%
+      decode WRAP_AND_ZIP     n=  5072 avg: ebk=2147.33µs draco=3637.66µs  draco/ebk=1.69x  ebk faster in 100.0%
+      decode SPIRALE_REVERSI  n=  5072 avg: ebk=1891.34µs draco=3637.66µs  draco/ebk=1.92x  ebk faster in 100.0%
+    DELTA_PARALLELOGRAM  ebk ok=  5073  paired=  5072
+      size   avg: ebk=7.992% draco=4.277%  overall: ebk=7.415% draco=4.218%  draco/ebk=0.569x  ebk smaller in 0.0%
+      encode avg: ebk=10843.05µs draco=12183.54µs  draco/ebk=1.12x  ebk faster in 82.7%
+      decode WRAP_AND_ZIP     n=  5072 avg: ebk=2091.42µs draco=3637.66µs  draco/ebk=1.74x  ebk faster in 99.9%
+      decode SPIRALE_REVERSI  n=  5072 avg: ebk=1903.91µs draco=3637.66µs  draco/ebk=1.91x  ebk faster in 100.0%
+  < 10 MiB     files=  2174  draco ok=  2173
+    RAW                  ebk ok=  1138  paired=  1137
+      size   avg: ebk=11.334% draco=3.598%  overall: ebk=11.244% draco=3.336%  draco/ebk=0.297x  ebk smaller in 0.0%
+      encode avg: ebk=135350.77µs draco=112881.47µs  draco/ebk=0.83x  ebk faster in 9.6%
+      decode WRAP_AND_ZIP     n=  1137 avg: ebk=22282.02µs draco=25525.70µs  draco/ebk=1.15x  ebk faster in 94.1%
+      decode SPIRALE_REVERSI  n=  1137 avg: ebk=21585.57µs draco=25525.70µs  draco/ebk=1.18x  ebk faster in 98.2%
+    DELTA_PARALLELOGRAM  ebk ok=  1138  paired=  1137
+      size   avg: ebk=5.906% draco=3.598%  overall: ebk=5.681% draco=3.336%  draco/ebk=0.587x  ebk smaller in 0.7%
+      encode avg: ebk=132391.86µs draco=112881.47µs  draco/ebk=0.85x  ebk faster in 14.9%
+      decode WRAP_AND_ZIP     n=  1137 avg: ebk=21782.12µs draco=25525.70µs  draco/ebk=1.17x  ebk faster in 93.8%
+      decode SPIRALE_REVERSI  n=  1137 avg: ebk=21636.16µs draco=25525.70µs  draco/ebk=1.18x  ebk faster in 97.8%
+  >= 10 MiB    files=   355  draco ok=   355
+    RAW                  ebk ok=   190  paired=   190
+      size   avg: ebk=10.403% draco=2.481%  overall: ebk=10.350% draco=2.309%  draco/ebk=0.223x  ebk smaller in 0.0%
+      encode avg: ebk=1548632.81µs draco=1132782.27µs  draco/ebk=0.73x  ebk faster in 2.6%
+      decode WRAP_AND_ZIP     n=   190 avg: ebk=182883.87µs draco=195117.28µs  draco/ebk=1.07x  ebk faster in 80.5%
+      decode SPIRALE_REVERSI  n=   190 avg: ebk=189752.14µs draco=195117.28µs  draco/ebk=1.03x  ebk faster in 73.7%
+    DELTA_PARALLELOGRAM  ebk ok=   190  paired=   190
+      size   avg: ebk=4.674% draco=2.481%  overall: ebk=4.446% draco=2.309%  draco/ebk=0.519x  ebk smaller in 0.0%
+      encode avg: ebk=1529542.00µs draco=1132782.27µs  draco/ebk=0.74x  ebk faster in 2.6%
+      decode WRAP_AND_ZIP     n=   190 avg: ebk=182704.23µs draco=195117.28µs  draco/ebk=1.07x  ebk faster in 81.1%
+      decode SPIRALE_REVERSI  n=   190 avg: ebk=192788.74µs draco=195117.28µs  draco/ebk=1.01x  ebk faster in 72.1%
