@@ -162,6 +162,8 @@ Cmp_File :: struct {
 	dr_bytes:     i64,
 	dr_dec_ok:    bool,
 	dr_dec_ns:    i64,
+	ext_enc:      [Log_Codec]Cmp_Enc,
+	ext_dec:      [Log_Codec][Log_Decoder]Cmp_Dec,
 }
 
 Cmp_Enc_Group :: struct {
@@ -1450,6 +1452,7 @@ print_analysis :: proc(a: Analysis) {
 	}
 
 	print_draco_comparison(a)
+	print_external_comparison(a)
 }
 
 print_timing :: proc(label: string, t: Timing) {
@@ -1476,7 +1479,9 @@ track_compare :: proc(a: ^Analysis, rec: ^Log_Record) {
 	     "SAVE_FILE",
 	     "DECOMPRESSION",
 	     "DRACO_COMPRESSION",
-	     "DRACO_DECOMPRESSION":
+	     "DRACO_DECOMPRESSION",
+	     "EXTERNAL_COMPRESSION",
+	     "EXTERNAL_DECOMPRESSION":
 	case:
 		return
 	}
@@ -1517,6 +1522,25 @@ track_compare :: proc(a: ^Analysis, rec: ^Log_Record) {
 			state.dr_dec_ok = true
 			state.dr_dec_ns = rec.ns
 		}
+	case "EXTERNAL_COMPRESSION":
+		if c := parse_codec(rec.codec); c != .UNKNOWN && rec.ok && rec.bytes >= 0 {
+			state.ext_enc[c] = Cmp_Enc {
+				ok    = true,
+				saved = true,
+				ns    = rec.ns,
+				bytes = rec.bytes,
+			}
+		}
+		if state.source_bytes == 0 {state.source_bytes = rec.source_bytes}
+	case "EXTERNAL_DECOMPRESSION":
+		c := parse_codec(rec.codec)
+		d := parse_decoder(rec.decoder)
+		if c != .UNKNOWN && d != .UNKNOWN && rec.ok {
+			state.ext_dec[c][d] = Cmp_Dec {
+				ok = true,
+				ns = rec.ns,
+			}
+		}
 	}
 
 	if exists {
@@ -1555,12 +1579,12 @@ safe_div :: proc(n, d: f64) -> f64 {
 	return n / d
 }
 
-cmp_add :: proc(g: ^Cmp_Group, f: Cmp_File) {
+cmp_add :: proc(g: ^Cmp_Group, f: Cmp_File, external := false) {
 	g.files += 1
 	if f.dr_enc_ok {g.draco_ok += 1}
 
 	for codec in CMP_CODECS {
-		e := f.enc[codec]
+		e := f.ext_enc[codec] if external else f.enc[codec]
 		ebk_ok := e.ok && e.saved
 		if ebk_ok {g.ebk_ok[codec] += 1}
 
@@ -1579,7 +1603,7 @@ cmp_add :: proc(g: ^Cmp_Group, f: Cmp_File) {
 		}
 
 		for decoder in CMP_DECODERS {
-			d := f.dec[codec][decoder]
+			d := f.ext_dec[codec][decoder] if external else f.dec[codec][decoder]
 			if d.ok && f.dr_dec_ok {
 				p := &g.dec[codec][decoder]
 				p.pairs += 1
@@ -1591,34 +1615,42 @@ cmp_add :: proc(g: ^Cmp_Group, f: Cmp_File) {
 	}
 }
 
-print_cmp_group :: proc(label: string, g: Cmp_Group) {
+print_cmp_group :: proc(label: string, g: Cmp_Group, name := "ebk") {
 	if g.files == 0 {return}
 	fmt.printf("  %-12s files=% 6d  draco ok=% 6d\n", label, g.files, g.draco_ok)
 
 	for codec in CMP_CODECS {
 		p := g.enc[codec]
 		fmt.printf(
-			"    %-20s ebk ok=% 6d  paired=% 6d\n",
+			"    %-20s %s ok=% 6d  paired=% 6d\n",
 			codec_label(codec),
+			name,
 			g.ebk_ok[codec],
 			p.pairs,
 		)
 		if p.pairs > 0 {
 			n := f64(p.pairs)
 			fmt.printf(
-				"      size   avg: ebk=%.3f%% draco=%.3f%%  overall: ebk=%.3f%% draco=%.3f%%  draco/ebk=%.3fx  ebk smaller in %.1f%%\n",
+				"      size   avg: %s=%.3f%% draco=%.3f%%  overall: %s=%.3f%% draco=%.3f%%  draco/%s=%.3fx  %s smaller in %.1f%%\n",
+				name,
 				p.ebk_pct / n,
 				p.dr_pct / n,
+				name,
 				100.0 * safe_div(f64(p.ebk_bytes), f64(p.source)),
 				100.0 * safe_div(f64(p.dr_bytes), f64(p.source)),
+				name,
 				safe_div(f64(p.dr_bytes), f64(p.ebk_bytes)),
+				name,
 				percent(p.ebk_smaller, p.pairs),
 			)
 			fmt.printf(
-				"      encode avg: ebk=%.2fµs draco=%.2fµs  draco/ebk=%.2fx  ebk faster in %.1f%%\n",
+				"      encode avg: %s=%.2fµs draco=%.2fµs  draco/%s=%.2fx  %s faster in %.1f%%\n",
+				name,
 				f64(p.ebk_ns) / n / 1000.0,
 				f64(p.dr_ns) / n / 1000.0,
+				name,
 				safe_div(f64(p.dr_ns), f64(p.ebk_ns)),
+				name,
 				percent(p.ebk_faster, p.pairs),
 			)
 		}
@@ -1627,44 +1659,144 @@ print_cmp_group :: proc(label: string, g: Cmp_Group) {
 			if d.pairs == 0 {continue}
 			n := f64(d.pairs)
 			fmt.printf(
-				"      decode %-16s n=% 6d avg: ebk=%.2fµs draco=%.2fµs  draco/ebk=%.2fx  ebk faster in %.1f%%\n",
+				"      decode %-16s n=% 6d avg: %s=%.2fµs draco=%.2fµs  draco/%s=%.2fx  %s faster in %.1f%%\n",
 				decoder_label(decoder),
 				d.pairs,
+				name,
 				f64(d.ebk_ns) / n / 1000.0,
 				f64(d.dr_ns) / n / 1000.0,
+				name,
 				safe_div(f64(d.dr_ns), f64(d.ebk_ns)),
+				name,
 				percent(d.ebk_faster, d.pairs),
 			)
 		}
 	}
 }
 
-print_draco_comparison :: proc(a: Analysis) {
+
+Cmp_Self :: struct {
+	pairs:      int,
+	same_bytes: int, // encode only: both implementations produced the same size
+	in_ns:      i64,
+	ext_ns:     i64,
+}
+
+print_self_line :: proc(label: string, p: Cmp_Self, show_bytes: bool) {
+	if p.pairs == 0 {return}
+	n := f64(p.pairs)
+	fmt.printf(
+		"    %-34s n=% 6d  in-process=%.2fµs  external=%.2fµs  ext/in=%.2fx",
+		label,
+		p.pairs,
+		f64(p.in_ns) / n / 1000.0,
+		f64(p.ext_ns) / n / 1000.0,
+		safe_div(f64(p.ext_ns), f64(p.in_ns)),
+	)
+	if show_bytes {
+		fmt.printf("  same size in %.1f%%", percent(p.same_bytes, p.pairs))
+	}
+	fmt.println()
+}
+
+// Same codec, two harnesses: shows whether the external tool matches the library
+// (sizes) and what process spawn + file I/O cost on top of the in-process time.
+print_ebk_vs_external :: proc(a: Analysis) {
+	enc: [Log_Codec]Cmp_Self
+	dec: [Log_Codec][Log_Decoder]Cmp_Self
+	for _, f in a.cmp {
+		for codec in CMP_CODECS {
+			i, x := f.enc[codec], f.ext_enc[codec]
+			if i.ok && i.saved && x.ok {
+				p := &enc[codec]
+				p.pairs += 1
+				if i.bytes == x.bytes {p.same_bytes += 1}
+				p.in_ns += i.ns
+				p.ext_ns += x.ns
+			}
+			for decoder in CMP_DECODERS {
+				di, dx := f.dec[codec][decoder], f.ext_dec[codec][decoder]
+				if di.ok && dx.ok {
+					p := &dec[codec][decoder]
+					p.pairs += 1
+					p.in_ns += di.ns
+					p.ext_ns += dx.ns
+				}
+			}
+		}
+	}
+
+	fmt.println()
+	fmt.println("=== IN-PROCESS vs EXTERNAL EBK ===")
+	any := false
+	for codec in CMP_CODECS {
+		any ||= enc[codec].pairs > 0
+	}
+	if !any {
+		fmt.println("  no paired in-process/external runs in this log")
+		return
+	}
+	fmt.println(
+		"same codec measured two ways. \"same size\" below 100% means the external tool and the\n" +
+		"library disagree. ext/in is the cost of process spawn (+ file I/O if the in-process\n" +
+		"timings don't include it).\n",
+	)
+	for codec in CMP_CODECS {
+		fmt.printf("  %s\n", codec_label(codec))
+		print_self_line("encode", enc[codec], true)
+		for decoder in CMP_DECODERS {
+			print_self_line(
+				fmt.tprintf("decode %s", decoder_label(decoder)),
+				dec[codec][decoder],
+				false,
+			)
+		}
+	}
+}
+
+print_external_comparison :: proc(a: Analysis) {
+	print_draco_comparison(a, true)
+	print_ebk_vs_external(a)
+}
+
+print_draco_comparison :: proc(a: Analysis, external := false) {
 	groups: [len(SIZE_LIMITS) + 1]Cmp_Group
 	total: Cmp_Group
 	for _, f in a.cmp {
 		if f.source_bytes <= 0 {continue}
-		cmp_add(&groups[size_group(f.source_bytes)], f)
-		cmp_add(&total, f)
+		cmp_add(&groups[size_group(f.source_bytes)], f, external)
+		cmp_add(&total, f, external)
 	}
 
+	name := "ext" if external else "ebk"
 	fmt.println()
-	fmt.println("=== DRACO COMPARISON ===")
+	fmt.println("=== EXTERNAL EBK vs DRACO ===" if external else "=== DRACO COMPARISON ===")
 	if total.draco_ok == 0 {
 		fmt.println("  no successful draco runs in this log (DRACO_ENABLED / exe paths?)")
 		return
 	}
-	fmt.println(
-		"every ebk codec / decoder combination vs draco. draco/ebk > 1 means ebk is better\n" +
+	fmt.printf(
+		"every %s codec / decoder combination vs draco. draco/%s > 1 means %s is better\n" +
 		"(smaller / faster). Only files where BOTH sides succeeded are compared (\"paired\").\n" +
-		"Encode and size are per codec; decode is per codec + decoder. Input size = source .obj bytes.\n" +
-		"note: draco times include process spawn and file I/O, ebk times are in-process.\n",
+		"Encode and size are per codec; decode is per codec + decoder. Input size = source .obj bytes.\n",
+		name,
+		name,
+		name,
 	)
+	if external {
+		fmt.println(
+			"note: both sides are external processes: times include process spawn and file I/O.\n",
+		)
+	} else {
+		fmt.println(
+			"note: draco times include process spawn and file I/O, ebk times are in-process.\n",
+		)
+	}
 
-	print_cmp_group("ALL", total)
+	print_cmp_group("ALL", total, name)
 	fmt.println()
 	fmt.println("by input .obj size:")
 	for g, i in groups {
-		print_cmp_group(size_group_label(i), g)
+		print_cmp_group(size_group_label(i), g, name)
 	}
 }

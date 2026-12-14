@@ -26,6 +26,8 @@ Event :: enum u8 {
 	DONE,
 	DRACO_COMPRESSION,
 	DRACO_DECOMPRESSION,
+	EXTERNAL_COMPRESSION,
+	EXTERNAL_DECOMPRESSION,
 }
 
 JSON_OPTS :: json.Marshal_Options {
@@ -191,4 +193,27 @@ Record_Draco_Decompression :: struct {
 	ok:          bool `json:"ok"`,
 	exit_code:   int `json:"exit_code"`,
 	nanoseconds: i64 `json:"ns"`,
+}
+
+// External implementation of the same codec, benchmarked with the same
+// process/file-I/O boundary as Draco so sizes and times are comparable.
+Record_External_Compression :: struct {
+	using _:      Record_Header,
+	codec:        string `json:"codec"`,
+	ok:           bool `json:"ok"`,
+	exit_code:    int `json:"exit_code"`,
+	nanoseconds:  i64 `json:"ns"`,
+	bytes:        i64 `json:"bytes"`,
+	source_bytes: i64 `json:"source_bytes"`,
+	stderr:       string `json:"stderr"`,
+}
+
+Record_External_Decompression :: struct {
+	using _:     Record_Header,
+	codec:       string `json:"codec"`,
+	decoder:     string `json:"decoder"`,
+	ok:          bool `json:"ok"`,
+	exit_code:   int `json:"exit_code"`,
+	nanoseconds: i64 `json:"ns"`,
+	stderr:      string `json:"stderr"`,
 }

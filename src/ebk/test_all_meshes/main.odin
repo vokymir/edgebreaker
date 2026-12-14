@@ -14,7 +14,7 @@ import "core:strings"
 import "core:time"
 
 // locations of various files
-ASSETS_REL :: "../../../assets"
+ASSETS_REL :: "../../../assets/simple"
 FETCHED_REL :: ASSETS_REL + "/fetched"
 PYTHON_REL :: FETCHED_REL + "/.venv/bin/python"
 PY_SCRIPT_REL :: FETCHED_REL + "/downloader.py"
@@ -42,6 +42,32 @@ DRACO_ENCODER_EXE_PATH :: "/home/vokolovic/school/draco/build/draco_encoder-1.5.
 DRACO_DECODER_EXE_PATH :: "/home/vokolovic/school/draco/build/draco_decoder-1.5.9"
 DRACO_ENCODER_ARGS :: []string{"-cl", "10", "-qp", "16"}
 DRACO_DECODER_ARGS :: []string{}
+
+// External implementation of the same codec, for an apples-to-apples comparison
+// with Draco. Set both paths to enable it; empty paths disable it.
+//
+// Like Draco, both tools are invoked as:
+//
+//	<encoder exe> <args> -i <input .obj> -o <encoded file>
+//	<decoder exe> <args> -i <encoded file> -o <decoded file>
+//
+// Timing includes process startup and the tool's own input/output file work.
+EBK_EXTERNAL_ENCODER_EXE_PATH :: "/home/vokolovic/school/edgebreaker/src/ebk/cmd/ebk_v26.12.14"
+EBK_EXTERNAL_DECODER_EXE_PATH :: "/home/vokolovic/school/edgebreaker/src/ebk/cmd/ebk_v26.12.14"
+EBK_EXTERNAL_ENCODER_ARGS :: []string{}
+EBK_EXTERNAL_DECODER_ARGS :: []string{}
+EBK_EXTERNAL_ENCODED_EXT :: ".ebk"
+EBK_EXTERNAL_DECODED_EXT :: ".obj"
+EBK_EXTERNAL_CODEC_NAME :: "EBK_EXTERNAL"
+
+EBK_EXTERNAL_ENABLED :: EBK_EXTERNAL_ENCODER_EXE_PATH != "" && EBK_EXTERNAL_DECODER_EXE_PATH != ""
+
+// Flags that select the codec / decoder; the value is the enum name (RAW, WRAP_AND_ZIP, ...).
+EBK_EXTERNAL_CODEC_ARG :: "-codec:"
+EBK_EXTERNAL_DECODER_ARG :: "-decoder:"
+
+EXTERNAL_CODECS :: [?]ebk.Vertex_Codec_Kind{.RAW, .DELTA_PARALLELOGRAM}
+EXTERNAL_DECODERS :: [?]ebk.Decoder_Kind{.WRAP_AND_ZIP, .SPIRALE_REVERSI}
 
 init_filenames :: proc() {
 	TIME_NOW = time.to_unix_seconds(time.now())
@@ -314,6 +340,7 @@ File_Stats :: struct {
 	failures:       int,
 	start:          time.Tick,
 	draco_ns:       i64, // time spent in draco, excluded from the worker wall time
+	external_ns:    i64, // time spent in the external implementation, also excluded
 }
 
 run_worker :: proc(obj_path, logfile_path: string, force: bool) {
@@ -337,7 +364,9 @@ run_worker :: proc(obj_path, logfile_path: string, force: bool) {
 			decompressions = stats.decompressions,
 			failures = stats.failures,
 			equalities = stats.equalities,
-			elapsed_ns = time.duration_nanoseconds(time.tick_since(stats.start)) - stats.draco_ns,
+			elapsed_ns = time.duration_nanoseconds(time.tick_since(stats.start)) -
+			stats.draco_ns -
+			stats.external_ns,
 		},
 	)
 }
@@ -458,7 +487,9 @@ test_file :: proc(fullpath: string, w: ^Json_Log, force: bool) -> (stats: File_S
 		stats.draco_ns = test_draco(fullpath, w, obj_bytes)
 	}
 
-	stats.tested = true
+	if EBK_EXTERNAL_ENABLED {
+		stats.external_ns = test_external_ebk(fullpath, w, obj_bytes)
+	}
 
 	stats.tested = true
 	test_mesh(fullpath, w, out, orig_mesh, obj_bytes, &stats)
@@ -729,19 +760,39 @@ ext_lower :: proc(path: string) -> string {
 }
 
 
-/////////////// DRACO ////////////////
+/////////////// EXTERNAL TOOLS ////////////////
 
-Draco_Run :: struct {
+External_Tool_Run :: struct {
 	ok:        bool,
 	ns:        i64,
 	exit_code: int,
+	stderr:    string,
 }
 
-run_draco_tool :: proc(exe: string, args: []string, in_path, out_path: string) -> (r: Draco_Run) {
+Draco_Run :: External_Tool_Run
+
+// Runs one external tool with the same interface used by Draco:
+// <exe> <args> -i <input path> -o <output path>.
+// The measured interval covers process startup and the tool's own file I/O.
+run_external_tool :: proc(
+	exe: string,
+	args: []string,
+	in_path, out_path: string,
+	extra: []string = nil,
+) -> (
+	r: External_Tool_Run,
+) {
 	command := make([dynamic]string, context.temp_allocator)
 	append(&command, exe)
 	append(&command, ..args)
-	append(&command, "-i", in_path, "-o", out_path)
+	append(&command, ..extra)
+	if exe == EBK_EXTERNAL_ENCODER_EXE_PATH {
+		inp := strings.join({"-input:", in_path}, "", context.temp_allocator)
+		out := strings.join({"-out:", out_path}, "", context.temp_allocator)
+		append(&command, inp, out)
+	} else { 	// draco
+		append(&command, "-i", in_path, "-o", out_path)
+	}
 
 	start := time.tick_now()
 	state, out, errout, err := os.process_exec(
@@ -749,6 +800,9 @@ run_draco_tool :: proc(exe: string, args: []string, in_path, out_path: string) -
 		context.allocator,
 	)
 	r.ns = time.duration_nanoseconds(time.tick_since(start))
+	if len(errout) > 0 {
+		r.stderr = strings.clone(tail_text(string(errout), 2000), context.allocator)
+	}
 	delete(out)
 	delete(errout)
 
@@ -758,6 +812,14 @@ run_draco_tool :: proc(exe: string, args: []string, in_path, out_path: string) -
 	}
 	r.exit_code = int(state.exit_code)
 	r.ok = state.success && state.exit_code == 0
+	return
+}
+
+run_draco_tool :: proc(exe: string, args: []string, in_path, out_path: string) -> (r: Draco_Run) {
+	r = run_external_tool(exe, args, in_path, out_path)
+	// Draco records do not carry stderr yet; keep the old log shape unchanged.
+	delete(r.stderr)
+	r.stderr = ""
 	return
 }
 
@@ -808,5 +870,106 @@ test_draco :: proc(fullpath: string, w: ^Json_Log, source_bytes: i64) -> (total_
 		},
 	)
 	if os.exists(ply) {os.remove(ply)}
+	return
+}
+
+// Returns the total ns spent in the external implementation (all steps).
+test_external_ebk :: proc(fullpath: string, w: ^Json_Log, source_bytes: i64) -> (total_ns: i64) {
+	dir := filepath.dir(fullpath)
+	name := filepath.stem(fullpath)
+
+	for codec in EXTERNAL_CODECS {
+		codec_name := fmt.tprintf("%v", codec)
+		encoded, _ := filepath.join(
+			{
+				dir,
+				strings.concatenate(
+					{"external_ebk_", name, "_", codec_name, EBK_EXTERNAL_ENCODED_EXT},
+					context.temp_allocator,
+				),
+			},
+			context.temp_allocator,
+		)
+		if os.exists(encoded) {os.remove(encoded)}
+
+		enc := run_external_tool(
+			EBK_EXTERNAL_ENCODER_EXE_PATH,
+			EBK_EXTERNAL_ENCODER_ARGS,
+			fullpath,
+			encoded,
+			{fmt.tprintf("%s%v", EBK_EXTERNAL_CODEC_ARG, codec)},
+		)
+		total_ns += enc.ns
+		encoded_bytes: i64 = -1
+		if enc.ok {encoded_bytes = file_size_of(encoded)}
+		enc_ok := enc.ok && encoded_bytes >= 0
+		write_json(
+			w,
+			Record_External_Compression {
+				file = fullpath,
+				event = .EXTERNAL_COMPRESSION,
+				codec = codec_name,
+				ok = enc_ok,
+				exit_code = enc.exit_code,
+				nanoseconds = enc.ns,
+				bytes = encoded_bytes,
+				source_bytes = source_bytes,
+				stderr = enc.stderr,
+			},
+		)
+		delete(enc.stderr)
+		if !enc_ok {
+			if os.exists(encoded) {os.remove(encoded)}
+			continue
+		}
+
+		for decoder in EXTERNAL_DECODERS {
+			decoder_name := fmt.tprintf("%v", decoder)
+			decoded, _ := filepath.join(
+				{
+					dir,
+					strings.concatenate(
+						{
+							"external_ebk_decoded_",
+							name,
+							"_",
+							codec_name,
+							"_",
+							decoder_name,
+							EBK_EXTERNAL_DECODED_EXT,
+						},
+						context.temp_allocator,
+					),
+				},
+				context.temp_allocator,
+			)
+			if os.exists(decoded) {os.remove(decoded)}
+
+			dec := run_external_tool(
+				EBK_EXTERNAL_DECODER_EXE_PATH,
+				EBK_EXTERNAL_DECODER_ARGS,
+				encoded,
+				decoded,
+				{fmt.tprintf("%s%v", EBK_EXTERNAL_DECODER_ARG, decoder)},
+			)
+			total_ns += dec.ns
+			write_json(
+				w,
+				Record_External_Decompression {
+					file = fullpath,
+					event = .EXTERNAL_DECOMPRESSION,
+					codec = codec_name,
+					decoder = decoder_name,
+					ok = dec.ok,
+					exit_code = dec.exit_code,
+					nanoseconds = dec.ns,
+					stderr = dec.stderr,
+				},
+			)
+			delete(dec.stderr)
+			if os.exists(decoded) {os.remove(decoded)}
+		}
+		if os.exists(encoded) {os.remove(encoded)}
+	}
 	return
 }
