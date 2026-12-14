@@ -46,20 +46,12 @@ write_file_binary :: proc(
 	for i in 0 ..< 3 {put_coord(&buf, em.quant.origin[i])}
 	put_coord(&buf, em.quant.step)
 
-	// symbols
+	// symbols (arithmetic-coded)
 	put_uvarint(&buf, u64(len(em.symbols)))
-	bw := Bit_Writer {
-		buf = &buf,
-	}
-	for sym in em.symbols {
-		code, nbits := symbol_code(sym)
-		if nbits == 0 {
-			log.debugf("Cannot encode symbol %v", sym)
-			return false
-		}
-		put_bits(&bw, code, nbits)
-	}
-	flush_bits(&bw)
+	coded := arith_encode_symbols(em.symbols[:], context.allocator)
+	defer delete(coded)
+	put_uvarint(&buf, u64(len(coded)))
+	for b in coded {append(&buf, b)}
 
 	// topology
 	put_uvarint(&buf, u64(len(em.topology)))
@@ -202,32 +194,7 @@ put_ivarint :: proc(b: ^[dynamic]byte, v: int) {
 	put_uvarint(b, u64((x << 1) ~ (x >> 63)))
 }
 
-// MSB-first bit packing on top of a byte buffer.
-Bit_Writer :: struct {
-	buf: ^[dynamic]byte,
-	acc: u8,
-	n:   uint, // number of bits currently in acc
-}
 
-// Writes the lowest nbits bits of code, most significant of them first.
-put_bits :: proc(bw: ^Bit_Writer, code: u8, nbits: uint) {
-	for i := nbits; i > 0; i -= 1 {
-		bw.acc = (bw.acc << 1) | ((code >> (i - 1)) & 1)
-		bw.n += 1
-		if bw.n == 8 {
-			append(bw.buf, bw.acc)
-			bw.acc, bw.n = 0, 0
-		}
-	}
-}
-
-// Pads the last partial byte with zero bits.
-flush_bits :: proc(bw: ^Bit_Writer) {
-	if bw.n > 0 {
-		append(bw.buf, bw.acc << (8 - bw.n))
-		bw.acc, bw.n = 0, 0
-	}
-}
 /*
 Writes an integer-valued coordinate as a zigzag varint. Returns false and
 writes nothing for NaN, inf, |c| > RESIDUAL_LIMIT or a fractional part, all of

@@ -18,8 +18,8 @@ Fixed-width values are little endian. "uvarint" is an unsigned LEB128 integer,
 	quant step       1 float   cell size, finite and > 0
 
 	symbol count     uvarint
-	symbols          bitstream, MSB first, padded with 0 bits to a full byte
-	                 (CLERS prefix code, see symbol_code)
+	symbols          uvarint byte count + arithmetic-coded bytes
+	                 (order-0 adaptive 32-bit arithmetic coder, CLERS alphabet)
 
 	topology count   uvarint
 	  per entry:     s_step ivarint, arrival_step ivarint,
@@ -41,7 +41,7 @@ to the fields of Encoded_Mesh, Topology_Entry, Component_Info or the enums.
 BINARY_MAGIC :: [4]byte{'E', 'D', 'G', 'B'}
 
 @(private)
-BINARY_VERSION :: u16(2)
+BINARY_VERSION :: u16(3)
 
 // Scalar type of one vertex coordinate (f32 or f64, whatever Vector3 uses).
 @(private)
@@ -49,46 +49,6 @@ Coord_Scalar :: type_of(Vector3{}.x)
 
 #assert(intrinsics.type_is_float(Coord_Scalar))
 #assert(size_of(Coord_Scalar) == 4 || size_of(Coord_Scalar) == 8)
-
-/*
-CLERS prefix code (Rossignac): C = 0, S = 100, R = 101, L = 110, E = 111.
-C is the most frequent symbol, so this costs about 2 bits per triangle or less.
-
-Returns nbits == 0 for a value that cannot be encoded.
-*/
-@(private)
-symbol_code :: proc(op: Operation) -> (code: u8, nbits: uint) {
-	switch op {
-	case .C:
-		return 0b0, 1
-	case .S:
-		return 0b100, 3
-	case .R:
-		return 0b101, 3
-	case .L:
-		return 0b110, 3
-	case .E:
-		return 0b111, 3
-	}
-	return 0, 0
-}
-
-/*
-Inverse of symbol_code for everything except C: takes the two bits that follow
-the leading 1 bit.
-*/
-@(private)
-symbol_from_suffix :: proc(suffix: u8) -> Operation {
-	switch suffix & 0b11 {
-	case 0b00:
-		return .S
-	case 0b01:
-		return .R
-	case 0b10:
-		return .L
-	}
-	return .E
-}
 
 // Written as a full switch on purpose: a new codec is a compile error here
 // until it is accepted explicitly.

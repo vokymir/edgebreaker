@@ -117,7 +117,7 @@ Layout is intentionally explicit: `default_alg_window_rect` computes compression
 
 ## Current work state
 
-Last updated: 2026-12-10. Branch: `master` (`/home/vokolovic/school/edgebreaker`). Do not push.
+Last updated: 2026-12-14. Branch: `master` (`/home/vokolovic/school/edgebreaker`). Do not push.
 
 ### Active
 - Visualizer rewrite (`src/ebk_vis_rewrite`): Phase 0–10 complete in `REWRITE_ROADMAP.md`. Old package stays green and side-by-side. Next: parity review in the real app, then decide when/if it replaces `src/ebk_vis/cmd`. Do not delete the old package.
@@ -130,6 +130,7 @@ Last updated: 2026-12-10. Branch: `master` (`/home/vokolovic/school/edgebreaker`
 - Awaiting manual visual confirmation: Spirale empty first frame, decoded-component-only reveal, prefilled VERTICES rows, and playback scrubbing responsiveness on large meshes. Regressions: `src/ebk_vis/cmd/wrap_zip_test.odin`, `src/ebk_vis/run_test.odin`. Do not break Compression. Temp default OBJ path still in `src/ebk_vis/cmd/main.odin` (remove before release).
 
 ### Done recently (compressed)
+- Binary `.ebk` symbols now use order-0 adaptive arithmetic coding (`src/ebk/arithmetic.odin`) with `BINARY_VERSION = 3`; vertices/topology/components are unchanged. Added `arithmetic_test.odin` unit + binary roundtrip checks. Existing `src/ebk` asset roundtrip failures are pre-existing on this Linux box (confirmed via stash); new arithmetic tests and `ebk_vis` tests pass.
 - `src/ebk/test_all_meshes` logs JSONL (`storing.odin`, one typed record per line; `run_<ts>.jsonl` / `convert_<ts>.jsonl`). Records include `RUN` header, `WORKER_EXIT` (stderr tail), `DONE` stats, sampled `PROBLEM` indices, `SAVE_FILE` bytes, and `EQUALITY.difference` (`Mesh_Difference`). `--analyse [dir|log]` runs `diagnose()`/`print_diagnosis` (summary, validity + first-failing-check histogram, worker crash split before/after compression, per-attempt compression/decompression, equality by codec/decoder + first differing property, up to 10 samples per category) and `analyse()`/`print_analysis`. All reasons are readable labels (no raw enum pairs). Old logs print `not recorded` / `stderr was not captured`; a rerun with the current harness is needed to fill `difference` and stderr. `.gitignore` pattern `ebk` also hides new files under `src/ebk`; use `git add -f` there.
 - Spirale Reversi viewport: no special-case "show everything"; reset is empty, only components already decoded are visible, and reverse step reveal matches W&Z's forward rule. Geometry still shows the full mesh.
 - Decoder VERTICES panel: lists all vertices declared by `DEF TABLE VERTICES` from the start (`vertex_count`), showing `(?, ?, ?)` until `CORR` arrives; header is decoded/total. Applies to both W&Z and Spirale.

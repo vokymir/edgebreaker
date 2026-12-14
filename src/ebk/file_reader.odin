@@ -282,15 +282,23 @@ read_file_simple :: proc(
 // Everything after the header. Plain truncation just returns false (the caller
 // logs the section and offset), semantic problems are logged here.
 decode_binary_body :: proc(r: ^Byte_Reader, em: ^Encoded_Mesh) -> (ok: bool) {
-	// symbols
+	// symbols (arithmetic-coded)
 	r.section = "symbols"
 	n_symbols := get_count(r, 1) or_return
-	reserve(&em.symbols, n_symbols)
-	br := Bit_Reader {
-		r = r,
+	n_bytes := get_uvarint(r) or_return
+	if n_bytes > u64(len(r.data) - r.pos) {
+		return false
 	}
-	for _ in 0 ..< n_symbols {
-		append(&em.symbols, get_symbol(&br) or_return)
+	coded := r.data[r.pos:r.pos + int(n_bytes)]
+	r.pos += int(n_bytes)
+	syms, sok := arith_decode_symbols(coded, n_symbols)
+	if !sok {
+		return false
+	}
+	defer delete(syms)
+	reserve(&em.symbols, n_symbols)
+	for sym in syms {
+		append(&em.symbols, sym)
 	}
 
 	// topology
@@ -447,32 +455,7 @@ get_count :: proc(r: ^Byte_Reader, min_bits_each: u64) -> (n: int, ok: bool) {
 	return int(c), true
 }
 
-// MSB-first bit reading on top of a Byte_Reader.
-Bit_Reader :: struct {
-	r:    ^Byte_Reader,
-	acc:  u8,
-	left: uint, // unread bits in acc
-}
 
-get_bit :: proc(br: ^Bit_Reader) -> (bit: u8, ok: bool) {
-	if br.left == 0 {
-		br.acc = get_le(br.r, u8) or_return
-		br.left = 8
-	}
-	br.left -= 1
-	return (br.acc >> br.left) & 1, true
-}
-
-// Decodes one CLERS symbol, see symbol_code.
-get_symbol :: proc(br: ^Bit_Reader) -> (op: Operation, ok: bool) {
-	first := get_bit(br) or_return
-	if first == 0 {
-		return .C, true
-	}
-	hi := get_bit(br) or_return
-	lo := get_bit(br) or_return
-	return symbol_from_suffix((hi << 1) | lo), true
-}
 /*
 Inverse of put_coord_int. Rejects values the writer could never have produced
 (|v| > RESIDUAL_LIMIT), so a corrupt file can't inject huge or odd floats.
