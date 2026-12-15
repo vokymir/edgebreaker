@@ -21,9 +21,9 @@ fix commit: 1851051097161e8cc8c3e2859a0f3b8016778ce6
 
 = testing
 
-- ran for 2h 28m 34s on this machine (all testing) in -o:speed (draco release) mode
-- export in file `run_1797191381.jsonl` (not tracked)
-- analysis in file `superlog69` (tracked)
+- ran for 5h 38m 35s on this machine (all testing) in -o:speed (draco release) mode
+- export in file `run_1797262231.jsonl` (not tracked)
+- analysis in file `superlog70` (tracked)
 
 the failing meshes (\# = 12) fails due to quantization - contains degenerate
 triangles even before. namely it is for example `thingi10k/thingi_62587_g1.obj`
